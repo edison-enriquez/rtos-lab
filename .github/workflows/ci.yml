@@ -13,10 +13,10 @@ jobs:
     name: Pruebas del núcleo y build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
       - run: npm test
@@ -26,15 +26,15 @@ jobs:
     name: El código generado compila y corre (FreeRTOS POSIX)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
         with:
           repository: FreeRTOS/FreeRTOS-Kernel
           ref: V11.1.0
           path: FreeRTOS-Kernel
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
-          node-version: 20
+          node-version: 22
       - name: Diseños de prueba y ejemplos
         run: |
           for f in tests/fixture_nodo_mqtt.json examples/*.json; do
