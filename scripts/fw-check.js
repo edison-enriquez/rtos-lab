@@ -7,7 +7,7 @@
  * 1. Genera main.c con el mismo generador que usa el editor (genFreeRTOS).
  * 2. Lo instrumenta: cada "TODO: trabajo, ≤ X ms" consume CPU de verdad.
  * 3. Escribe un arnés que dispara cada ISR con su periodo (sustituye al hardware).
- * 4. Compila con el puerto POSIX de FreeRTOS (gcc -Wall -Wextra) y corre N ticks.
+ * 4. Compila con el puerto POSIX de FreeRTOS (gcc -Wall -Wextra) y el FreeRTOSConfig.h que genera la app, y corre N ticks.
  * Falla si no compila, si salta un configASSERT o si el programa no termina a tiempo.
  */
 'use strict';
@@ -35,6 +35,31 @@ let lastInc = -1; lines.forEach((l, i) => { if (/^#include\s/.test(l)) lastInc =
 lines.splice(lastInc + 1, 0, '#include "hw.h"   /* arnés de prueba (fw-check) */');
 code = lines.join('\n').replace(/\/\*\s*TODO: trabajo, ≤ ([\d.]+) ms\s*\*\//g, 'hw_work(__func__, $1);');
 fs.writeFileSync(path.join(OUT, 'main.c'), code);
+
+/* 2b. FreeRTOSConfig.h generado por la app, con lo mínimo que exige correr sobre Linux */
+fs.writeFileSync(path.join(OUT, 'FreeRTOSConfig.gen.h'), C.genFreeRTOSConfig());
+fs.writeFileSync(path.join(OUT, 'FreeRTOSConfig.h'), `/* Envoltura de fw-check: usa el FreeRTOSConfig.h generado y ajusta solo lo que pide el puerto POSIX y el arnés */
+#include "FreeRTOSConfig.gen.h"
+#undef configASSERT
+#define configASSERT(x) do{ if(!(x)){ extern void vAssertCalled(const char*,int); vAssertCalled(__FILE__,__LINE__);} }while(0)
+#undef configMINIMAL_STACK_SIZE
+#define configMINIMAL_STACK_SIZE 4096           /* los hilos de Linux necesitan pilas grandes */
+#undef configTIMER_TASK_STACK_DEPTH
+#define configTIMER_TASK_STACK_DEPTH 4096
+#undef configUSE_TIMERS
+#define configUSE_TIMERS 1                      /* el arnés arranca desde el hook de la daemon */
+#ifndef configTIMER_TASK_PRIORITY
+#define configTIMER_TASK_PRIORITY 1
+#define configTIMER_QUEUE_LENGTH 10
+#endif
+#define configUSE_DAEMON_TASK_STARTUP_HOOK 1
+#undef configUSE_MALLOC_FAILED_HOOK
+#define configUSE_MALLOC_FAILED_HOOK 1
+#undef configMAX_PRIORITIES
+#define configMAX_PRIORITIES ${'${MAXP}'}                 /* una más: la tarea del arnés va por encima de todas */
+#undef configTOTAL_HEAP_SIZE
+#define configTOTAL_HEAP_SIZE (4*1024*1024)
+`.replace('${MAXP}', Math.max(2, ...S.nodes.filter(n => n.kind === 'task').map(n => +n.p.prio || 1)) + 2));
 
 /* 3. arnés: dispara las ISR (salvo el tick, que ya lo da el puerto) */
 const tickMs = S.cfg.tick || 1;
@@ -85,8 +110,8 @@ int main(void){ setvbuf(stdout,NULL,_IONBF,0); return app_main(); }
 
 /* 4. compilar y correr */
 const P = path.join(KERNEL, 'portable', 'ThirdParty', 'GCC', 'Posix');
-const inc = ['-I', OUT, '-I', __dirname + '/fw', '-I', path.join(KERNEL, 'include'), '-I', P, '-I', path.join(P, 'utils')];
-const defs = ['-DconfigMAX_PRIORITIES=' + (maxPrio + 2)];
+const inc = ['-I', OUT, '-I', path.join(KERNEL, 'include'), '-I', P, '-I', path.join(P, 'utils')];
+const defs = [];
 const kernel = ['tasks.c', 'queue.c', 'list.c', 'timers.c', 'event_groups.c', 'stream_buffer.c'].map(f => path.join(KERNEL, f))
   .concat([path.join(KERNEL, 'portable', 'MemMang', 'heap_3.c'), path.join(P, 'port.c'), path.join(P, 'utils', 'wait_for_event.c')]);
 const bin = path.join(OUT, 'fw');

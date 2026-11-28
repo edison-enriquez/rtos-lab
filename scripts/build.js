@@ -24,5 +24,12 @@ for (const f of files) {
   fs.mkdirSync(path.dirname(to), { recursive: true });
   fs.copyFileSync(path.join(VS, f), to);
 }
+// tipografías locales (OFL): Inter para la interfaz, JetBrains Mono para el código
+const FONTS = [
+  ['@fontsource-variable/inter/files/inter-latin-wght-normal.woff2', 'inter.woff2'],
+  ['@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2', 'jetbrains-mono.woff2'],
+];
+fs.mkdirSync(path.join(DIST, 'fonts'), { recursive: true });
+for (const [from, to] of FONTS) fs.copyFileSync(path.join(ROOT, 'node_modules', from), path.join(DIST, 'fonts', to));
 fs.writeFileSync(path.join(DIST, '.nojekyll'), '');
-console.log('dist/ listo: index.html (' + Math.round(html.length / 1024) + ' KB) + core.js + ruta.js + vs/ (' + files.length + ' archivos)');
+console.log('dist/ listo: index.html (' + Math.round(html.length / 1024) + ' KB) + core.js + ruta.js + fonts/ (2) + vs/ (' + files.length + ' archivos)');
