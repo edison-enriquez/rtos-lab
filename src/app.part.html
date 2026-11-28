@@ -1,0 +1,768 @@
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const NS='http://www.w3.org/2000/svg';
+const NW=200,NH=64;
+const {KIND,PRIOC,r2,fms,SRC,OBJ,EK,edgeKind,whyNot,CFG0,TPL,clone,DEF,cid,SAMPLE,SAMPLE2,measure,stat,traceDerive,traceAnalyze,fmt}=RTOS;
+/* ---------- estado ---------- */
+const S={nodes:[],edges:[],cfg:clone(CFG0),sel:null,connect:false,pendingFrom:null,view:{x:0,y:0,k:1},trace:null,traceName:'',hl:new Set()};
+const CORE=RTOS.createCore(S);
+const {isTick,nid,byId,kindOf,outs,ins,daemonNeeded,daemon,rate,TM,TSRC,Tof,actLabel,analyze,genCode,parseC,layout,derivedSteps,stepsOf,modelOf,syncSteps,stepLabel,lockEdges,outEdges,simulateDesign}=CORE;
+function save(){if(typeof RT!=='undefined'&&RT)return;try{localStorage.setItem('rtos-design-v2',JSON.stringify({nodes:S.nodes,edges:S.edges,cfg:S.cfg}));}catch(_){}}
+function setDesign(d){if(typeof taskOpen!=='undefined'&&taskOpen)closeScrim($('#taskWrap'));S.nodes=d.nodes;S.edges=d.edges;S.cfg=Object.assign(clone(CFG0),d.cfg||{});S.nodes.forEach(n=>n.p=Object.assign({},DEF[n.kind],n.p));S.sel=null;S.hl=new Set();fitView();refresh();}
+function fitView(){const r=svg.getBoundingClientRect();if(!S.nodes.length||!r.width){S.view={x:0,y:0,k:1};return;}const x0=Math.min(...S.nodes.map(n=>n.x))-20,y0=Math.min(...S.nodes.map(n=>n.y))-30,x1=Math.max(...S.nodes.map(n=>n.x+NW))+20,y1=Math.max(...S.nodes.map(n=>n.y+NH))+30;const k=Math.max(0.3,Math.min(1,r.width/(x1-x0),r.height/(y1-y0)));S.view={k,x:(r.width-(x1-x0)*k)/2-x0*k,y:Math.max(0,(r.height-(y1-y0)*k)/2)-y0*k};}
+
+/* ---------- daemon de timers ---------- */
+function ensureDaemon(){
+  const d=S.nodes.find(n=>n.p.daemon),need=daemonNeeded();
+  if(need&&!d){const ref=S.nodes.find(n=>n.kind==='timer'||n.kind==='evgroup'),f=freeSpot(ref?ref.x:320,ref?ref.y+NH+40:400);S.nodes.push({id:nid('d'),kind:'task',name:'Tmr Svc',x:f.x,y:f.y,p:Object.assign({},DEF.task,{prio:2,C:0.05,D:10,daemon:true})});}
+  if(!need&&d)S.nodes=S.nodes.filter(n=>n!==d);
+}
+
+/* ---------- dibujo ---------- */
+function typeLabel(n){if(n.p.daemon)return 'Tarea del RTOS';if(n.kind==='sbuf')return n.p.type==='message'?'Message buffer':'Stream buffer';if(n.kind==='sem')return n.p.type==='counting'?'Semáforo contador':'Semáforo';if(n.kind==='mutex')return n.p.type==='mutex'?'Mutex':'Candado binario';if(n.kind==='timer')return n.p.auto?'Timer periódico':'Timer de un disparo';if(n.kind==='evgroup')return 'Grupo de eventos';return KIND[n.kind].label;}
+const svg=$('#svg');
+function el(tag,attrs,parent){const e=document.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);if(parent)parent.appendChild(e);return e;}
+const port=(n,side)=>({x:n.x+(side==='out'?NW:0),y:n.y+NH/2});
+let A=null;
+const ICON={
+ task:'<circle cx="12" cy="12" r="8.5"/><path d="M10.2 8.6v6.8l5.3-3.4z" fill="currentColor" stroke="none"/>',
+ isr:'<path d="M13 2.5 5 13.5h6l-1 8 8-11h-6z"/>',
+ queue:'<rect x="3" y="7" width="4.5" height="10" rx="1.2"/><rect x="9.75" y="7" width="4.5" height="10" rx="1.2"/><rect x="16.5" y="7" width="4.5" height="10" rx="1.2"/>',
+ sem:'<path d="M6 21V3.5M6 4h11.5l-2.8 4 2.8 4H6"/>',
+ mutex:'<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',
+ evgroup:'<rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/>',
+ sbuf:'<rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7.5 7v10M12 7v10M16.5 7v10"/>',
+ timer:'<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.8 1.8M9.5 2.5h5"/>',
+ periph:'<rect x="6" y="6" width="12" height="12" rx="2.5"/><path d="M9.5 2.5V6M14.5 2.5V6M9.5 18v3.5M14.5 18v3.5M2.5 9.5H6M2.5 14.5H6M18 9.5h3.5M18 14.5h3.5"/>'};
+const icoSVG=k=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+ICON[k]+'</svg>';
+const tileHTML=k=>'<span class="tile" style="background:color-mix(in srgb,var(--k-'+k+') 16%,transparent);color:var(--k-'+k+')">'+icoSVG(k)+'</span>';
+const trunc=(s,n)=>s.length>n?s.slice(0,n-1)+'…':s;
+function typeLine(n){if(isTick(n))return (ZEPU()?'Reloj del sistema':'Tick del RTOS')+' · '+(ZEPU()?'IRQ ':'NVIC ')+n.p.nvic;const t=typeLabel(n);if(n.kind==='task')return t+' · p'+n.p.prio;if(n.kind==='isr')return t+(ZEPU()?' · IRQ '+n.p.nvic+(n.p.zli?' · ZLI':''):' · NVIC '+n.p.nvic);return t;}
+function pill(g,x,y,text,col){const w=Math.round(text.length*5.7+16);el('rect',{x:x-w/2,y:y-9,width:w,height:18,rx:9,fill:'var(--surface)',stroke:'var(--line)'},g);const t=el('text',{x,y:y+3.6,'text-anchor':'middle',class:'elabel','pointer-events':'none'},g);if(col)t.setAttribute('style','fill:'+col);t.textContent=text;}
+function draw(){
+  svg.innerHTML='';
+  const defs=el('defs',{},svg);
+  const fl=el('filter',{id:'nsh',x:'-20%',y:'-30%',width:'140%',height:'170%'},defs);el('feDropShadow',{dx:0,dy:2,stdDeviation:5,style:'flood-color:var(--shadowNode)'},fl);
+  Object.keys(EK).concat(['virt']).forEach(k=>{const m=el('marker',{id:'ar-'+k,viewBox:'0 0 10 10',refX:8,refY:5,markerWidth:6,markerHeight:6,orient:'auto-start-reverse'},defs);el('path',{d:'M1,1.5 L9,5 L1,8.5 z',fill:k==='virt'?'#8B949E':EK[k].color,'stroke-linejoin':'round'},m);});
+  const g=el('g',{transform:'translate('+S.view.x+','+S.view.y+') scale('+S.view.k+')'},svg);
+  const curve=(p,q)=>{const dx=Math.max(50,Math.abs(q.x-p.x)/2);return 'M'+p.x+','+p.y+' C'+(p.x+dx)+','+p.y+' '+(q.x-dx)+','+q.y+' '+q.x+','+q.y;};
+  const labels=el('g',{},null);
+  const d=daemon();
+  if(d){S.nodes.filter(n=>n.kind==='timer'||(n.kind==='evgroup'&&S.edges.some(e=>e.to===n.id&&byId(e.from).kind==='isr'))).forEach(o=>{
+    const p={x:d.x+NW/2,y:d.y+(o.y<d.y?0:NH)},q={x:o.x+NW/2,y:o.y+(o.y<d.y?NH:0)};
+    el('path',{d:'M'+p.x+','+p.y+' L'+q.x+','+q.y,stroke:'var(--faint)','stroke-width':1.3,'stroke-dasharray':'2 4',fill:'none','marker-end':'url(#ar-virt)','pointer-events':'none'},g);
+    pill(labels,(p.x+q.x)/2,(p.y+q.y)/2,o.kind==='timer'?'ejecuta callback':'aplica bits');});}
+  S.edges.forEach(e=>{const a=byId(e.from),b=byId(e.to);if(!a||!b)return;const k=edgeKind(a,b);if(!k)return;
+    const p=port(a,'out'),q=port(b,'in'),via=Array.isArray(e.via)?e.via:[],dd=via.length?[p,...via,q].slice(1).reduce((acc,pt,i,arr)=>acc+curve(i?arr[i-1]:p,pt).replace(/^M[^C]*/,''),'M'+p.x+','+p.y):curve(p,q),sel=S.sel&&S.sel.type==='edge'&&S.sel.id===e.id;
+    el('path',{d:dd,fill:'none',stroke:'transparent','stroke-width':14,'data-edge':e.id,style:'cursor:pointer'},g);
+    if(sel)el('path',{d:dd,fill:'none',stroke:'var(--accent)','stroke-width':6,'stroke-opacity':.25,'pointer-events':'none'},g);
+    el('path',{d:dd,fill:'none',stroke:EK[k].color,'stroke-opacity':.85,'stroke-width':sel?2.4:1.6,'stroke-dasharray':k==='use'?'4 4':'','marker-end':'url(#ar-'+k+')','pointer-events':'none'},g);
+    let lab=EK[k].label;if(k==='lock')lab+=' · '+fms(+e.cs||0);if(k==='notify')lab+=(e.mode==='count'?' · contador':' · binaria');if(k==='setbits'&&e.bits)lab+=' '+e.bits;if(a.kind==='isr'&&['notify','send','give','setbits','write','start'].includes(k))lab+=' · ISR';
+    const mid=via.length?via[Math.floor((via.length-1)/2)]:{x:(p.x+q.x)/2,y:(p.y+q.y)/2};pill(labels,mid.x,mid.y,lab,sel?'var(--accentInk)':null);});
+  g.appendChild(labels);
+  const lf=S.linkFrom||(S.connect&&S.pendingFrom);const lsrc=lf?byId(lf):null;
+  // tick seleccionado: mostrar a quién despierta (periódicas, timers y la daemon), con líneas tenues
+  const selN=S.sel&&S.sel.type==='node'?byId(S.sel.id):null,driven=isTick(selN)?new Set(S.nodes.filter(x=>(x.kind==='task'&&(x.p.daemon||actLabel(x)==='periodic'))||x.kind==='timer').map(x=>x.id)):null;
+  if(driven)driven.forEach(id=>{const o=byId(id),p={x:selN.x+NW,y:selN.y+NH/2},q={x:o.x,y:o.y+NH/2};el('path',{d:curve(p,q),fill:'none',stroke:'var(--k-isr)','stroke-opacity':.55,'stroke-width':1.3,'stroke-dasharray':'2 4','pointer-events':'none'},g);});
+  S.nodes.forEach(n=>{const valid=lsrc&&n!==lsrc&&edgeKind(lsrc,n);const ng=el('g',{transform:'translate('+n.x+','+n.y+')','data-node':n.id,style:'cursor:grab',opacity:lsrc&&n!==lsrc&&!valid?0.3:1},g);
+    const sel=S.sel&&S.sel.type==='node'&&S.sel.id===n.id,pend=S.pendingFrom===n.id,hl=S.hl.has(n.id)||!!(driven&&driven.has(n.id)),bad=A.bad.has(n.id),warn=A.warn.has(n.id);
+    const tick=isTick(n),kc='var(--k-'+n.kind+')';
+    if(sel||pend||hl||valid)el('rect',{x:-4,y:-4,width:NW+8,height:NH+8,rx:20,fill:'none',stroke:valid?'var(--ok)':'var(--accent)','stroke-width':2,'stroke-opacity':sel||pend||valid?1:.55},ng);
+    el('rect',{width:NW,height:NH,rx:16,fill:'var(--node)',stroke:n.p.daemon?'var(--faint)':'var(--line)','stroke-dasharray':n.p.daemon?'4 3':'',filter:'url(#nsh)'},ng);
+    el('rect',{x:12,y:14,width:36,height:36,rx:11,fill:kc,'fill-opacity':.16},ng);
+    const ig=el('g',{transform:'translate(20,22) scale(.8333)',fill:'none',stroke:kc,'stroke-width':2.2,'stroke-linecap':'round','stroke-linejoin':'round',style:'color:'+kc},ng);ig.innerHTML=ICON[tick?'timer':n.kind];
+    el('text',{x:58,y:21,class:'ntype',style:'fill:'+kc},ng).textContent=typeLine(n);
+    el('text',{x:58,y:38,class:'nlabel'},ng).textContent=trunc(n.name,18);
+    el('text',{x:58,y:53,class:'nsub'},ng).textContent=trunc(sub(n),21);
+    if(bad||warn){el('circle',{cx:NW-13,cy:13,r:5,fill:bad?'var(--bad)':'var(--warn)'},ng);const tt=el('title',{},ng);tt.textContent=A.issues.filter(i=>(i.st==='fail'||i.st==='warn')&&i.ids.includes(n.id)).map(i=>i.title).join('\n');}
+    const tk=isTick(n),hasOut=S.edges.some(e=>e.from===n.id);
+    if(!n.p.daemon&&n.kind!=='periph'&&!tk){const pg=el('g',{class:hasOut||sel?'':'port-empty'},ng);el('circle',{cx:NW,cy:NH/2,r:hasOut?5.5:4.5,fill:'var(--surface)',stroke:hasOut?kc:'var(--faint)','stroke-width':hasOut?2:1.5,'pointer-events':'none'},pg);const hit=el('circle',{cx:NW,cy:NH/2,r:12,fill:'transparent','data-port':n.id,style:'cursor:crosshair'},pg);if(!hasOut)el('title',{},hit).textContent='Sin salidas: es válido si la tarea trabaja sola. Arrastra para conectar.';}
+  });
+  if(S.tmpLine)el('path',{d:'M'+S.tmpLine.x1+','+S.tmpLine.y1+' L'+S.tmpLine.x2+','+S.tmpLine.y2,stroke:'var(--accent)','stroke-width':2,'stroke-dasharray':'5 4',fill:'none','pointer-events':'none'},g);
+  if(!S.nodes.length){const t=el('text',{x:60,y:90,class:'nsub',style:'font-size:13px'},g);t.textContent='Diseño vacío: agrega bloques desde el panel izquierdo o con clic derecho.';}
+  const zl=$('#zoomLbl');if(zl)zl.textContent=Math.round(S.view.k*100)+' %';
+}
+function sub(n){const p=n.p,T=TM[n.id];
+  if(n.kind==='task'){const R=A&&A.R[n.id];return 'T '+(isFinite(T)?r2(T):'∞')+(R!=null?' · R '+r2(R):' · C '+p.C);}
+  if(isTick(n))return 'cada '+p.T+' ms · reloj';
+  if(n.kind==='isr')return 'T '+p.T+' · C '+r2(p.C*1000)+' µs';
+  if(n.kind==='queue')return p.len+' × '+p.size+' B';
+  if(n.kind==='sem')return p.type==='counting'?'máx '+p.max:'pierde repetidos';
+  if(n.kind==='mutex')return p.type==='mutex'?'con herencia':'sin herencia';
+  if(n.kind==='evgroup')return p.bits+' bit(s)';
+  if(n.kind==='sbuf')return p.size+' B · disparo '+p.trigger;
+  if(n.kind==='timer')return p.T+' ms';
+  return p.bus||'';}
+
+/* ---------- interacción ---------- */
+function toWorld(cx,cy){const r=svg.getBoundingClientRect();return {x:(cx-r.left-S.view.x)/S.view.k,y:(cy-r.top-S.view.y)/S.view.k};}
+let drag=null,lastTap=null;
+function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display='none',3200);}
+function tryConnect(fromId,toId){if(fromId===toId)return;if(!guard('struct','cambiar las conexiones'))return;const a=byId(fromId),b=byId(toId),k=edgeKind(a,b);
+  if(!k){toast(whyNot(a,b));return;}
+  if(S.edges.some(e=>e.from===fromId&&e.to===toId)){toast('Esa conexión ya existe');return;}
+  const e={id:nid('e'),from:fromId,to:toId};if(k==='lock')e.cs=1;if(k==='notify')e.mode='binary';if(k==='setbits')e.bits='0x01';S.edges.push(e);S.sel={type:'edge',id:e.id};refresh();}
+svg.addEventListener('pointerdown',ev=>{
+  const portEl=ev.target.closest('[data-port]'),nodeEl=ev.target.closest('[data-node]'),edgeEl=ev.target.closest('[data-edge]');
+  svg.setPointerCapture(ev.pointerId);S.hl=new Set();
+  if(portEl&&!S.connect){const n=byId(portEl.dataset.port),p=port(n,'out');drag={mode:'link',from:n.id};S.linkFrom=n.id;S.tmpLine={x1:p.x,y1:p.y,x2:p.x,y2:p.y};return;}
+  if(nodeEl){const id=nodeEl.dataset.node;
+    if(S.connect){if(!S.pendingFrom){S.pendingFrom=id;draw();toast('Ahora toca el destino');}else{const f=S.pendingFrom;S.pendingFrom=null;tryConnect(f,id);draw();}return;}
+    const n=byId(id),w=toWorld(ev.clientX,ev.clientY);drag={mode:'node',id,dx:w.x-n.x,dy:w.y-n.y,moved:false,sx:ev.clientX,sy:ev.clientY};
+    if(ev.pointerType!=='mouse'){const cx=ev.clientX,cy=ev.clientY;clearTimeout(S.lp);S.lp=setTimeout(()=>{if(drag&&drag.mode==='node'&&!drag.moved){drag=null;openMenu(n,cx,cy);}},550);}S.sel={type:'node',id};renderProps();draw();revealSel(true);return;}
+  if(edgeEl){S.sel={type:'edge',id:edgeEl.dataset.edge};renderProps();draw();revealSel(true);return;}
+  drag={mode:'pan',sx:ev.clientX,sy:ev.clientY,vx:S.view.x,vy:S.view.y,moved:false};});
+svg.addEventListener('pointermove',ev=>{if(!drag)return;
+  if(drag.mode==='node'){if(Math.abs(ev.clientX-drag.sx)+Math.abs(ev.clientY-drag.sy)<6&&!drag.moved)return;clearTimeout(S.lp);const n=byId(drag.id),w=toWorld(ev.clientX,ev.clientY);S.edges.forEach(e=>{if(e.via&&(e.from===n.id||e.to===n.id))delete e.via;});n.x=Math.round((w.x-drag.dx)/6)*6;n.y=Math.round((w.y-drag.dy)/6)*6;drag.moved=true;draw();}
+  else if(drag.mode==='pan'){S.view.x=drag.vx+ev.clientX-drag.sx;S.view.y=drag.vy+ev.clientY-drag.sy;if(Math.abs(ev.clientX-drag.sx)+Math.abs(ev.clientY-drag.sy)>3)drag.moved=true;draw();}
+  else if(drag.mode==='link'){const w=toWorld(ev.clientX,ev.clientY);S.tmpLine.x2=w.x;S.tmpLine.y2=w.y;draw();}});
+svg.addEventListener('pointerup',ev=>{clearTimeout(S.lp);if(!drag)return;
+  if(drag.mode==='link'){const w=toWorld(ev.clientX,ev.clientY);if(Math.hypot(S.tmpLine.x2-S.tmpLine.x1,S.tmpLine.y2-S.tmpLine.y1)<6){const f=drag.from;S.tmpLine=null;S.linkFrom=null;drag=null;draw();openMenu(byId(f),ev.clientX,ev.clientY);return;}const tgt=S.nodes.find(n=>w.x>=n.x&&w.x<=n.x+NW&&w.y>=n.y&&w.y<=n.y+NH);S.tmpLine=null;S.linkFrom=null;if(tgt)tryConnect(drag.from,tgt.id);else draw();}
+  else if(drag.mode==='node'&&drag.moved){save();pushHist();renderOutline();}
+  else if(drag.mode==='node'){const now=performance.now();if(lastTap&&lastTap.id===drag.id&&now-lastTap.t<400){lastTap=null;const id=drag.id;drag=null;openTask(byId(id));return;}lastTap={id:drag.id,t:now};}
+  else if(drag.mode==='pan'&&!drag.moved){S.sel=null;renderProps();draw();revealSel(false);}
+  drag=null;});
+svg.addEventListener('wheel',ev=>{ev.preventDefault();const r=svg.getBoundingClientRect(),cx=ev.clientX-r.left,cy=ev.clientY-r.top,k=Math.max(0.3,Math.min(2.5,S.view.k*(ev.deltaY>0?0.9:1.1)));
+  S.view.x=cx-(cx-S.view.x)*k/S.view.k;S.view.y=cy-(cy-S.view.y)*k/S.view.k;S.view.k=k;draw();},{passive:false});
+
+/* ---------- menú contextual, sugerencias y patrones ---------- */
+const EDESC={notify:'despierta a la tarea directamente: lo más rápido',send:'deposita un dato; no se pierde mientras haya espacio',recv:'la tarea espera elementos: la cola la activa',give:'señala un evento',take:'la tarea espera la señal: el semáforo la activa',lock:'protege una sección crítica compartida',setbits:'marca banderas de evento',waitbits:'la tarea espera una combinación de bits',write:'envía bytes o mensajes (un solo escritor)',read:'la tarea lee al llegar al nivel de disparo',start:'arranca un timer de software',callback:'el timer activa la tarea al expirar',use:'documenta el acceso al periférico'};
+const fake=k=>({kind:k,p:{}});
+const onBoth=(ev,fn)=>['#tab-props','#taskBody'].forEach(s=>$(s).addEventListener(ev,fn));
+const NAMES={task:'Tarea',isr:'IRQ',queue:'cola',sem:'sem',mutex:'lock',evgroup:'eventos',sbuf:'buffer',timer:'timer',periph:'Periférico'};
+const PAT={
+ defer_sem:{label:'Procesamiento diferido con semáforo',desc:'ISR breve que solo señala; una tarea hace el trabajo.',chain:[['isr','IRQ'],['sem','semIRQ',{type:'binary'}],['task','TaskDiferida',{prio:3}]]},
+ defer_queue:{label:'ISR → cola → tarea',desc:'La ISR pasa datos (muestras) sin perderlos mientras haya espacio.',chain:[['isr','IRQ'],['queue','colaIRQ',{len:8}],['task','TaskDatos',{prio:3}]]},
+ defer_buf:{label:'ISR → stream buffer → tarea',desc:'Flujo de bytes (UART): un escritor, un lector.',chain:[['isr','UART_RX',{T:0.087}],['sbuf','rxStream',{trigger:16}],['task','TaskRx',{prio:4}]]},
+ notify_task:{label:'Notificación directa',desc:'Lo más rápido para despertar una sola tarea.',chain:[['isr','IRQ'],['task','TaskEvento',{prio:3}]]},
+ evt:{label:'Grupo de eventos',desc:'Una tarea espera varias condiciones; desde ISR pasa por la daemon.',chain:[['isr','IRQ'],['evgroup','eventos',{bits:2}],['task','TaskControl',{prio:3}]]},
+ prodcons:{label:'Productor → cola → consumidor',desc:'Desacopla ritmos entre tareas.',chain:[['task','Productor',{prio:2,act:'periodic',T:10}],['queue','cola',{len:4}],['task','Consumidor',{prio:1}]]},
+ shared:{label:'Recurso compartido con mutex',desc:'Dos tareas usan un periférico; el mutex con herencia evita la inversión.',chain:[['task','TaskA',{prio:2,act:'periodic',T:20}],['mutex','lock',{type:'mutex'}],['periph','I2C',{bus:'I2C'}]],extra:'second'},
+ timer:{label:'Timer de software → tarea',desc:'Temporizaciones sin ocupar una tarea en vTaskDelay.',chain:[['timer','tmr',{T:100,auto:true}],['task','TaskTimer',{prio:1}]]}
+};
+const PAT_FOR={isr:['notify_task','defer_sem','defer_queue','defer_buf','evt'],task:['prodcons','shared','defer_sem','defer_queue','timer'],queue:['defer_queue','prodcons'],sem:['defer_sem'],sbuf:['defer_buf'],evgroup:['evt'],timer:['timer'],mutex:['shared'],periph:['shared']};
+function uniqName(b){if(!S.nodes.some(n=>n.name===b))return b;let i=2;while(S.nodes.some(n=>n.name===b+i))i++;return b+i;}
+function freeSpot(x,y){let yy=y,g=0;while(S.nodes.some(n=>Math.abs(n.x-x)<NW+10&&Math.abs(n.y-yy)<NH+20)&&g<40){yy+=NH+30;g++;}return {x,y:yy};}
+function mk(kind,name,x,y,p){const f=freeSpot(x,y);const n={id:nid('n'),kind,name:uniqName(name),x:f.x,y:f.y,p:Object.assign(clone(DEF[kind]),p||{})};S.nodes.push(n);return n;}
+function edgeExtra(a,b){const k=edgeKind(a,b);return k==='lock'?{cs:1}:k==='notify'?{mode:'binary'}:k==='setbits'?{bits:'0x01'}:{};}
+function link(a,b){if(!edgeKind(a,b)||S.edges.some(e=>e.from===a.id&&e.to===b.id))return;S.edges.push(Object.assign({id:nid('e'),from:a.id,to:b.id},edgeExtra(a,b)));}
+function insertPattern(key,anchor,at){if(!guard('struct','insertar patrones'))return;const P=PAT[key],ch=P.chain;let idx=anchor?ch.findIndex(c=>c[0]===anchor.kind):-1;
+  const base=anchor?{x:anchor.x,y:anchor.y}:at;if(idx<0)idx=0;const made=ch.map((c,i)=>i===idx&&anchor?anchor:mk(c[0],c[1],base.x+(i-idx)*350,base.y,c[2]));
+  for(let i=0;i+1<made.length;i++)link(made[i],made[i+1]);
+  if(P.extra==='second'){const t2=mk('task','TaskB',made[0].x,made[0].y+NH+40,{prio:1,act:'periodic',T:100});link(t2,made[1]);made.push(t2);}
+  S.sel={type:'node',id:made[made.length-1].id};S.hl=new Set(made.map(m=>m.id));refresh();toast('Patrón insertado: '+P.label);}
+/* qué le compete a cada bloque en el clic derecho */
+const ACTF=k=>k==='notify'||k==='callback'?'notif':k;   // familia de activación: notificaciones se combinan; cola, semáforo, buffer o eventos no
+function actFams(t){return new Set(ins(t).map(x=>kindOf(x.e)).filter(k=>['notify','callback','recv','take','read','waitbits'].includes(k)).map(ACTF));}
+function canActivate(t,ek){if(t.kind!=='task'||t.p.daemon||t.p.act==='periodic')return false;const f=actFams(t);return !f.size||(f.size===1&&f.has(ACTF(ek))&&ACTF(ek)==='notif');}
+const mutexOf=pf=>S.edges.filter(e=>e.to===pf.id).map(e=>byId(e.from)).filter(x=>x&&x.kind==='mutex');
+const directUsers=pf=>S.edges.filter(e=>e.to===pf.id).map(e=>byId(e.from)).filter(x=>x&&x.kind!=='mutex');
+const oneWriter=()=>!ZEPU();   // stream buffer de FreeRTOS: un solo escritor y un solo lector
+function pertinent(a,b,ek){   // ¿tiene sentido conectar a → b con esta conexión?
+  if(!ek||isTick(a)||a.p.daemon||b.p.daemon)return false;
+  if(b.kind==='task'&&['notify','callback','recv','take','read','waitbits'].includes(ek)&&!canActivate(b,ek))return false;
+  if(['send','give','write','setbits'].includes(ek)&&S.edges.some(e=>e.from===b.id&&e.to===a.id))return false;   // escribir en lo que uno mismo espera
+  if(ek==='notify'&&S.edges.some(e=>e.from===b.id&&e.to===a.id))return false;   // ida y vuelta entre dos tareas
+  if(b.kind==='sbuf'&&ek==='write'&&oneWriter()&&S.edges.some(e=>e.to===b.id))return false;
+  if(a.kind==='sbuf'&&ek==='read'&&oneWriter()&&S.edges.some(e=>e.from===a.id))return false;
+  if(ek==='start'&&b.p.auto)return false;   // un timer periódico ya arranca en main
+  if(ek==='use'&&a.kind!=='mutex'&&(mutexOf(b).length||directUsers(b).some(u=>u!==a)))return false;   // protegido por mutex o ya es de otro
+  if(ek==='use'&&a.kind==='mutex'&&(mutexOf(b).length||S.edges.some(e=>e.from===a.id&&byId(e.to)&&byId(e.to).kind==='periph')))return false;   // un mutex, un recurso
+  if((ek==='recv'||ek==='take')&&S.edges.some(e=>e.from===a.id))return false;   // cola o semáforo que ya tiene quien lo espera
+  return true;}
+function suggestions(n){
+  const has=S.edges.some(e=>e.from===n.id),act=n.kind==='task'&&(actFams(n).size>0||n.p.act==='periodic'),hasIn=S.edges.some(e=>e.to===n.id);
+  const out=Object.keys(KIND).filter(k=>{const ek=edgeKind(n,fake(k));if(!ek)return false;
+    if(n.kind==='sbuf'&&ek==='read'&&oneWriter()&&has)return false;if(n.kind==='periph')return false;
+    if((n.kind==='queue'||n.kind==='sem')&&has)return false;if(n.kind==='mutex'&&has)return false;return true;});
+  const inn=Object.keys(KIND).filter(k=>{const ek=edgeKind(fake(k),n);if(!ek)return false;
+    if(n.kind==='task')return canActivate(n,ek);
+    if(n.kind==='sbuf'&&oneWriter()&&hasIn)return false;
+    if(n.kind==='timer'&&n.p.auto)return false;
+    if(n.kind==='periph'&&mutexOf(n).length&&k!=='mutex')return false;
+    return true;});
+  const exist=S.nodes.filter(m=>m!==n&&!S.edges.some(e=>e.from===n.id&&e.to===m.id)&&pertinent(n,m,edgeKind(n,m)));
+  const pats=(PAT_FOR[n.kind]||[]).filter(k=>{if(n.p.daemon)return false;const ch=PAT[k].chain,i=ch.findIndex(c=>c[0]===n.kind);
+    if(n.kind==='isr')return !has;
+    if(n.kind==='task')return i===ch.length-1?!act:true;
+    if(i>0&&i<ch.length-1)return !has&&!hasIn;
+    if(i===ch.length-1)return !hasIn;
+    return !has;});
+  return {out,inn,exist,pats};}
+function nextHint(n){
+  const o=S.edges.filter(e=>e.from===n.id),i=S.edges.filter(e=>e.to===n.id);
+  if(n.p.daemon)return 'La crea el RTOS para aplicar bits puestos desde ISR y ejecutar callbacks de timers. Ajusta su prioridad (configTIMER_TASK_PRIORITY).';
+  if(isTick(n))return ZEPU()?'Es el reloj del sistema: no se conecta. Despierta a k_sleep, ejecuta los callbacks de k_timer y reparte el tiempo; su costo ya se cuenta como interferencia sobre todas las tareas.':'Es el tick del RTOS: no se conecta. Despierta a las tareas en vTaskDelayUntil, avanza los timers (vía la daemon) y reparte el tiempo entre tareas de igual prioridad; su costo ya se cuenta como interferencia sobre todas las tareas.';
+  if(n.kind==='isr'&&!o.length)return 'Esta ISR aún no activa nada. Lo usual: que solo señale. Notifica a una tarea, da un semáforo, o deposita datos en una cola o un buffer.';
+  if(n.kind==='task'&&!ins(n).length&&n.p.act!=='periodic')return 'Sin activación: se toma como periódica con T = '+n.p.T+' ms. ¿La despierta una ISR, una cola, un semáforo o un timer? Conéctalo hacia esta tarea.';
+  if(n.kind==='task'&&!o.length)return 'No tener salidas es válido: la tarea trabaja sola (por ejemplo, registra o calcula). Si escribe por UART o I2C, conéctala al periférico para documentarlo; si lo comparte con otra tarea, pon un mutex; si produce datos para otra, usa una cola.';
+  if(OBJ.includes(n.kind)&&!i.length)return 'Nadie escribe o señala aquí todavía: agrega un escritor (ISR o tarea).';
+  if(OBJ.includes(n.kind)&&!o.length)return 'Nadie lo espera todavía: conéctalo hacia la tarea que debe reaccionar.';
+  if(n.kind==='mutex'&&i.length<2)return 'Un mutex tiene sentido cuando al menos dos tareas comparten el recurso.';
+  if(n.kind==='timer'&&!o.length)return 'Conecta el timer hacia la tarea que su callback debe despertar.';
+  return '';}
+const dot=k=>'<i style="background:'+KIND[k].color+'"></i>';
+const EINFO={
+ notify:{t:'Notificación directa a la tarea',isr:'vTaskNotifyGiveFromISR(hTarea, &woken);\nportYIELD_FROM_ISR(woken);',task:'xTaskNotifyGive(hTarea);',rx:'ulTaskNotifyTake(pdTRUE, portMAX_DELAY);   /* pdFALSE para contar */',when:'Un evento debe despertar a una sola tarea concreta. Es el mecanismo más rápido y no gasta RAM extra.',pit:'Con pdTRUE varias notificaciones seguidas cuentan como una: usa pdFALSE para contarlas. Solo llega a una tarea y no transporta datos (salvo un valor de 32 bits con xTaskNotify).'},
+ send:{t:'Enviar a una cola',isr:'xQueueSendFromISR(cola, &dato, &woken);\nportYIELD_FROM_ISR(woken);',task:'xQueueSend(cola, &dato, portMAX_DELAY);',when:'Hay que pasar datos (muestras, comandos) sin perder ninguno mientras haya espacio.',pit:'Desde una ISR nunca espera: si la cola está llena, el dato se descarta. Dimensiona la longitud según la tasa de llegada y el tiempo de respuesta del consumidor. Cada envío copia el dato: si es grande, envía un puntero.'},
+ recv:{t:'La tarea recibe de la cola',task:'xQueueReceive(cola, &dato, portMAX_DELAY);',when:'La tarea debe reaccionar a cada dato que llega; la cola la despierta.',pit:'Si varias tareas reciben de la misma cola, cada elemento lo recibe solo una.'},
+ give:{t:'Dar un semáforo (señal)',isr:'xSemaphoreGiveFromISR(sem, &woken);\nportYIELD_FROM_ISR(woken);',task:'xSemaphoreGive(sem);',when:'Señalar que ocurrió algo, sin datos. Es el patrón clásico de procesamiento diferido.',pit:'Un semáforo binario pierde los eventos que llegan antes de que la tarea lo tome: usa uno contador. Para despertar a una sola tarea, la notificación directa es más rápida.'},
+ take:{t:'La tarea espera el semáforo',task:'xSemaphoreTake(sem, portMAX_DELAY);',when:'La tarea duerme hasta la señal y entonces hace el trabajo.',pit:'No lo confundas con un candado: aquí el semáforo activa la tarea, y quien lo toma no lo devuelve.'},
+ lock:{t:'Tomar un mutex (sección crítica)',task:'xSemaphoreTake(lock, portMAX_DELAY);\n/* uso del recurso compartido, corto */\nxSemaphoreGive(lock);',when:'Dos o más tareas comparten un recurso: bus I2C, UART, una estructura de datos.',pit:'La sección crítica debe ser corta: su duración es el bloqueo que sufren las tareas más prioritarias. Créalo con xSemaphoreCreateMutex (herencia de prioridad), no con un semáforo binario. Nunca desde una ISR. Si una tarea toma dos mutex, todas deben tomarlos en el mismo orden.'},
+ setbits:{t:'Poner bits en un grupo de eventos',isr:'xEventGroupSetBitsFromISR(ev, BIT_ADC, &woken);\nportYIELD_FROM_ISR(woken);',task:'xEventGroupSetBits(ev, BIT_ADC);',when:'Una tarea espera una combinación de condiciones (A y B, o A o B).',pit:'Desde una ISR no se aplica ahí mismo: se encola a la tarea daemon de timers, que suma su latencia (requiere configUSE_TIMERS e INCLUDE_xTimerPendFunctionCall). Los bits son banderas: no cuentan eventos.'},
+ waitbits:{t:'La tarea espera bits',task:'xEventGroupWaitBits(ev, BIT_A | BIT_B, pdTRUE, pdTRUE, portMAX_DELAY);',when:'Esperar varias condiciones a la vez.',pit:'El cuarto argumento decide: pdTRUE espera todos los bits, pdFALSE cualquiera.'},
+ write:{t:'Escribir en un stream/message buffer',isr:'xStreamBufferSendFromISR(rx, &byte, 1, &woken);\nportYIELD_FROM_ISR(woken);',task:'xStreamBufferSend(rx, datos, n, portMAX_DELAY);',when:'Flujo de bytes (UART, audio) o mensajes de longitud variable.',pit:'Asume un solo escritor y un solo lector: con más, protégelo. El nivel de disparo define cada cuántos bytes despierta el lector.'},
+ read:{t:'La tarea lee el buffer',task:'size_t n = xStreamBufferReceive(rx, buf, sizeof buf, portMAX_DELAY);',when:'Procesar bloques de bytes en vez de uno por uno.',pit:'El tamaño del buffer debe cubrir lo que llega mientras la tarea no lee.'},
+ start:{t:'Arrancar un timer de software',isr:'xTimerStartFromISR(tmr, &woken);\nportYIELD_FROM_ISR(woken);',task:'xTimerStart(tmr, 0);',when:'Retardos y timeouts (antirrebote, apagado diferido) sin bloquear una tarea.',pit:'El callback corre en la tarea daemon: no debe bloquearse ni tardar.'},
+ callback:{t:'El timer activa la tarea',task:'static void cb(TimerHandle_t t) {\n    xTaskNotifyGive(hTarea);\n}',when:'Acciones periódicas o diferidas que hace una tarea propia.',pit:'La precisión depende del tick y de la prioridad de la daemon de timers.'},
+ use:{t:'Uso de un periférico',task:'/* acceso al driver o a los registros */',when:'Documenta qué tarea o mutex toca el hardware.',pit:'Si dos tareas usan el mismo periférico, pon un mutex en medio.'}};
+const ZEPU=()=>S.cfg.rtos==='zephyr',RTN=()=>ZEPU()?'Zephyr':'FreeRTOS';
+const ZINFO={
+ notify:{t:'Notificación a la tarea (k_sem propio)',isr:'k_sem_give(&notif_tarea);   /* Zephyr re-planifica al salir de la ISR */',task:'k_sem_give(&notif_tarea);',rx:'k_sem_take(&notif_tarea, K_FOREVER);   /* límite 1 = binaria; K_SEM_MAX_LIMIT = contador */',pit:'Zephyr no tiene notificaciones directas: se usa un k_sem por tarea. Con límite 1 varias señales cuentan como una; con un límite mayor se cuentan. No transporta datos.'},
+ send:{isr:'k_msgq_put(&cola, &dato, K_NO_WAIT);   /* desde una ISR nunca esperar */',task:'k_msgq_put(&cola, &dato, K_FOREVER);',pit:'Desde una ISR usa K_NO_WAIT: si la cola está llena devuelve -ENOMSG y el dato se pierde. Dimensiona la longitud según la tasa de llegada y la respuesta del consumidor.'},
+ recv:{task:'k_msgq_get(&cola, &dato, K_FOREVER);'},
+ give:{isr:'k_sem_give(&sem);',task:'k_sem_give(&sem);',pit:'Con límite 1 pierde los eventos que llegan antes de que la tarea lo tome: usa un límite mayor. k_sem no tiene herencia de prioridad: no lo uses como candado.'},
+ take:{task:'k_sem_take(&sem, K_FOREVER);'},
+ lock:{task:'k_mutex_lock(&lock, K_FOREVER);\n/* uso del recurso compartido, corto */\nk_mutex_unlock(&lock);',pit:'La sección crítica debe ser corta: su duración es el bloqueo de las tareas más prioritarias. k_mutex siempre tiene herencia de prioridad y es recursivo (libéralo tantas veces como lo tomaste). Nunca desde una ISR. Si una tarea toma dos mutex, todas deben tomarlos en el mismo orden.'},
+ setbits:{t:'Publicar eventos (k_event)',isr:'k_event_post(&ev, BIT_ADC);   /* directo, sin tarea daemon */',task:'k_event_post(&ev, BIT_ADC);',pit:'En Zephyr se aplica ahí mismo, también desde una ISR (requiere CONFIG_EVENTS). Los bits son banderas: no cuentan eventos. Quien espera los limpia con k_event_clear.'},
+ waitbits:{task:'uint32_t e = k_event_wait(&ev, BIT_A | BIT_B, false, K_FOREVER);   /* k_event_wait_all: todos */\nk_event_clear(&ev, e);',pit:'k_event_wait espera cualquiera de los bits; k_event_wait_all, todos. Limpia los bits consumidos con k_event_clear.'},
+ write:{t:'Escribir en un pipe (k_pipe)',isr:'k_pipe_write(&rx, &byte, 1, K_NO_WAIT);',task:'k_pipe_write(&rx, datos, n, K_FOREVER);',pit:'k_pipe (Zephyr ≥ 4.1) admite varios escritores. Desde una ISR usa K_NO_WAIT: si no cabe, se pierde.'},
+ read:{t:'La tarea lee el pipe',task:'int n = k_pipe_read(&rx, buf, NIVEL, K_FOREVER);   /* espera TODOS los bytes pedidos */',pit:'Con K_FOREVER, k_pipe_read no vuelve hasta completar los bytes pedidos: lo que pides es el nivel de disparo. Después lee el resto con K_NO_WAIT.'},
+ start:{isr:'k_timer_start(&tmr, K_MSEC(50), K_NO_WAIT);',task:'k_timer_start(&tmr, K_MSEC(50), K_NO_WAIT);',pit:'El callback (expiry) corre en contexto de ISR: no puede bloquearse; solo señala a una tarea.'},
+ callback:{task:'static void tmr_expiry(struct k_timer *t) {\n    k_sem_give(&notif_tarea);\n}',pit:'La precisión depende del tick. No hay tarea daemon: el callback corre dentro de la interrupción del reloj.'}};
+const EI=k=>ZEPU()&&ZINFO[k]?Object.assign({},EINFO[k],ZINFO[k]):EINFO[k];
+const ZNINFO={isr:'Responde al hardware en microsegundos. Debe ser corta: solo señala o deposita algo con K_NO_WAIT; Zephyr re-planifica al salir.',mutex:'Candado con dueño, herencia de prioridad y recursivo (k_mutex) para un recurso compartido entre tareas.',evgroup:'Banderas (k_event) que una tarea espera combinadas (todas o cualquiera).',sbuf:'Flujo de bytes (k_pipe); admite varios escritores.',timer:'Temporizador del kernel (k_timer); su callback corre en contexto de ISR.',queue:'Pasa datos copiados (k_msgq) entre ISR y tareas, en orden, sin perderlos mientras haya espacio.',sem:'Señal sin datos (k_sem): límite 1 pierde repetidos, límite mayor los acumula.'};
+const NI=k=>ZEPU()&&ZNINFO[k]?ZNINFO[k]:NINFO[k];
+const NINFO={task:'Hace el trabajo: se bloquea esperando su activación (periodo, notificación, cola, semáforo, eventos, buffer o timer), trabaja y vuelve a esperar.',isr:'Responde al hardware en microsegundos. Debe ser corta: solo señala o deposita algo con funciones FromISR.',queue:'Pasa datos copiados entre ISR y tareas, en orden, sin perderlos mientras haya espacio.',sem:'Señal sin datos: binario (pierde repetidos) o contador (los acumula).',mutex:'Candado con dueño y herencia de prioridad para un recurso compartido entre tareas.',evgroup:'Banderas que una tarea espera combinadas (todas o cualquiera).',sbuf:'Flujo de bytes o mensajes de un solo escritor a un solo lector.',timer:'Temporizador de software; su callback corre en la tarea daemon.',periph:'Hardware que se usa: documenta quién lo toca.'};
+Object.assign(PAT.defer_sem,{when:'Una interrupción frecuente (botón, fin de conversión) dispara un trabajo que no cabe en la ISR.',pit:'Si los eventos llegan más rápido de lo que la tarea responde, usa semáforo contador o cola.'});
+Object.assign(PAT.defer_queue,{when:'La ISR produce datos (muestras ADC, comandos) que la tarea debe procesar todos.',pit:'Longitud suficiente para la ráfaga; desde ISR, si está llena se descarta.'});
+Object.assign(PAT.defer_buf,{when:'Recepción UART o cualquier flujo de bytes.',pit:'Un solo escritor y un solo lector; el nivel de disparo agrupa bytes.'});
+Object.assign(PAT.notify_task,{when:'Un evento y una tarea destino: la opción más rápida y liviana.',pit:'Usa modo contador (pdFALSE) si no quieres perder eventos repetidos.'});
+Object.assign(PAT.evt,{when:'La tarea debe esperar varias condiciones (por ejemplo, ADC listo y comando recibido).',pit:'Desde ISR pasa por la daemon de timers: revisa su prioridad.'});
+Object.assign(PAT.prodcons,{when:'Una tarea genera datos a un ritmo y otra los consume a otro.',pit:'Si el consumidor es más lento en promedio, la cola se llena y el productor se bloquea.'});
+Object.assign(PAT.shared,{when:'Dos tareas usan el mismo bus o periférico.',pit:'Secciones críticas cortas; mutex con herencia, nunca semáforo binario como candado.'});
+Object.assign(PAT.timer,{when:'Algo debe ocurrir cada cierto tiempo o tras un retardo, sin dedicar una tarea a esperar.',pit:'El callback no debe bloquearse; el trabajo pesado va en la tarea.'});
+function chainSVG(items,labels){const W=150,G=70,H=46,w=items.length*W+(items.length-1)*G+8;let s='<svg width="'+w+'" height="'+(H+30)+'" role="img" aria-label="'+esc(items.map(i=>i.name).join(' → '))+'">';
+  items.forEach((it,i)=>{const x=4+i*(W+G),c=KIND[it.kind].color;s+='<rect x="'+x+'" y="14" width="'+W+'" height="'+H+'" rx="8" fill="var(--node)" stroke="'+(it.me?'var(--accent)':'var(--border)')+'" stroke-width="'+(it.me?2.5:1.2)+'"/><rect x="'+x+'" y="22" width="4" height="'+(H-16)+'" rx="2" fill="'+c+'"/><text x="'+(x+12)+'" y="35" class="nlabel" style="font-size:12px">'+esc(it.name)+'</text><text x="'+(x+12)+'" y="51" class="nsub">'+KIND[it.kind].label+'</text>';
+    if(i<items.length-1){const x1=x+W,x2=x+W+G,col=labels[i]?EK[labels[i]].color:'#8B949E';s+='<path d="M'+(x1+2)+','+(14+H/2)+' H'+(x2-4)+'" stroke="'+col+'" stroke-width="2" marker-end="url(#ar-'+(labels[i]||'virt')+')"/><text x="'+((x1+x2)/2)+'" y="'+(14+H/2-6)+'" text-anchor="middle" class="elabel">'+(labels[i]?EK[labels[i]].label:'')+'</text>';}});
+  return s+'</svg>';}
+function edgeDetail(a,b,ek,applyLabel){const I=EI(ek),isr=a.kind==='isr';const code=(isr&&I.isr)?I.isr:I.task;
+  let h='<h3>'+esc(I.t)+'</h3><div class="diag">'+chainSVG([{kind:a.kind,name:a.name,me:a.me},{kind:b.kind,name:b.name,me:b.me}],[ek])+'</div>';
+  h+='<div><h4>Cuándo usarlo</h4><p>'+esc(I.when)+'</p></div><div><h4>API '+RTN()+(isr&&I.isr?' (desde la ISR)':'')+'</h4><pre>'+esc(code+(I.rx&&b.kind==='task'?'\n\n/* en la tarea */\n'+I.rx:''))+'</pre></div><div><h4>Cuidado con</h4><p>'+esc(I.pit)+'</p></div>';
+  if(b.kind==='task'&&!b.me)h+='<p class="note">La tarea nueva hereda su periodo de '+esc(a.name)+': no tienes que escribirlo.</p>';
+  return h+'<div class="act"><button class="primary" data-apply>'+applyLabel+'</button><button data-close>Cancelar</button></div>';}
+function buildOptions(n){const o=[];
+  if(!n){Object.keys(KIND).forEach(k=>o.push({g:'Agregar bloque',act:'add:'+k,label:dot(k)+KIND[k].label,sub:NI(k),det:()=>'<h3>'+KIND[k].label+'</h3><p>'+esc(NI(k))+'</p><div class="act"><button class="primary" data-apply>Agregar</button><button data-close>Cancelar</button></div>'}));
+    Object.keys(PAT).forEach(k=>o.push({g:'Insertar patrón',act:'pat:'+k,label:PAT[k].label,sub:PAT[k].desc,det:()=>patDetail(k,null)}));return o;}
+  if(isTick(n)){o.push({g:ZEPU()?'Reloj del sistema':'Tick del RTOS',act:'',label:'Qué hace '+esc(n.name),sub:'No se conecta: su efecto es implícito',det:()=>'<h3>'+(ZEPU()?'Reloj del sistema':'Tick del RTOS')+'</h3><p>'+esc(nextHint(n))+'</p><div><h4>Despierta</h4><p>'+(S.nodes.filter(x=>(x.kind==='task'&&(x.p.daemon||actLabel(x)==='periodic'))||x.kind==='timer').map(x=>esc(x.name)).join(', ')||'nada todavía')+'</p></div><div class="act"><button data-close>Cerrar</button></div>'});
+    o.push({g:'Bloque',act:'del',label:'Borrar',sub:'El RTOS sigue teniendo tick; solo se quita del diagrama',det:()=>'<h3>Borrar '+esc(n.name)+'</h3><p>El análisis seguirá contando un tick implícito de '+fms(+S.cfg.tick)+'.</p><div class="act"><button class="primary" data-apply>Borrar</button><button data-close>Cancelar</button></div>'});return o;}
+  if(n.p.daemon){o.push({g:'Tarea daemon',act:'',label:'Tmr Svc',sub:'gestionada por el RTOS',det:()=>'<h3>Tarea daemon de timers</h3><p>'+esc(nextHint(n))+'</p><div class="act"><button data-close>Cerrar</button></div>'});return o;}
+  const s=suggestions(n),me={kind:n.kind,name:n.name,me:true};
+  const hint=nextHint(n);if(hint)o.push({g:'Sugerencia',act:'',label:'¿Qué sigue con '+esc(n.name)+'?',sub:hint,det:()=>'<h3>¿Qué sigue?</h3><p>'+esc(hint)+'</p><div><h4>Qué es '+esc(KIND[n.kind].label.toLowerCase())+'</h4><p>'+esc(NI(n.kind))+'</p></div><div class="act"><button data-close>Cerrar</button></div>'});
+  s.out.forEach(k=>{const ek=edgeKind(n,fake(k));o.push({g:'Crear y conectar hacia…',act:'out:'+k,label:dot(k)+KIND[k].label+' · '+EK[ek].label,sub:EDESC[ek],det:()=>edgeDetail(me,{kind:k,name:'(nuevo) '+KIND[k].label},ek,'Crear y conectar')});});
+  s.exist.forEach(m=>{const ek=edgeKind(n,m);o.push({g:'Conectar a uno existente',act:'link:'+m.id,label:dot(m.kind)+esc(m.name),sub:EK[ek].label+': '+EDESC[ek],det:()=>edgeDetail(me,{kind:m.kind,name:m.name},ek,'Conectar')});});
+  s.inn.forEach(k=>{const ek=edgeKind(fake(k),n);o.push({g:'Crear algo que llegue aquí…',act:'in:'+k,label:dot(k)+KIND[k].label+' · '+EK[ek].label,sub:EDESC[ek],det:()=>edgeDetail({kind:k,name:'(nuevo) '+KIND[k].label},me,ek,'Crear y conectar')});});
+  s.pats.forEach(k=>o.push({g:'Patrones desde aquí',act:'pat:'+k,label:PAT[k].label,sub:PAT[k].desc,det:()=>patDetail(k,n)}));
+  o.push({g:'Bloque',act:'dup',label:'Duplicar',sub:'Copia con los mismos parámetros',det:()=>'<h3>Duplicar '+esc(n.name)+'</h3><p>Crea una copia con los mismos parámetros y sin conexiones.</p><div class="act"><button class="primary" data-apply>Duplicar</button><button data-close>Cancelar</button></div>'});
+  o.push({g:'Bloque',act:'del',label:'Borrar',sub:'Quita el bloque y sus conexiones',det:()=>'<h3>Borrar '+esc(n.name)+'</h3><p>Se quitan el bloque y sus '+S.edges.filter(e=>e.from===n.id||e.to===n.id).length+' conexión(es).</p><div class="act"><button class="primary" data-apply>Borrar</button><button data-close>Cancelar</button></div>'});
+  return o;}
+function patDetail(k,n){const P=PAT[k],ch=P.chain;let idx=n?ch.findIndex(c=>c[0]===n.kind):-1;
+  const items=ch.map((c,i)=>i===idx?{kind:n.kind,name:n.name,me:true}:{kind:c[0],name:c[1]});const labels=ch.slice(1).map((c,i)=>edgeKind(fake(ch[i][0]),fake(c[0])));
+  let h='<h3>'+esc(P.label)+'</h3><div class="diag">'+chainSVG(items,labels)+'</div><p>'+esc(P.desc)+'</p>'+(P.extra==='second'?'<p class="note">Se agrega una segunda tarea que también toma el mutex.</p>':'');
+  h+='<div><h4>Cuándo usarlo</h4><p>'+esc(P.when||'')+'</p></div><div><h4>Cuidado con</h4><p>'+esc(P.pit||'')+'</p></div>';
+  h+='<div><h4>Conexiones que crea</h4><p>'+labels.map((l,i)=>esc(items[i].name)+' → '+esc(items[i+1].name)+': '+EK[l].label+' ('+EI(l).t.toLowerCase()+')').join('<br>')+'</p></div>';
+  return h+'<div class="act"><button class="primary" data-apply>Insertar patrón</button><button data-close>Cancelar</button></div>';}
+let ctxNode=null,ctxAt=null,ctxOpts=[],ctxSel=0;
+function openMenu(n,cx,cy){ctxNode=n;ctxAt=toWorld(cx,cy);ctxOpts=buildOptions(n);ctxSel=Math.max(0,ctxOpts.findIndex(o=>o.act));
+  let last='',list='';ctxOpts.forEach((o,i)=>{if(o.g!==last){list+='<div class="h">'+esc(o.g)+'</div>';last=o.g;}list+='<button class="opt" role="option" data-i="'+i+'" aria-selected="false"><span>'+o.label+'</span><small>'+esc(o.sub||'')+'</small></button>';});
+  $('#ctx').innerHTML='<div class="top"><b id="ctxT">'+(n?esc(n.name)+' · '+KIND[n.kind].label:'Agregar al diseño')+'</b><span class="note">'+(n?'Elige una opción para ver qué hace; doble clic o «Enter» la aplica.':'Elige un bloque o un patrón.')+'</span><span class="grow"></span><button data-close aria-label="Cerrar">✕</button></div><div class="body"><div class="list" role="listbox" aria-label="Opciones">'+list+'</div><div class="det" id="ctxDet"></div></div>';
+  $('#ctxWrap').style.display='flex';selectOpt(ctxSel,true);}
+function selectOpt(i,focus){ctxSel=i;document.querySelectorAll('#ctx .opt').forEach(b=>b.setAttribute('aria-selected',+b.dataset.i===i));$('#ctxDet').innerHTML=ctxOpts[i]?ctxOpts[i].det():'';if(focus){const b=$('#ctx .opt[data-i="'+i+'"]');if(b)b.focus();}}
+function closeMenu(){$('#ctxWrap').style.display='none';ctxNode=null;}
+function applyOpt(){const o=ctxOpts[ctxSel];if(!o||!o.act){closeMenu();return;}const n=ctxNode,at=ctxAt;closeMenu();runAct(o.act,n,at);}
+function runAct(act,n,at){const [a,v]=act.split(':');if(['out','in','link','add','pat','dup','del'].includes(a)&&!guard('struct','cambiar la estructura del diseño'))return;
+  if(a==='add'){const p=at||{x:300,y:200};const m=mk(v,NAMES[v]+(S.nodes.filter(x=>x.kind===v).length+1),p.x,p.y);S.sel={type:'node',id:m.id};refresh();return;}
+  if(a==='pat'){insertPattern(v,n,at||{x:300,y:200});return;}
+  if(!n)return;
+  if(a==='out'){const m=mk(v,NAMES[v]+(S.nodes.filter(x=>x.kind===v).length+1),n.x+350,n.y);link(n,m);S.sel={type:'node',id:m.id};S.hl=new Set([n.id,m.id]);refresh();}
+  else if(a==='in'){const m=mk(v,NAMES[v]+(S.nodes.filter(x=>x.kind===v).length+1),n.x-350,n.y);link(m,n);S.sel={type:'node',id:m.id};S.hl=new Set([n.id,m.id]);refresh();}
+  else if(a==='link'){link(n,byId(v));S.hl=new Set([n.id,v]);refresh();}
+  else if(a==='dup'){const m=mk(n.kind,n.name,n.x+30,n.y+NH+30,clone(n.p));delete m.p.daemon;S.sel={type:'node',id:m.id};refresh();}
+  else if(a==='del'){S.nodes=S.nodes.filter(x=>x!==n);S.edges=S.edges.filter(e=>e.from!==n.id&&e.to!==n.id);S.sel=null;refresh();}}
+$('#ctx').addEventListener('click',e=>{if(e.target.closest('[data-close]')){closeMenu();return;}if(e.target.closest('[data-apply]')){applyOpt();return;}const b=e.target.closest('.opt');if(b)selectOpt(+b.dataset.i,false);});
+$('#ctx').addEventListener('dblclick',e=>{const b=e.target.closest('.opt');if(b){selectOpt(+b.dataset.i);applyOpt();}});
+$('#ctx').addEventListener('keydown',e=>{if(e.key==='Escape'){closeMenu();return;}const opts=[...document.querySelectorAll('#ctx .opt')],cur=opts.findIndex(b=>+b.dataset.i===ctxSel);
+  if(e.key==='ArrowDown'){e.preventDefault();selectOpt(+opts[Math.min(opts.length-1,cur+1)].dataset.i,true);}
+  else if(e.key==='ArrowUp'){e.preventDefault();selectOpt(+opts[Math.max(0,cur-1)].dataset.i,true);}
+  else if(e.key==='Enter'&&e.target.closest('.opt')){e.preventDefault();applyOpt();}});
+$('#ctxWrap').addEventListener('pointerdown',e=>{if(e.target.id==='ctxWrap')closeMenu();});
+svg.addEventListener('contextmenu',e=>{e.preventDefault();const ne=e.target.closest('[data-node]');openMenu(ne?byId(ne.dataset.node):null,e.clientX,e.clientY);});
+onBoth('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;const n=S.sel&&S.sel.type==='node'?byId(S.sel.id):null;runAct(b.dataset.act,n,n?{x:n.x,y:n.y+NH+40}:{x:300,y:200});});
+function suggHTML(n){if(n.p.daemon)return '';const s=suggestions(n),hint=nextHint(n);
+  let h='<h2>¿Qué sigue?</h2>'+(hint?'<div class="tip">'+esc(hint)+'</div>':'');
+  if(s.out.length)h+='<p class="note">Crear y conectar desde '+esc(n.name)+':</p><div class="sugg">'+s.out.map(k=>{const ek=edgeKind(n,fake(k));return '<button data-act="out:'+k+'"><span>'+dot(k)+KIND[k].label+'</span><small>'+EK[ek].label+': '+EDESC[ek]+'</small></button>';}).join('')+'</div>';
+  if(s.pats.length)h+='<p class="note">Patrones:</p><div class="sugg">'+s.pats.map(k=>'<button data-act="pat:'+k+'"><span>'+PAT[k].label+'</span><small>'+PAT[k].desc+'</small></button>').join('')+'</div>';
+  return h;}
+
+/* ---------- editor de pasos ---------- */
+const SKL={run:'Cálculo',lock:'Toma',unlock:'Libera',out:'Señal',print:'Mensaje',wait:'Espera'},SKC={run:'#58A6FF',lock:'#E3B341',unlock:'#E3B341',out:'#3FB950',print:'#8B949E',wait:'#8B949E'};
+function stepsHTML(t){const st=stepsOf(t),explicit=!!t.p.steps,m=modelOf(t),mut=S.nodes.filter(n=>n.kind==='mutex');let dep=0;
+  let h='<h2>Pasos de la tarea</h2><p class="note">'+(explicit?'Pasos editados.':'Pasos automáticos: salen de las conexiones y de C. Al editar uno, quedan propios de la tarea.')+' El orden define el bloqueo, el orden de toma de los mutex, el código generado y la simulación.</p><ol class="steps">';
+  st.forEach((s,i)=>{if(s.k==='unlock')dep=Math.max(0,dep-1);
+    const badge='<span class="sk" style="background:'+SKC[s.k]+'">'+SKL[s.k]+'</span>';
+    if(s.k==='wait'){h+='<li class="st st-wait">'+badge+'<span class="sl">'+esc(stepLabel(t,s))+'</span></li>';return;}
+    let body=esc(stepLabel(t,s));
+    if(s.k==='run')body='<label class="sr" for="st'+i+'">WCET del paso '+(i+1)+'</label><input id="st'+i+'" data-sk="C" data-si="'+i+'" type="number" step="any" min="0" value="'+s.C+'"><span class="note">ms</span>';
+    if(s.k==='print')body='<input data-sk="text" data-si="'+i+'" type="text" value="'+esc(s.text||'')+'" aria-label="Texto del mensaje del paso '+(i+1)+'">';
+    h+='<li class="st st-'+s.k+'" style="margin-left:'+(dep*16)+'px">'+badge+'<span class="sl">'+body+'</span><span class="sb"><button data-sact="up" data-si="'+i+'" aria-label="Subir paso '+(i+1)+'"'+(i<=1?' disabled':'')+'>↑</button><button data-sact="down" data-si="'+i+'" aria-label="Bajar paso '+(i+1)+'"'+(i>=st.length-1?' disabled':'')+'>↓</button>'+(s.k==='out'?'':'<button data-sact="del" data-si="'+i+'" aria-label="Quitar paso '+(i+1)+'">✕</button>')+'</span></li>';
+    if(s.k==='lock')dep++;});
+  const lockOpts=mut.length?mut.map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join(''):'';
+  h+='</ol><div class="row"><button data-sadd="run">+ Cálculo</button><select data-sadd="lock" aria-label="Agregar sección crítica"'+(mut.length?'':' disabled')+'><option value="">'+(mut.length?'+ Sección crítica con…':'(no hay mutex en el diseño)')+'</option>'+lockOpts+'</select><button data-sadd="print">+ Mensaje</button>'+(explicit?'<button data-sadd="auto">Volver a automáticos</button>':'')+'</div>';
+  h+='<p class="note">C = '+fms(m.C)+(Object.keys(m.cs).length?' · secciones críticas: '+Object.keys(m.cs).map(id=>esc((byId(id)||{}).name)+' '+fms(m.cs[id])).join(', '):'')+'. Las señales (envíos, notificaciones) salen de las conexiones: para quitarlas, borra la conexión.</p>';
+  return h;}
+function curTask(){const n=S.sel&&S.sel.type==='node'?byId(S.sel.id):null;return n&&n.kind==='task'&&!n.p.daemon?n:null;}
+function mat(t){if(!t.p.steps)t.p.steps=clone(derivedSteps(t));return t.p.steps;}
+function insertBeforeOuts(st,items){let i=st.findIndex((x,j)=>j>0&&x.k==='out');if(i<0)i=st.length;st.splice(i,0,...items);}
+onBoth('click',e=>{if(e.target.closest('[data-sact],button[data-sadd]')&&!guard('steps','cambiar los pasos'))return;const t=curTask();if(!t)return;
+  const a=e.target.closest('[data-sact]');
+  if(a){const st=mat(t),i=+a.dataset.si,op=a.dataset.sact;
+    if(op==='up'&&i>1)[st[i-1],st[i]]=[st[i],st[i-1]];
+    else if(op==='down'&&i<st.length-1)[st[i+1],st[i]]=[st[i],st[i+1]];
+    else if(op==='del'){const s=st[i];st.splice(i,1);
+      if(s.k==='lock'&&!st.some(x=>x.k==='lock'&&x.m===s.m)){t.p.steps=st.filter(x=>!(x.k==='unlock'&&x.m===s.m));S.edges=S.edges.filter(x=>!(x.from===t.id&&x.to===s.m));}}
+    refresh();return;}
+  const b=e.target.closest('button[data-sadd]');
+  if(b){const k=b.dataset.sadd;
+    if(k==='auto'){delete t.p.steps;refresh();return;}
+    const st=mat(t);if(k==='run')insertBeforeOuts(st,[{k:'run',C:1}]);if(k==='print')insertBeforeOuts(st,[{k:'print',text:'listo'}]);refresh();}});
+onBoth('change',e=>{const sel=e.target.closest('select[data-sadd]');if(!sel||!sel.value)return;if(!guard('steps','cambiar los pasos'))return;const t=curTask();if(!t)return;
+  const m=byId(sel.value),st=mat(t);insertBeforeOuts(st,[{k:'lock',m:m.id},{k:'run',C:1},{k:'unlock',m:m.id}]);
+  if(!S.edges.some(x=>x.from===t.id&&x.to===m.id))S.edges.push({id:nid('e'),from:t.id,to:m.id,cs:1});refresh();});
+onBoth('input',e=>{const inp=e.target.closest('[data-sk]');if(!inp)return;const t=curTask();if(!t)return;const st=mat(t),s=st[+inp.dataset.si];if(!s)return;
+  if(inp.dataset.sk==='C')s.C=Math.max(0,+inp.value||0);else s.text=inp.value;refresh(true);});
+
+/* ---------- propiedades ---------- */
+function field(label,key,val,type,opts){const id='f-'+key;
+  if(type==='select')return '<div class="field"><label for="'+id+'">'+label+'</label><select id="'+id+'" data-k="'+key+'">'+opts.map(o=>'<option value="'+o[0]+'"'+(String(val)===String(o[0])?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></div>';
+  return '<div class="field"><label for="'+id+'">'+label+'</label><input id="'+id+'" data-k="'+key+'" type="'+(type||'number')+'" step="any" value="'+esc(val)+'"></div>';}
+const yn=[['true','Sí'],['false','No']];
+function parseVal(i){const v=i.value;if(i.tagName==='SELECT'&&(v==='true'||v==='false'))return v==='true';return i.type==='number'?+v:v;}
+function renderProps(){
+  const box=$('#tab-props');
+  if(!S.sel){box.innerHTML='<div class="empty"><span class="tile">'+icoSVG('evgroup')+'</span><b style="color:var(--ink)">Nada seleccionado</b><p class="note">Selecciona un bloque o una conexión para ver sus propiedades. Doble clic en una tarea abre su detalle; clic derecho en el lienzo agrega algo con explicación.</p></div><h2>Empezar rápido</h2><div class="sugg">'+Object.keys(PAT).slice(0,4).map(k=>'<button data-act="pat:'+k+'"><span>'+PAT[k].label+'</span><small>'+PAT[k].desc+'</small></button>').join('')+'</div>'+summary()+legend();return;}
+  if(S.sel.type==='edge'){const e=S.edges.find(x=>x.id===S.sel.id);if(!e){S.sel=null;return renderProps();}const a=byId(e.from),b=byId(e.to),k=edgeKind(a,b),isr=a.kind==='isr';
+    const api=ZEPU()?{notify:'k_sem_give(&notif_'+b.name+') → k_sem_take (límite '+(e.mode==='count'?'K_SEM_MAX_LIMIT':'1')+')',send:isr?'k_msgq_put(…, K_NO_WAIT): si está llena, el dato se pierde':'k_msgq_put(…, K_FOREVER)',recv:'k_msgq_get (bloquea hasta que llega un elemento: activa la tarea)',give:'k_sem_give',take:'k_sem_take (bloquea hasta la señal: activa la tarea)',lock:(b.p.type==='mutex'?'k_mutex_lock / k_mutex_unlock (herencia de prioridad)':'k_sem_take / k_sem_give como candado: SIN herencia'),setbits:'k_event_post: se aplica ahí mismo, también desde ISR',waitbits:'k_event_wait + k_event_clear (activa la tarea)',write:isr?'k_pipe_write(…, K_NO_WAIT)':'k_pipe_write(…, K_FOREVER)',read:'k_pipe_read(…, nivel, K_FOREVER): espera todos los bytes pedidos',start:'k_timer_start',callback:'El expiry de k_timer corre en contexto de ISR y da el k_sem de la tarea',use:'Acceso al periférico (documental)'}[k]:{notify:isr?'vTaskNotifyGiveFromISR → ulTaskNotifyTake':'xTaskNotifyGive → ulTaskNotifyTake',send:isr?'xQueueSendFromISR (nunca espera; si está llena descarta)':'xQueueSend',recv:'xQueueReceive (bloquea hasta que llega un elemento: activa la tarea)',give:isr?'xSemaphoreGiveFromISR':'xSemaphoreGive',take:'xSemaphoreTake (bloquea hasta la señal: activa la tarea)',lock:'xSemaphoreTake / xSemaphoreGive alrededor de la sección crítica',setbits:isr?'xEventGroupSetBitsFromISR: la aplica la tarea daemon de timers, con su latencia':'xEventGroupSetBits',waitbits:'xEventGroupWaitBits (activa la tarea)',write:isr?'xStreamBufferSendFromISR':'xStreamBufferSend',read:'xStreamBufferReceive (despierta al alcanzar el nivel de disparo)',start:isr?'xTimerStartFromISR':'xTimerStart',callback:'El callback corre en la daemon de timers y notifica a la tarea',use:'Acceso al periférico (documental)'}[k];
+    box.innerHTML='<div class="ihead">'+tileHTML(a.kind)+'<div><b>'+esc(a.name)+' → '+esc(b.name)+'</b><small>Conexión · '+EK[k].label+'</small></div></div><p class="note">'+esc(api)+'</p>'+(k==='lock'?(a.p.steps?'<div class="field"><label>Sección crítica</label><div class="derived">'+fms(+e.cs||0)+' · sale de los pasos de '+esc(a.name)+'</div></div>':field('Sección crítica (ms)','cs',e.cs)):'')+(k==='notify'?field('Modo en la tarea','mode',e.mode||'binary','select',[['binary','Binario: ulTaskNotifyTake(pdTRUE)'],['count','Contador: ulTaskNotifyTake(pdFALSE)']]):'')+(k==='setbits'?field('Bits','bits',e.bits||'0x01','text'):'');
+    box.querySelectorAll('[data-k]').forEach(i=>i.addEventListener('input',()=>{e[i.dataset.k]=parseVal(i);refresh(true);}));lockFields(box,'edge');return;}
+  const n=byId(S.sel.id);if(!n){S.sel=null;return renderProps();}
+  let h='<div class="ihead">'+(isTick(n)?tileHTML('isr').replace(ICON.isr,ICON.timer):tileHTML(n.kind))+'<div><b>'+esc(n.name)+'</b><small>'+esc(isTick(n)?(ZEPU()?'Reloj del sistema (ISR)':'Tick del RTOS (ISR)'):typeLabel(n))+(n.p.daemon?' · daemon de timers':'')+'</small></div></div>'+field('Nombre','name',n.name,'text');
+  if(n.kind==='task'){h+=field('Prioridad'+(n.p.daemon?' (configTIMER_TASK_PRIORITY)':''),'prio',n.p.prio);if(ZEPU()){const pm=S.nodes.filter(x=>x.kind==='task').reduce((m,x)=>Math.max(m,+x.p.prio),0);h+='<div class="derived">En Zephyr: K_PRIO_PREEMPT('+(pm-(+n.p.prio))+') · ahí un número menor es más urgente</div>';}
+    if(!n.p.daemon)h+=field('Activación','act',n.p.act||'auto','select',[['auto','Según conexiones'],['periodic','Periódica (vTaskDelayUntil)']]);
+    const periodic=!n.p.daemon&&actLabel(n)==='periodic';
+    h+=periodic?field('Periodo T (ms)','T',n.p.T):'<div class="field"><label>T derivada</label><div class="derived">'+fms(TM[n.id])+' · '+esc(TSRC[n.id]||'')+'</div></div>';
+    h+=field('Plazo D (ms, 0 = T)','D',n.p.D)+(n.p.steps?'<div class="field"><label>WCET C</label><div class="derived">'+fms(+n.p.C)+' · suma de los pasos</div></div>':field('WCET C (ms)','C',n.p.C))+field('Stack (palabras)','stack',n.p.stack)+(n.p.est?'<p class="warn note">WCET estimado al extraer del código: mídelo con la traza.</p>':'');}
+  if(isTick(n)){const dr=S.nodes.filter(x=>(x.kind==='task'&&(x.p.daemon||actLabel(x)==='periodic'))||x.kind==='timer');h+='<div class="tip">'+esc(nextHint(n))+'</div><div class="derived">Despierta: '+(dr.length?dr.map(x=>esc(x.name)).join(', '):'nada todavía')+'</div>'+field('Periodo del tick (ms)','T',n.p.T)+field('WCET (ms)','C',n.p.C)+field(ZEPU()?'Prioridad IRQ':'Prioridad NVIC','nvic',n.p.nvic)+field('Es el tick del RTOS','tick',String(isTick(n)),'select',yn);}
+  else if(n.kind==='isr')h+=field('Interarribo mín. (ms)','T',n.p.T)+field('WCET (ms)','C',n.p.C)+field(ZEPU()?'Prioridad IRQ (IRQ_CONNECT)':'Prioridad NVIC','nvic',n.p.nvic)+(ZEPU()?field('Latencia cero (IRQ_ZERO_LATENCY)','zli',String(!!n.p.zli),'select',yn):field('portYIELD_FROM_ISR','yield',String(!!n.p.yield),'select',yn))+field('Plazo extremo a extremo (ms, 0 = sin plazo)','E',n.p.E)+field('Es el tick del RTOS','tick',String(isTick(n)),'select',yn);
+  if(n.kind==='queue')h+=field('Longitud','len',n.p.len)+field('Tamaño elemento (B)','size',n.p.size);
+  if(n.kind==='sem')h+=field('Tipo','type',n.p.type,'select',[['binary','Binario (pierde eventos repetidos)'],['counting','Contador (los acumula)']])+(n.p.type==='counting'?field('Cuenta máxima','max',n.p.max):'');
+  if(n.kind==='mutex')h+=field('Tipo','type',n.p.type,'select',[['mutex','Mutex (herencia de prioridad)'],['binary','Semáforo binario (sin herencia)']]);
+  if(n.kind==='evgroup')h+=field('Bits usados','bits',n.p.bits);
+  if(n.kind==='sbuf')h+=field('Tipo','type',n.p.type,'select',[['stream','Stream buffer (bytes)'],['message','Message buffer (mensajes)']])+field('Tamaño (B)','size',n.p.size)+field('Nivel de disparo (escrituras)','trigger',n.p.trigger)+field('Bytes por escritura','chunk',n.p.chunk);
+  if(n.kind==='timer')h+=field('Periodo / retardo (ms)','T',n.p.T)+field('Recarga automática','auto',String(!!n.p.auto),'select',yn);
+  if(n.kind==='periph')h+=field('Bus / tipo','bus',n.p.bus,'text');
+  if(n.kind==='task'&&!n.p.daemon)h+='<button data-open-task style="justify-content:center">Abrir el detalle de la tarea</button>';
+  h+=nodeReport(n);
+  if(n.kind==='task'&&!n.p.daemon&&taskOpen!==n.id)h+=stepsHTML(n);
+  if(!isTick(n)&&allow('struct'))h+=suggHTML(n);
+  box.innerHTML=h;
+  lockFields(box,n.kind);
+  box.querySelectorAll('[data-k]').forEach(i=>i.addEventListener(i.tagName==='SELECT'?'change':'input',()=>{const k=i.dataset.k;if(k==='name')n.name=i.value;else n.p[k]=parseVal(i);if(k==='C')delete n.p.est;refresh(i.tagName!=='SELECT');}));
+}
+function nodeReport(n){
+  if(n.kind==='task'){const r=A.rows.find(x=>x.t===n);if(!r)return '';return '<div class="wc '+(r.ok?'okc':'badc')+'"><span class="note">Peor caso calculado</span><span class="big '+(r.ok?'ok':'bad')+'">R '+fms(r.R)+'</span><div class="kv"><span>Plazo D</span><span>'+fms(r.D)+'</span><span>T usada</span><span>'+fms(r.T)+'</span><span>Bloqueo B</span><span>'+fms(r.B)+'</span></div>'+(r.why?'<p class="note">Bloqueo '+esc(r.why)+'.</p>':'')+'</div>';}
+  if(n.kind==='isr'){const r=A.isr.find(x=>x.i===n),ch=A.chains.filter(c=>c.isr===n);return '<h2>Peor caso calculado</h2><table><tr><th>Usa el RTOS</th><td class="r">'+(r.rt?'sí':'no')+'</td></tr><tr><th>Respuesta de la ISR</th><td class="r mono">'+fms(r.R)+'</td></tr></table>'+(ch.length?'<h2>Cadenas</h2><table>'+ch.map(c=>'<tr><td class="wrap">'+esc(c.path.join(' → '))+'</td><td class="r mono '+(c.ok?'':'bad')+'">'+fms(c.L)+'</td></tr>').join('')+'</table>':'');}
+  if(OBJ.includes(n.kind)||n.kind==='timer')return '<div class="field"><label>Tasa de eventos</label><div class="derived">uno cada '+fms(TM[n.id])+' · '+esc(TSRC[n.id]||'')+'</div></div>';
+  return '';}
+function summary(){const c=k=>S.nodes.filter(n=>n.kind===k).length;return '<h2>Contenido</h2><table>'+Object.keys(KIND).map(k=>'<tr><th>'+KIND[k].label+'</th><td class="r">'+c(k)+'</td></tr>').join('')+'<tr><th>Conexiones</th><td class="r">'+S.edges.length+'</td></tr></table>';}
+function legend(){return '<h2>Conexiones válidas</h2><div class="legend">'+Object.keys(EK).map(k=>'<span><i style="background:'+EK[k].color+'"></i>'+EK[k].label+'</span>').join('')+'</div><p class="note">Ver la pestaña Reglas para la tabla completa.</p>';}
+
+/* ---------- pestaña análisis ---------- */
+const IC={ok:'✓',fail:'✕',warn:'!',info:'i'};
+function renderAna(){
+  const Upct=A.U*100;
+  let h='<h2>Utilización</h2><div class="row"><div class="meter"><i style="width:'+Math.min(100,Upct)+'%;background:'+(A.U>1?'var(--bad)':A.U>A.bound?'var(--warn)':'var(--ok)')+'"></i></div><span class="mono">'+Upct.toFixed(1)+' %</span></div><p class="note">Cota de Liu–Layland para '+A.rows.length+' tareas: '+(A.bound*100).toFixed(1)+' %. '+(A.U<=A.bound?'Por debajo: planificable con RM sin más análisis.':'Por encima: la cota no decide; manda el análisis de tiempo de respuesta.')+'</p>';
+  h+='<h2>Cadenas desde ISR (extremo a extremo)</h2>'+(A.chains.length?'<div class="scroll"><table><thead><tr><th>Cadena</th><th class="r">Latencia</th><th class="r">Plazo</th></tr></thead><tbody>'+A.chains.map(c=>'<tr><td class="wrap">'+esc(c.path.join(' → '))+'</td><td class="r mono '+(c.ok?'ok':'bad')+'">'+fms(c.L)+'</td><td class="r mono">'+(c.E>0?fms(c.E):'—')+'</td></tr>').join('')+'</tbody></table></div><p class="note">Latencia = respuesta de la ISR (con anidamiento por NVIC y sección crítica) + despacho (0 con portYIELD_FROM_ISR, hasta un tick sin él) + respuesta de la daemon si pasa por ella + R de cada tarea de la cadena.</p>':'<p class="note">No hay ISR que activen tareas.</p>');
+  h+='<h2>Tareas (tiempo de respuesta)</h2><div class="scroll"><table><thead><tr><th>Tarea</th><th class="r">P</th><th class="r">C</th><th class="r">T</th><th class="r">D</th><th class="r">B</th><th class="r">R</th><th></th></tr></thead><tbody>'+A.rows.map(r=>'<tr><td>'+esc(r.t.name)+'</td><td class="r">'+r.P+'</td><td class="r mono">'+r.C+'</td><td class="r mono">'+r2(r.T)+'</td><td class="r mono">'+r2(r.D)+'</td><td class="r mono">'+r2(r.B)+'</td><td class="r mono '+(r.ok?'ok':'bad')+'">'+r2(r.R)+'</td><td class="'+(r.ok?'ok':'bad')+'">'+(r.ok?'✓':'✕')+'</td></tr>').join('')+'</tbody></table></div>';
+  h+='<h2>Interrupciones</h2><div class="scroll"><table><thead><tr><th>ISR</th><th class="r">NVIC</th><th class="r">C</th><th class="r">T</th><th>RTOS</th><th class="r">R</th></tr></thead><tbody>'+A.isr.map(r=>'<tr><td>'+esc(r.i.name)+'</td><td class="r '+(r.rt&&r.nvic<+S.cfg.maxSys?'bad':'')+'">'+r.nvic+'</td><td class="r mono">'+r.C+'</td><td class="r mono">'+r.T+'</td><td>'+(r.rt?'sí':'no')+'</td><td class="r mono">'+r2(r.R*1000)/1000+'</td></tr>').join('')+'</tbody></table></div><p class="note">R de tareas: C + B + Σ⌈R/Tⱼ⌉·Cⱼ sobre tareas de prioridad ≥ e ISR. T de las tareas activadas se deriva de la cadena (suma de tasas de quienes las activan).</p>';
+  $('#tab-ana').innerHTML=h;
+
+}
+$('#tab-ana').addEventListener('click',e=>{const c=e.target.closest('[data-iss]');if(!c)return;S.hl=new Set(A.issues[+c.dataset.iss].ids);draw();});
+
+/* ---------- pestaña reglas ---------- */
+function renderRules(){
+  const rows=[['ISR','Tarea','notifica','vTaskNotifyGiveFromISR','Activa la tarea. Modo binario pierde repetidos; contador los cuenta'],['ISR','Cola','envía','xQueueSendFromISR','Nunca espera: si está llena, descarta'],['ISR','Semáforo','da','xSemaphoreGiveFromISR','Binario pierde repetidos; contador acumula hasta el máximo'],['ISR','Grupo de eventos','pone bits','xEventGroupSetBitsFromISR','Pasa por la daemon de timers: suma su latencia'],['ISR','Stream/message buffer','escribe','xStreamBufferSendFromISR','Un solo escritor y un solo lector'],['ISR','Timer','arranca','xTimerStartFromISR','El callback corre en la daemon'],['ISR','Mutex','—','no permitido','El mutex tiene dueño y herencia; una ISR no puede esperar'],
+    ['Tarea','Tarea','notifica','xTaskNotifyGive','Activa la otra tarea'],['Tarea','Cola / semáforo / buffer / eventos','envía · da · escribe · pone bits','API sin FromISR','Puede bloquearse si la cola o el buffer están llenos'],['Tarea','Mutex','toma','xSemaphoreTake/Give','Sección crítica, no activación; define el bloqueo B'],
+    ['Cola','Tarea','recibe','xQueueReceive','Activación'],['Semáforo','Tarea','toma (espera)','xSemaphoreTake','Activación'],['Grupo de eventos','Tarea','espera bits','xEventGroupWaitBits','Activación; los bits son banderas, no cuentan'],['Buffer','Tarea','lee','xStreamBufferReceive','Activación al llegar al nivel de disparo'],['Timer','Tarea','callback','callback → xTaskNotifyGive','Activación desde la daemon'],
+    ['Mutex','Tarea','—','no aplica','Un mutex no activa a nadie'],['Objeto','Objeto','—','no aplica','Siempre hay una tarea en medio'],['Cualquiera','ISR','—','no aplica','Las ISR las dispara el hardware']];
+  if(ZEPU()){const ZM={'vTaskNotifyGiveFromISR':'k_sem_give(&notif_tarea)','xQueueSendFromISR':'k_msgq_put(…, K_NO_WAIT)','xSemaphoreGiveFromISR':'k_sem_give','xEventGroupSetBitsFromISR':'k_event_post','xStreamBufferSendFromISR':'k_pipe_write(…, K_NO_WAIT)','xTimerStartFromISR':'k_timer_start','xTaskNotifyGive':'k_sem_give(&notif_tarea)','API sin FromISR':'la misma API con K_FOREVER','xSemaphoreTake/Give':'k_mutex_lock/unlock','xQueueReceive':'k_msgq_get','xSemaphoreTake':'k_sem_take','xEventGroupWaitBits':'k_event_wait','xStreamBufferReceive':'k_pipe_read','callback → xTaskNotifyGive':'expiry → k_sem_give'},
+    ZC={'Pasa por la daemon de timers: suma su latencia':'Directo, sin tarea daemon','Un solo escritor y un solo lector':'Admite varios escritores','El callback corre en la daemon':'El callback corre en contexto de ISR','Activación desde la daemon':'Activación desde la ISR del reloj','Activación al llegar al nivel de disparo':'Activación al completar los bytes pedidos'};
+    rows.forEach(x=>{if(ZM[x[3]])x[3]=ZM[x[3]];if(ZC[x[4]])x[4]=ZC[x[4]];});}
+  $('#tab-rules').innerHTML='<p class="note">Regla de fondo: una ISR nunca espera; solo señala o deposita algo '+(ZEPU()?'con K_NO_WAIT.':'con funciones FromISR.')+' Quien espera y hace el trabajo es una tarea.</p><div class="scroll"><table><thead><tr><th>Desde</th><th>Hacia</th><th>Conexión</th><th>API '+RTN()+'</th><th>Consecuencia</th></tr></thead><tbody>'+rows.map(r=>'<tr'+(r[2]==='—'?' class="bad"':'')+'><td>'+r[0]+'</td><td>'+r[1]+'</td><td>'+r[2]+'</td><td class="mono">'+esc(r[3])+'</td><td class="wrap">'+r[4]+'</td></tr>').join('')+'</tbody></table></div>'+
+  '<h2>Equivalentes en Zephyr</h2><p class="note">k_sem_give sí desde ISR · k_mutex no · k_msgq_put con K_NO_WAIT desde ISR · k_work_submit cumple el papel de la daemon (workqueue) · k_event / k_poll_signal para eventos · las ISR que usan el kernel no pueden ser «zero latency» (IRQ_ZERO_LATENCY).</p>';
+}
+
+/* ---------- diseño vs traza ---------- */
+function renderCmp(){
+  const box=$('#cmp');if(!S.trace){box.innerHTML='<p class="note">Sin traza cargada.</p>';$('#trBadge').innerHTML='';return;}
+  const m=measure(S.trace),tasks=S.nodes.filter(n=>n.kind==='task'&&!n.p.daemon);let bad=0;const cards=[];
+  let h='<h2>Traza: '+esc(S.traceName)+'</h2>'+(S.traceStale?'<div class="tip">El diseño cambió desde esta simulación: vuelve a simular para actualizar.</div>':'')+'<div class="scroll"><table><thead><tr><th>Tarea</th><th class="r">Trabajos</th><th class="r">Periodo medido (mín / prom)</th><th class="r">T diseño</th><th class="r">C medido máx</th><th class="r">C diseño</th><th class="r">R medido máx</th><th class="r">D</th><th class="r">R calculado</th></tr></thead><tbody>';
+  tasks.forEach(t=>{const s=m[t.name];if(!s){h+='<tr><td>'+esc(t.name)+'</td><td colspan="8" class="warn">No aparece en la traza</td></tr>';return;}
+    const per=stat(s.rel.slice(1).map((r,i)=>r-s.rel[i])),C=stat(s.exec),R=stat(s.resp),row=A.rows.find(r=>r.t===t),Td=TM[t.id],D=+t.p.D||Td;
+    const us=v=>v==null?'—':(v/1000).toFixed(2);
+    const cBad=C&&C.max/1000>+t.p.C*1.0001,rBad=R&&R.max/1000>D,pBad=per&&per.min/1000<Td*0.95,calcBad=row&&R&&R.max/1000>row.R+1e-6;
+    h+='<tr><td>'+esc(t.name)+'</td><td class="r">'+s.jobs+'</td><td class="r mono '+(pBad?'warn':'')+'">'+(per?us(per.min)+' / '+us(per.avg):'—')+'</td><td class="r mono">'+r2(Td)+'</td><td class="r mono '+(cBad?'warn':'')+'">'+(C?us(C.max):'—')+'</td><td class="r mono">'+t.p.C+'</td><td class="r mono '+(rBad?'bad':'ok')+'">'+(R?us(R.max):'—')+'</td><td class="r mono">'+r2(D)+'</td><td class="r mono">'+(row?r2(row.R):'—')+'</td></tr>';
+    if(rBad){bad++;cards.push({st:'fail',title:t.name+' perdió su plazo',text:'Respuesta medida '+us(R.max)+' ms > D '+r2(D)+' ms.'});}
+    if(cBad)cards.push({st:'warn',title:'WCET subestimado: '+t.name,text:'El diseño declara '+t.p.C+' ms y la traza mide hasta '+us(C.max)+' ms.'});
+    if(pBad)cards.push({st:'warn',title:'Se activa más seguido de lo diseñado: '+t.name,text:'Periodo mínimo medido '+us(per.min)+' ms vs T '+r2(Td)+' ms.'});
+    if(calcBad)cards.push({st:'warn',title:'La traza supera el peor caso calculado: '+t.name,text:'R medido '+us(R.max)+' ms > R calculado '+r2(row.R)+' ms: algún parámetro del diseño no refleja el código.'});});
+  Object.keys(m).forEach(name=>{if(!tasks.some(t=>t.name===name))cards.push({st:'info',title:'Tarea fuera del diseño: '+name,text:'Aparece en la traza pero no en el diagrama.'});});
+  if(!cards.length)cards.push({st:'ok',title:'El diseño coincide con la traza',text:'Periodos, WCET y tiempos de respuesta medidos están dentro de lo declarado.'});
+  h+='</tbody></table></div><p class="note">Un trabajo va desde que la tarea queda lista tras esperar su activación hasta que vuelve a esperarla; los bloqueos por mutex cuentan dentro. Valores en ms.</p>'+cards.map(r=>'<div class="icard '+r.st+'"><span class="ic">'+IC[r.st]+'</span><div><b>'+esc(r.title)+'</b><p>'+esc(r.text)+'</p></div></div>').join('');
+  let TA=[];try{TA=traceAnalyze(traceDerive(S.trace,null),S.trace);}catch(_){}
+  h+='<h2>Lo que muestra la traza</h2><p class="note">Las mismas reglas del visor de trazas, calculadas solo con los eventos.</p>'+TA.map(r=>'<div class="icard '+r.st+'"><span class="ic">'+IC[r.st]+'</span><div><b>'+esc(r.title)+'</b><p>'+esc(r.text)+'</p></div></div>').join('');
+  if(TA.some(r=>r.st==='fail'))bad++;
+  box.innerHTML=h;const w=cards.filter(c=>c.st==='fail'||c.st==='warn').length+TA.filter(r=>r.st==='fail').length;$('#trBadge').innerHTML=w?'<span class="badge '+(bad?'bad':'warn')+'">'+w+'</span>':'';
+}
+function loadTrace(tr,name,sim){S.trace=tr;S.traceName=name;S.traceSim=!!sim;S.traceStale=false;renderCmp();drawTimeline();}
+
+/* ---------- Monaco ---------- */
+let ME=null,MS=null,MON=null,decoME=[],decoMS=[];
+const themeName=()=>document.documentElement.dataset.theme==='light'?'soft-light':'soft-dark';
+function setSrc(v){$('#src').value=v;if(MS&&MS.getValue()!==v)MS.setValue(v);}
+function findLine(text,n){if(!n)return 0;const L=text.split('\n'),id=cid(n.name),raw=n.name;
+  const pats=n.kind==='isr'?[new RegExp('\\b('+id+'|'+raw+')(_IRQHandler)?\\s*\\(\\s*void'),new RegExp('\\b'+id+'_isr\\s*\\(')]:n.kind==='task'?[new RegExp('\\bvoid\\s+'+id+'\\s*\\('),new RegExp('xTaskCreate\\s*\\(\\s*\\w+\\s*,\\s*"'+raw.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'"')]:n.kind==='timer'?[new RegExp('\\b'+id+'\\s*=\\s*xTimerCreate'),new RegExp('K_TIMER_DEFINE\\(\\s*'+id+'\\b')]:[new RegExp('\\b'+id+'\\s*=\\s*x\\w*Create'),new RegExp('K_\\w+_DEFINE\\(\\s*'+id+'\\b')];if(n.kind==='task')pats.push(new RegExp('K_THREAD_DEFINE\\(\\s*tid_'+id+'\\b'));
+  for(const p of pats)for(let i=0;i<L.length;i++)if(p.test(L[i]))return i+1;
+  const w=new RegExp('\\b'+id+'\\b');for(let i=0;i<L.length;i++)if(w.test(L[i]))return i+1;return 0;}
+function markersFor(text){if(!MON||!A)return [];const L=text.split('\n'),out=[],seen=new Set();
+  A.issues.forEach(iss=>{if(iss.st!=='fail'&&iss.st!=='warn')return;iss.ids.forEach(id=>{const n=byId(id);const ln=findLine(text,n);if(!ln)return;const k=ln+'|'+iss.title;if(seen.has(k))return;seen.add(k);
+    const line=L[ln-1],c0=Math.max(1,line.search(/\S/)+1);out.push({severity:iss.st==='fail'?MON.MarkerSeverity.Error:MON.MarkerSeverity.Warning,message:iss.title+'\n'+iss.text,source:'Análisis RTOS',startLineNumber:ln,startColumn:c0,endLineNumber:ln,endColumn:line.length+1});});});
+  return out;}
+function syncEditors(){if(!ME)return;const v=$('#code').textContent;if(ME.getValue()!==v){const st=ME.getScrollTop();ME.setValue(v);ME.setScrollTop(st);}
+  MON.editor.setModelMarkers(ME.getModel(),'rtos',markersFor(v));MON.editor.setModelMarkers(MS.getModel(),'rtos',markersFor(MS.getValue()));revealSel(false);}
+/* mapa código ↔ bloques */
+const wre=w=>new RegExp('\\b'+w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\b');
+function codeMap(text){const L=text.split('\n'),funcs=[],taskFn={},handleTask={},timerCb={};
+  for(let i=0;i<L.length;i++){const m=L[i].match(/^\s*(?:static\s+)?void\s+(\w+)\s*\([^;]*$/);if(!m)continue;let d=0,started=false,j=i;
+    for(;j<L.length;j++){for(const ch of L[j]){if(ch==='{'){d++;started=true;}else if(ch==='}')d--;}if(started&&d<=0)break;}if(started)funcs.push({name:m[1],start:i+1,end:Math.min(j+1,L.length)});}
+  const flat=text.replace(/\n/g,' ');let m;const tc=/xTaskCreate\s*\(\s*(\w+)\s*,\s*"([^"]*)"\s*,[^;]*?&\s*(\w+)\s*\)/g;while((m=tc.exec(flat))){taskFn[m[2]]=m[1];handleTask[m[3]]=m[2];}
+  const tc2=/xTaskCreate\s*\(\s*(\w+)\s*,\s*"([^"]*)"/g;while((m=tc2.exec(flat)))taskFn[m[2]]=taskFn[m[2]]||m[1];
+  const tm=/(\w+)\s*=\s*xTimerCreate\s*\([^;]*?,\s*(\w+)\s*\)\s*;/g;while((m=tm.exec(flat)))timerCb[m[1]]=m[2];
+  return {L,funcs,taskFn,handleTask,timerCb};}
+function fnOf(M,n){if(n.kind==='task')return M.funcs.find(f=>f.name===(M.taskFn[n.name]||cid(n.name)));
+  if(n.kind==='isr')return M.funcs.find(f=>f.name===cid(n.name)+'_IRQHandler'||f.name===cid(n.name)+'_isr'||f.name===n.name||f.name.replace(/_IRQHandler$/,'')===n.name);
+  if(n.kind==='timer'){const cb=M.timerCb[cid(n.name)]||M.timerCb[n.name]||cid(n.name)+'_cb';return M.funcs.find(f=>f.name===cb||f.name===cid(n.name)+'_expiry');}return null;}
+function idsOf(M,n){const ids=[cid(n.name)];if(n.kind==='task'){ids.push('h'+cid(n.name),'tid_'+cid(n.name),'notif_'+cid(n.name));Object.keys(M.handleTask).forEach(h=>{if(M.handleTask[h]===n.name)ids.push(h);});if(M.taskFn[n.name])ids.push(M.taskFn[n.name]);}return [...new Set(ids)];}
+function nodeRanges(text,n){if(!n||n.p.daemon||n.kind==='periph')return [];const M=codeMap(text),R=[],f=fnOf(M,n);if(f)R.push([f.start,f.end]);
+  const ids=idsOf(M,n);M.L.forEach((l,i)=>{if(f&&i+1>=f.start&&i+1<=f.end)return;if(ids.some(id=>wre(id).test(l))||(n.kind==='isr'&&wre(n.name+'_IRQn').test(l)))R.push([i+1,i+1]);});return R;}
+function edgeRanges(text,e){const a=byId(e.from),b=byId(e.to);if(!a||!b)return [];const M=codeMap(text),R=[];
+  const pairs=[[a,b],[b,a]];pairs.forEach(([x,y])=>{const f=fnOf(M,x);if(!f)return;const ids=idsOf(M,y);for(let i=f.start;i<=f.end;i++)if(ids.some(id=>wre(id).test(M.L[i-1])))R.push([i,i]);});
+  return R;}
+function pickAt(text,line){const M=codeMap(text),l=M.L[line-1]||'';
+  const encl=M.funcs.filter(f=>line>=f.start&&line<=f.end).sort((p,q)=>(p.end-p.start)-(q.end-q.start))[0];
+  const owner=encl?S.nodes.find(n=>{const f=fnOf(M,n);return f&&f.name===encl.name;}):null;
+  const hits=S.nodes.filter(n=>n!==owner&&!n.p.daemon&&idsOf(M,n).some(id=>wre(id).test(l))&&!(fnOf(M,n)&&fnOf(M,n).start===line));
+  const target=hits[0];
+  if(owner&&target){const e=S.edges.find(e=>(e.from===owner.id&&e.to===target.id)||(e.from===target.id&&e.to===owner.id));if(e)return {type:'edge',id:e.id};}
+  if(target)return {type:'node',id:target.id};
+  if(owner)return {type:'node',id:owner.id};
+  const isr=S.nodes.find(n=>n.kind==='isr'&&wre(n.name+'_IRQn').test(l));return isr?{type:'node',id:isr.id}:null;}
+function decoFor(R){return R.map((r,k)=>({range:new MON.Range(r[0],1,r[1],1),options:{isWholeLine:true,className:k===0&&r[1]>r[0]?'hlSec':'hlLine',glyphMarginClassName:'hlGlyph',overviewRuler:{color:'#8AB4F8',position:MON.editor.OverviewRulerLane.Left}}}));}
+let fromCode=false;
+function revealSel(scroll){if(!ME)return;
+  [[ME,'decoME'],[MS,'decoMS']].forEach(([ed,key])=>{const t=ed.getValue();let R=[];
+    if(S.sel&&S.sel.type==='node')R=nodeRanges(t,byId(S.sel.id));else if(S.sel&&S.sel.type==='edge'){const e=S.edges.find(x=>x.id===S.sel.id);if(e)R=edgeRanges(t,e);}
+    const d=decoFor(R);if(key==='decoME')decoME=ed.deltaDecorations(decoME,d);else decoMS=ed.deltaDecorations(decoMS,d);
+    if(R.length&&scroll&&!(fromCode&&ed===fromCode))ed.revealLinesInCenterIfOutsideViewport(R[0][0],Math.min(R[0][1],R[0][0]+30));});}
+function onCodeCursor(ed,e){if(e.source!=='mouse'&&e.source!=='keyboard')return;const sel=pickAt(ed.getValue(),e.position.lineNumber);if(!sel)return;
+  if(S.sel&&S.sel.type===sel.type&&S.sel.id===sel.id)return;
+  S.sel=sel;S.hl=new Set(sel.type==='node'?[sel.id]:[]);fromCode=ed;
+  const n=sel.type==='node'?byId(sel.id):byId(S.edges.find(x=>x.id===sel.id).from);
+  const r=svg.getBoundingClientRect(),sx=n.x*S.view.k+S.view.x,sy=n.y*S.view.k+S.view.y;
+  if(sx<0||sy<0||sx+NW*S.view.k>r.width||sy+NH*S.view.k>r.height){S.view.x=r.width/2-(n.x+NW/2)*S.view.k;S.view.y=r.height/2-(n.y+NH/2)*S.view.k;}
+  draw();renderProps();revealSel(true);fromCode=false;}
+function initMonaco(){
+  if(typeof require==='undefined'||!require.config)return;
+  const VS=new URL('vs',location.href).href;require.config({paths:{vs:VS}});
+  window.MonacoEnvironment={getWorkerUrl:()=>URL.createObjectURL(new Blob(['self.MonacoEnvironment={baseUrl:"'+VS.replace(/vs$/,'')+'"};importScripts("'+VS+'/base/worker/workerMain.js");'],{type:'text/javascript'}))};
+  const go=()=>require(['vs/editor/editor.main'],()=>{MON=window.monaco;MON.editor.defineTheme('soft-dark',{base:'vs-dark',inherit:true,rules:[],colors:{'editor.background':'#17181C','editorGutter.background':'#17181C','minimap.background':'#17181C','editorLineNumber.foreground':'#5F6368','editorLineNumber.activeForeground':'#9AA0A6','scrollbarSlider.background':'#ffffff12','editorOverviewRuler.border':'#00000000'}});MON.editor.defineTheme('soft-light',{base:'vs',inherit:true,rules:[],colors:{'editor.background':'#FFFFFF','editorLineNumber.foreground':'#9AA0A6','editorOverviewRuler.border':'#00000000'}});const o={language:'cpp',theme:themeName(),automaticLayout:true,fontSize:12.5,padding:{top:10},scrollBeyondLastLine:false,glyphMargin:true,renderLineHighlight:'none',fontFamily:'JetBrains Mono, ui-monospace, Consolas, monospace'};
+    ME=MON.editor.create($('#codeEd'),Object.assign({value:$('#code').textContent,readOnly:true,minimap:{enabled:true}},o));
+    MS=MON.editor.create($('#srcEd'),Object.assign({value:$('#src').value,minimap:{enabled:false}},o));
+    MS.onDidChangeModelContent(()=>{$('#src').value=MS.getValue();});
+    ME.onDidChangeCursorPosition(e=>onCodeCursor(ME,e));MS.onDidChangeCursorPosition(e=>onCodeCursor(MS,e));
+    $('#code').style.display='none';$('#src').style.display='none';$('#codeEd').style.display='block';$('#srcEd').style.display='block';
+    new MutationObserver(()=>MON.editor.setTheme(themeName())).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>MON.editor.setTheme(themeName()));
+    syncEditors();},()=>{});
+  require(['vs/nls.messages.es'],()=>{globalThis._VSCODE_NLS_LANGUAGE='es';go();},()=>go());
+}
+
+/* ---------- interfaz nueva: lateral, problemas, detalle de tarea, historial, línea de tiempo ---------- */
+function spread(d){(d.nodes||d).forEach(n=>n.x=Math.round(n.x*1.25));return d;}
+function centerWorld(){const r=svg.getBoundingClientRect();return toWorld(r.left+r.width/2-NW/2,r.top+r.height/2-NH/2);}
+function addNode(k){if(!guard('struct','agregar bloques'))return;const w=centerWorld(),cnt=S.nodes.filter(n=>n.kind===k).length+1;
+  const f=freeSpot(Math.round(w.x),Math.round(w.y)),n={id:nid('n'),kind:k,name:uniqName(NAMES[k]+cnt),x:f.x,y:f.y,p:clone(DEF[k])};S.nodes.push(n);S.sel={type:'node',id:n.id};refresh();if(f.y!==Math.round(w.y))gotoNode(n.id);}
+function gotoNode(id){const n=byId(id);if(!n)return;S.sel={type:'node',id};S.hl=new Set([id]);const r=svg.getBoundingClientRect();
+  if(r.width){const sx=n.x*S.view.k+S.view.x,sy=n.y*S.view.k+S.view.y;if(sx<0||sy<0||sx+NW*S.view.k>r.width||sy+NH*S.view.k>r.height){S.view.x=r.width/2-(n.x+NW/2)*S.view.k;S.view.y=r.height/2-(n.y+NH/2)*S.view.k;}}
+  draw();renderProps();renderOutline();revealSel(true);}
+const BL=[['task','Tarea','Hace el trabajo'],['isr','ISR','Responde al hardware'],['queue','Cola','Pasa datos copiados'],['sem','Semáforo','Señal sin datos'],['mutex','Mutex','Recurso compartido'],['evgroup','Grupo de eventos','Varias condiciones'],['sbuf','Stream buffer','Flujo de bytes'],['timer','Timer de software','Retardos y periodos'],['periph','Periférico','Hardware que se usa']];
+function renderSideBlocks(){$('#side-blocks').innerHTML='<div class="sh">Bloques</div>'+BL.map(b=>'<button class="blk" data-add="'+b[0]+'">'+tileHTML(b[0])+'<span>'+b[1]+'<small>'+b[2]+'</small></span></button>').join('')+
+  '<div class="sh">Patrones</div>'+Object.keys(PAT).map(k=>'<button class="blk" data-pat="'+k+'"><span>'+esc(PAT[k].label)+'<small>'+esc(PAT[k].desc)+'</small></span></button>').join('');}
+function renderOutline(){const box=$('#side-outline');if(!box.classList.contains('active'))return;
+  const g=Object.keys(KIND).map(k=>{const ns=S.nodes.filter(n=>n.kind===k);if(!ns.length)return '';
+    return '<div class="sh">'+KIND[k].label+'<span class="grow"></span>'+ns.length+'</div>'+ns.map(n=>'<button class="blk" data-goto="'+n.id+'" aria-current="'+!!(S.sel&&S.sel.id===n.id)+'">'+tileHTML(k)+'<span>'+esc(n.name)+(A.bad.has(n.id)?' <span class="bad">●</span>':A.warn.has(n.id)?' <span class="warn">●</span>':'')+'<small>'+esc(sub(n))+'</small></span></button>').join('');}).join('');
+  box.innerHTML=g||'<p class="note" style="padding:8px">Diseño vacío.</p>';}
+function renderCfg(){const f=(l,k,v,help)=>'<div class="field" style="grid-template-columns:1fr"><label for="cfg-'+k+'">'+l+'</label><input id="cfg-'+k+'" data-cfg="'+k+'" type="number" step="any" value="'+esc(v)+'"></div>'+(help?'<p class="note">'+help+'</p>':'');
+  const zp=ZEPU();$('#side-cfg').innerHTML='<div class="sh">Configuración del RTOS</div><div style="display:flex;flex-direction:column;gap:10px;padding:0 6px"><div class="field" style="grid-template-columns:1fr"><label for="cfg-rtos">RTOS</label><select id="cfg-rtos" data-cfgsel="rtos"><option value="freertos"'+(zp?'':' selected')+'>FreeRTOS</option><option value="zephyr"'+(zp?' selected':'')+'>Zephyr</option></select></div>'+
+    (zp?'<p class="note">Zephyr: sin tarea daemon (k_timer y k_event actúan desde la ISR), re-planifica siempre al salir de una ISR, k_mutex es recursivo y en las prioridades un número menor es más urgente.</p>':'')+
+    f(zp?'Tick (ms) · CONFIG_SYS_CLOCK_TICKS_PER_SEC':'Tick (ms)','tick',S.cfg.tick)+(zp?'<p class="note">Las ISR que no pueden usar el kernel se marcan una por una como latencia cero (IRQ_ZERO_LATENCY) en el inspector.</p>':f('configMAX_SYSCALL_INTERRUPT_PRIORITY','maxSys',S.cfg.maxSys,'En Cortex-M un número NVIC menor es más urgente. Solo las ISR con prioridad ≥ este valor pueden llamar funciones FromISR.'))+f('Sección crítica máx. (ms)','crit',S.cfg.crit,zp?'Las secciones con irq_lock retrasan a todas las ISR.':'Las secciones críticas (taskENTER_CRITICAL) retrasan a las ISR que usan el RTOS.')+'</div>';lockFields($('#side-cfg'),'cfg');}
+$('#side').addEventListener('click',e=>{const a=e.target.closest('[data-add]'),p=e.target.closest('[data-pat]'),g=e.target.closest('[data-goto]');
+  if(a)addNode(a.dataset.add);else if(p)insertPattern(p.dataset.pat,null,centerWorld());else if(g)gotoNode(g.dataset.goto);});
+$('#side').addEventListener('input',e=>{const i=e.target.closest('[data-cfg]');if(!i)return;S.cfg[i.dataset.cfg]=+i.value;refresh(true);});
+$('#side').addEventListener('change',e=>{const i=e.target.closest('[data-cfgsel]');if(i)setRtos(i.value);});
+function setRtos(v){if((S.cfg.rtos||'freertos')===v)return;if(!guard('cfg.rtos','cambiar el RTOS')){$('#rtosSel').value=S.cfg.rtos||'freertos';return;}S.cfg.rtos=v;refresh();renderCfg();renderRules();if(S.trace)runSim(false);toast(v==='zephyr'?'Perfil Zephyr: sin tarea daemon, k_mutex recursivo, prioridades invertidas en el código':'Perfil FreeRTOS');}
+$('#rtosSel').addEventListener('change',e=>setRtos(e.target.value));
+function showSide(v){$('#side').classList.toggle('wide',v==='ruta');if(v==='ruta')renderRuta();document.querySelectorAll('#rail [data-side]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.side===v));document.querySelectorAll('.side-view').forEach(s=>s.classList.toggle('active',s.id==='side-'+v));if(v==='outline')renderOutline();if(v==='cfg')renderCfg();}
+document.querySelectorAll('#rail [data-side]').forEach(b=>b.addEventListener('click',()=>showSide(b.dataset.side)));
+/* diálogos */
+function openScrim(id){$(id).style.display='flex';const f=$(id+' textarea,'+id+' button');if(f&&id!=='#taskWrap')f.focus();}
+function closeScrim(el){el.style.display='none';if(el.id==='taskWrap')taskOpen=null;}
+document.querySelectorAll('.scrim').forEach(w=>{w.addEventListener('pointerdown',e=>{if(e.target===w)closeScrim(w);});w.addEventListener('click',e=>{if(e.target.closest('[data-close]'))closeScrim(w);});});
+$('#bRules').addEventListener('click',()=>openScrim('#rulesWrap'));
+$('#bImport').addEventListener('click',()=>openScrim('#impWrap'));
+/* detalle de tarea */
+let taskOpen=null;
+function openTask(n){if(!n||n.kind!=='task'||n.p.daemon)return;taskOpen=n.id;S.sel={type:'node',id:n.id};$('#taskWrap').style.display='flex';renderTaskDlg();draw();renderProps();}
+function renderTaskDlg(){if(!taskOpen)return;const n=byId(taskOpen);if(!n){closeScrim($('#taskWrap'));return;}
+  $('#taskTile').innerHTML=tileHTML('task');$('#taskT').textContent=n.name;$('#taskSub').textContent='Tarea · prioridad '+n.p.prio+' · '+(actLabel(n)==='periodic'?'periódica':'activada por eventos')+' · C '+fms(+n.p.C);
+  const inE=S.edges.filter(e=>e.to===n.id),outE=S.edges.filter(e=>e.from===n.id);
+  const conn=(e,oid)=>{const o=byId(oid),k=edgeKind(byId(e.from),byId(e.to));if(!o||!k)return '';return '<div class="conn">'+tileHTML(o.kind)+'<span><b>'+esc(o.name)+'</b><small>'+EK[k].label+(EK[k].act?' · activa la tarea':'')+(k==='lock'?' · sección '+fms(+e.cs||0):'')+'</small></span></div>';};
+  const a='<h2>Activación</h2><div class="derived">'+(actLabel(n)==='periodic'?'Periódica cada '+fms(+n.p.T):'T derivada '+fms(TM[n.id])+' · '+esc(TSRC[n.id]||''))+'</div>'+(inE.length?inE.map(e=>conn(e,e.from)).join(''):'<p class="note">Nada la activa todavía: se toma como periódica.</p>')+'<button data-tadd>Agregar o conectar…</button>'+'<p class="note">'+esc(nextHint(n)||NI('task'))+'</p>';
+  const o='<h2>Salidas y recursos</h2>'+(outE.length?outE.map(e=>conn(e,e.to)).join(''):'<p class="note">No envía ni toma nada.</p>')+nodeReport(n);
+  $('#taskBody').innerHTML='<section aria-label="Activación">'+a+'</section><section aria-label="Pasos">'+stepsHTML(n)+'</section><section aria-label="Salidas">'+o+'</section>';lockFields($('#taskBody'),'task');}
+$('#taskBody').addEventListener('click',e=>{if(e.target.closest('[data-tadd]')){const n=byId(taskOpen);if(n)openMenu(n,innerWidth/2,innerHeight/2);}});
+/* problemas con arreglo rápido */
+function fixFor(iss){const t=iss.title,num=re=>{const m=iss.text.match(re);return m?+m[1]:null;},N=id=>byId(id);
+  if(t.startsWith('Inversión de prioridad no acotada')){const m=S.nodes.find(x=>x.kind==='mutex'&&x.p.type!=='mutex'&&iss.text.startsWith(x.name+' '));if(m)return {label:'Usar mutex con herencia en '+m.name,run:()=>{m.p.type='mutex';}};}
+  if(t.startsWith('ISR por encima de configMAX')){const i=N(iss.ids[0]);if(i)return {label:'Poner NVIC '+S.cfg.maxSys,run:()=>{i.p.nvic=+S.cfg.maxSys;}};}
+  if(t.startsWith('Se pierden notificaciones')){const e=S.edges.find(e=>e.from===iss.ids[1]&&e.to===iss.ids[0]);if(e)return {label:'Notificación en modo contador',run:()=>{e.mode='count';}};}
+  if(t.startsWith('Se pierden eventos')){const s=N(iss.ids[0]),need=num(/máx ≥ (\d+)/);if(s&&s.kind==='sem')return {label:'Semáforo contador (máx '+(need||4)+')',run:()=>{s.p.type='counting';s.p.max=need||4;}};}
+  if(t.startsWith('Semáforo contador corto')){const s=N(iss.ids[0]),need=num(/acumularse (\d+)/);if(s&&need)return {label:'Subir el máximo a '+need,run:()=>{s.p.max=need;}};}
+  if(t.startsWith('La cola puede desbordarse')){const q=N(iss.ids[0]),need=num(/≥ (\d+) posiciones/);if(q&&need)return {label:'Longitud '+need,run:()=>{q.p.len=need;}};}
+  if(t.startsWith('El buffer puede desbordarse')){const b=N(iss.ids[0]),need=num(/hasta (\d+) B/);if(b&&need)return {label:'Tamaño '+need+' B',run:()=>{b.p.size=need;}};}
+  if(t.startsWith('ISR de latencia cero que usa el kernel')){const i=N(iss.ids[0]);if(i)return {label:'Quitar IRQ_ZERO_LATENCY',run:()=>{i.p.zli=false;}};}
+  if(t.startsWith('Sin portYIELD_FROM_ISR')){const i=N(iss.ids[0]);if(i)return {label:'Agregar portYIELD_FROM_ISR',run:()=>{i.p.yield=true;}};}
+  if(t.startsWith('La daemon de timers tiene menor')){const d=N(iss.ids[0]),w=N(iss.ids[1]);if(d&&w)return {label:'Subir Tmr Svc a prioridad '+w.p.prio,run:()=>{d.p.prio=+w.p.prio;}};}
+  if(t==='Prioridades fuera del orden RM'){const a=N(iss.ids[0]),b=N(iss.ids[1]);if(a&&b)return {label:'Intercambiar prioridades',run:()=>{const p=a.p.prio;a.p.prio=b.p.prio;b.p.prio=p;}};}
+  return null;}
+const ORD={fail:0,warn:1,info:2,ok:3};
+function renderProblems(){const L=A.issues.map((r,i)=>({r,i})).sort((a,b)=>ORD[a.r.st]-ORD[b.r.st]);
+  $('#tab-prob').innerHTML=L.length?L.map(({r,i})=>{const fx=(r.st==='fail'||r.st==='warn')&&!RT?fixFor(r):null,show=r.ids.length&&r.st!=='ok';
+    return '<div class="icard '+r.st+'" data-iss="'+i+'"><span class="ic">'+IC[r.st]+'</span><div style="flex:1"><b>'+esc(r.title)+'</b><p>'+esc(r.text)+'</p>'+(fx||show?'<div class="fx">'+(fx?'<button class="primary" data-fix="'+i+'">'+esc(fx.label)+'</button>':'')+(show?'<button data-show="'+i+'">Ver en el diagrama</button>':'')+'</div>':'')+'</div></div>';}).join(''):'<p class="note">Sin hallazgos.</p>';
+  if(RT&&L.length)$('#tab-prob').insertAdjacentHTML('afterbegin','<p class="note" style="grid-column:1/-1">En los retos el arreglo rápido está desactivado: el objetivo es que encuentres la corrección.</p>');
+  const f=A.issues.filter(i=>i.st==='fail').length,w=A.issues.filter(i=>i.st==='warn').length;
+  $('#anaBadge').innerHTML=f?'<span class="badge bad">'+f+'</span>':w?'<span class="badge warn">'+w+'</span>':'<span class="badge ok">✓</span>';}
+$('#tab-prob').addEventListener('click',e=>{const fb=e.target.closest('[data-fix]');
+  if(fb){const iss=A.issues[+fb.dataset.fix],fx=iss&&fixFor(iss);if(fx){fx.run();toast('Arreglado: '+fx.label);refresh();}return;}
+  const c=e.target.closest('[data-iss]');if(!c)return;const iss=A.issues[+c.dataset.iss];if(!iss||!iss.ids.length)return;S.hl=new Set(iss.ids);gotoNode(iss.ids[0]);S.hl=new Set(iss.ids);draw();});
+function renderStatus(){const f=A.issues.filter(i=>i.st==='fail').length,w=A.issues.filter(i=>i.st==='warn').length;
+  $('#status').innerHTML='<b class="'+(f?'bad':'ok')+'">● '+(f?f+' error'+(f>1?'es':''):'Sin errores')+'</b><span>'+w+' aviso'+(w===1?'':'s')+'</span><span>U '+(A.U*100).toFixed(1)+' %</span><span>'+(ZEPU()?'Zephyr · tick '+S.cfg.tick+' ms':'FreeRTOS · tick '+S.cfg.tick+' ms · configMAX_SYSCALL '+S.cfg.maxSys)+'</span><span>'+S.nodes.length+' bloques · '+S.edges.length+' conexiones</span>'+(RT?'<span style="color:var(--accentInk)">Reto '+RT.id+' · '+(()=>{const ev=evalNow();return ev.filter(x=>x.ok).length+'/'+ev.length;})()+' pruebas</span>':'')+'<span class="grow"></span><span>'+(RT?'El reto no se guarda: al salir vuelve tu diseño':'Guardado en este navegador')+'</span>';}
+/* búsqueda */
+function renderQ(){$('#qList').innerHTML=S.nodes.map(n=>'<option value="'+esc(n.name)+'">').join('')+A.issues.filter(i=>i.st==='fail'||i.st==='warn').map(i=>'<option value="'+esc(i.title)+'">').join('');}
+function runQ(){const v=$('#q').value.trim().toLowerCase();if(!v)return;const n=S.nodes.find(n=>n.name.toLowerCase()===v)||S.nodes.find(n=>n.name.toLowerCase().includes(v));
+  if(n){gotoNode(n.id);$('#q').value='';return;}const iss=A.issues.find(i=>i.title.toLowerCase().includes(v));
+  if(iss){selectTab('prob');if(iss.ids.length){gotoNode(iss.ids[0]);S.hl=new Set(iss.ids);draw();}$('#q').value='';return;}toast('Nada coincide con «'+$('#q').value+'»');}
+$('#q').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();runQ();}});
+$('#q').addEventListener('change',()=>{const v=$('#q').value;if(S.nodes.some(n=>n.name===v)||A.issues.some(i=>i.title===v))runQ();});
+/* historial */
+let H=[],hi=-1,histT=null,restoring=false;
+const snap=()=>JSON.stringify({nodes:S.nodes,edges:S.edges,cfg:S.cfg});
+function updUndo(){$('#bUndo').disabled=hi<=0;$('#bRedo').disabled=hi>=H.length-1;}
+function commitHist(){const s=snap();if(H[hi]===s)return;H=H.slice(0,hi+1);H.push(s);if(H.length>100)H.shift();hi=H.length-1;updUndo();}
+function pushHist(){if(restoring)return;clearTimeout(histT);histT=setTimeout(commitHist,300);}
+function restore(s){const d=JSON.parse(s);restoring=true;S.nodes=d.nodes;S.edges=d.edges;S.cfg=d.cfg;
+  if(S.sel&&!(S.sel.type==='node'?byId(S.sel.id):S.edges.find(e=>e.id===S.sel.id)))S.sel=null;refresh();if($('#side-cfg').classList.contains('active'))renderCfg();restoring=false;updUndo();}
+function undo(){clearTimeout(histT);commitHist();if(hi>0){hi--;restore(H[hi]);toast('Deshecho');}}
+function redo(){clearTimeout(histT);if(hi<H.length-1){hi++;restore(H[hi]);toast('Rehecho');}}
+$('#bUndo').addEventListener('click',undo);$('#bRedo').addEventListener('click',redo);
+/* vista, zoom, tema */
+function setMode(m){$('#work').className=m;document.querySelectorAll('#seg [data-mode],.mseg [data-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===m));if(m!=='code')requestAnimationFrame(()=>{if(!S.nodes.length)return;draw();});}
+document.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>setMode(b.dataset.mode)));
+function zoomBy(f){const r=svg.getBoundingClientRect(),cx=r.width/2,cy=r.height/2,k=Math.max(0.3,Math.min(2.5,S.view.k*f));S.view.x=cx-(cx-S.view.x)*k/S.view.k;S.view.y=cy-(cy-S.view.y)*k/S.view.k;S.view.k=k;draw();}
+$('#bZi').addEventListener('click',()=>zoomBy(1.2));$('#bZo').addEventListener('click',()=>zoomBy(1/1.2));$('#bFit').addEventListener('click',()=>{fitView();draw();});
+$('#bTheme').addEventListener('click',()=>{const t=document.documentElement.dataset.theme==='light'?'dark':'light';document.documentElement.dataset.theme=t;try{localStorage.setItem('rtos-theme',t);}catch(_){}draw();drawTimeline();});
+$('#bMin').addEventListener('click',e=>{const m=$('#bottom').classList.toggle('min');e.currentTarget.setAttribute('aria-expanded',!m);e.currentTarget.style.transform=m?'rotate(180deg)':'';});
+document.addEventListener('keydown',e=>{const t=e.target,typing=t.closest&&(t.closest('input,textarea,select,[contenteditable],.monaco-editor'));
+  if(e.key==='Escape'){if($('#ctxWrap').style.display==='flex')return;const open=[...document.querySelectorAll('.scrim')].find(w=>w.style.display==='flex');if(open){closeScrim(open);return;}}
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();$('#q').focus();return;}
+  if(typing)return;
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo();return;}
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault();redo();return;}
+  if((e.key==='Delete'||e.key==='Backspace')&&S.sel&&!document.querySelector('.scrim[style*="flex"]')){e.preventDefault();$('#bDel').click();}});
+svg.addEventListener('dblclick',e=>{const ne=e.target.closest('[data-node]');if(ne)openTask(byId(ne.dataset.node));});
+/* línea de tiempo de la simulación */
+const TLV={t0:0,t1:1};let TLD=null,tlDrag=null;
+function cssv(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim();}
+function drawTimeline(){const cv=$('#tl');if(!cv||!cv.offsetParent)return;const W=cv.clientWidth||600,dpr=window.devicePixelRatio||1,cx=cv.getContext('2d');
+  const ink=cssv('--ink'),muted=cssv('--muted'),faint=cssv('--faint'),line=cssv('--line');
+  if(!S.trace){cv.style.height='60px';cv.width=W*dpr;cv.height=60*dpr;cx.scale(dpr,dpr);cx.fillStyle=muted;cx.font='12px Inter,system-ui,sans-serif';cx.fillText('Simula el diseño para ver la línea de tiempo.',16,34);return;}
+  if(!TLD||TLD.tr!==S.trace){TLD={tr:S.trace,d:traceDerive(S.trace,null)};const D=S.trace.meta.duration;TLV.t0=0;TLV.t1=Math.min(D,Math.max(20000,D/4));}
+  const d=TLD.d,rows=d.rows,RH=22,top=24,H=top+rows.length*RH+8,LW=120;
+  cv.style.height=H+'px';cv.width=W*dpr;cv.height=H*dpr;cx.scale(dpr,dpr);
+  const span=TLV.t1-TLV.t0,X=t=>LW+(t-TLV.t0)/span*(W-LW-12);
+  let st=Math.pow(10,Math.floor(Math.log10(span/6)));if(span/st>30)st*=5;else if(span/st>12)st*=2;
+  cx.font='10.5px Inter,system-ui,sans-serif';cx.textAlign='center';
+  for(let t=Math.ceil(TLV.t0/st)*st;t<=TLV.t1;t+=st){const x=X(t);cx.fillStyle=line;cx.fillRect(x,top-4,1,H-top);cx.fillStyle=faint;cx.fillText((t/1000).toFixed(st<1000?2:st<10000?1:0)+' ms',x,14);}
+  cx.textAlign='left';
+  rows.forEach((ci,r)=>{const c=d.C[ci],y=top+r*RH,mid=y+RH/2;cx.fillStyle=muted;cx.font='11.5px Inter,system-ui,sans-serif';cx.fillText(trunc(c.name,15),12,mid+4);
+    const clip=(s,e)=>[Math.max(LW,X(s)),Math.min(W-12,X(e))];
+    cx.fillStyle=faint;cx.globalAlpha=.35;d.blocked[ci].forEach(([s,e])=>{const [a,b]=clip(s,e);if(b>a)cx.fillRect(a,mid-0.5,b-a,1);});
+    cx.globalAlpha=.30;cx.fillStyle=c.color;d.ready[ci].forEach(([s,e])=>{const [a,b]=clip(s,e);if(b>a)cx.fillRect(a,mid-3,b-a,6);});
+    cx.globalAlpha=1;d.run[ci].forEach(([s,e])=>{const [a,b]=clip(s,e);if(b>a){cx.fillStyle=c.color;cx.fillRect(a,y+4,Math.max(1,b-a),RH-8);}});});
+  cx.fillStyle=ink;cx.globalAlpha=.9;
+  (d.marks||[]).forEach(m=>{const a=X(m.s),b=X(m.e);if(b<LW||a>W)return;cx.fillStyle=cssv('--sim');cx.fillRect(Math.max(LW,a),top-6,Math.max(1,Math.min(W-12,b)-Math.max(LW,a)),2);});
+  cx.globalAlpha=1;}
+const tl=$('#tl');
+tl.addEventListener('wheel',e=>{if(!S.trace)return;e.preventDefault();const r=tl.getBoundingClientRect(),LW=120,f=Math.max(0,Math.min(1,(e.clientX-r.left-LW)/(r.width-LW-12))),span=TLV.t1-TLV.t0,D=S.trace.meta.duration;
+  const ns=Math.max(200,Math.min(D,span*(e.deltaY>0?1.2:1/1.2))),tc=TLV.t0+f*span;TLV.t0=Math.max(0,tc-f*ns);TLV.t1=Math.min(D,TLV.t0+ns);TLV.t0=Math.max(0,TLV.t1-ns);drawTimeline();},{passive:false});
+tl.addEventListener('pointerdown',e=>{if(!S.trace)return;tl.setPointerCapture(e.pointerId);tlDrag={x:e.clientX,t0:TLV.t0,t1:TLV.t1};tl.style.cursor='grabbing';});
+tl.addEventListener('pointermove',e=>{if(!tlDrag)return;const r=tl.getBoundingClientRect(),span=tlDrag.t1-tlDrag.t0,D=S.trace.meta.duration;let dt=-(e.clientX-tlDrag.x)/(r.width-132)*span;dt=Math.max(-tlDrag.t0,Math.min(D-tlDrag.t1,dt));TLV.t0=tlDrag.t0+dt;TLV.t1=tlDrag.t1+dt;drawTimeline();});
+tl.addEventListener('pointerup',()=>{tlDrag=null;tl.style.cursor='';});
+tl.addEventListener('dblclick',()=>{if(!S.trace)return;TLV.t0=0;TLV.t1=S.trace.meta.duration;drawTimeline();});
+new ResizeObserver(()=>drawTimeline()).observe($('#tlWrap'));
+
+/* ---------- ruta de aprendizaje: temario, reto activo, pruebas en vivo ---------- */
+const RU=createRuta(RTOS);
+let RT=null,RTI=null,RTfree=null,RTsims=null,RTbusy=false;
+const PK='rtos-ruta-v1';let PROG=(()=>{try{return JSON.parse(localStorage.getItem(PK))||{};}catch(_){return {};}})();PROG.st=PROG.st||{};
+const saveProg=()=>{try{localStorage.setItem(PK,JSON.stringify(PROG));}catch(_){}};
+const stOf=id=>PROG.st[id]||(PROG.st[id]={});
+const reqLv=l=>l<=3?[...Array(l).keys()]:l===6?[1,2,3,5]:[1,2,3];
+function unlocked(s){if(s.soon)return false;if(PROG.teacher)return true;
+  const lvOk=reqLv(s.lvl).every(L=>RU.playable.filter(p=>p.lvl===L).every(p=>stOf(p.id).done));
+  const same=RU.playable.filter(p=>p.lvl===s.lvl&&RU.STEPS.indexOf(p)<RU.STEPS.indexOf(s)).every(p=>stOf(p.id).done);return lvOk&&same;}
+function allow(key){if(!RT)return true;const a=RT.allow;return a.includes(key)||a.includes(key.split('.')[0]+'.*');}
+function guard(key,msg){if(allow(key))return true;toast('En este reto no puedes '+msg+'.');return false;}
+function lockFields(box,kind){if(!RT||!box)return;
+  box.querySelectorAll('[data-k]').forEach(i=>{const k=i.dataset.k,key=k==='name'?'name':kind+'.'+k;if(!allow(key)){i.disabled=true;i.title='Bloqueado en este reto';}});
+  box.querySelectorAll('[data-sk]').forEach(i=>{if(!(allow('steps')||(i.dataset.sk==='C'&&allow('task.C')))){i.disabled=true;i.title='Bloqueado en este reto';}});
+  box.querySelectorAll('[data-sact],[data-sadd]').forEach(b=>{if(!allow('steps')){b.disabled=true;b.title='Bloqueado en este reto';}});
+  box.querySelectorAll('[data-cfg]').forEach(i=>{if(!allow('cfg.'+i.dataset.cfg)){i.disabled=true;i.title='Bloqueado en este reto';}});
+  box.querySelectorAll('[data-cfgsel]').forEach(i=>{if(!allow('cfg.rtos')){i.disabled=true;i.title='Bloqueado en este reto';}});}
+const ALLOWTXT={struct:'agregar, borrar y conectar bloques',name:'nombres','task.*':'propiedades de las tareas','task.prio':'prioridades','task.act':'activación','task.T':'periodos','task.D':'plazos','task.C':'WCET de tareas',steps:'pasos de las tareas','isr.C':'WCET de las ISR','isr.nvic':'prioridad NVIC','isr.yield':'portYIELD_FROM_ISR','sem.*':'semáforos','queue.len':'longitud de colas','sbuf.size':'tamaño del buffer','sbuf.trigger':'nivel de disparo','mutex.type':'tipo de mutex','mutex.*':'mutex','edge.*':'propiedades de conexiones','edge.cs':'duración de secciones críticas','cfg.rtos':'RTOS'};
+const ROUTE_IC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></svg>';
+const LOCK_IC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+function stepIcon(s){const st=stOf(s.id);if(s.soon)return '<span class="rt-ic soon">pronto</span>';if(st.done)return '<span class="rt-ic ok">✓</span>';if(unlocked(s))return '<span class="rt-ic open">'+(RT&&RT.id===s.id?'●':'○')+'</span>';return '<span class="rt-ic lock">'+LOCK_IC+'</span>';}
+function totals(){const done=RU.playable.filter(p=>stOf(p.id).done);return {n:done.length,pts:done.reduce((a,p)=>a+(stOf(p.id).score||0),0)};}
+function renderRuta(){const box=$('#side-ruta');if(!box)return;
+  if(RT){renderReto(box);return;}
+  const t=totals(),pct=Math.round(100*t.n/RU.playable.length);
+  let h='<div class="rt-head"><b>Ruta RTOS</b><span>'+t.n+'/'+RU.playable.length+' retos · '+t.pts+' pts</span></div><div class="meter" style="margin:0 8px 6px"><i style="width:'+pct+'%;background:var(--accent)"></i></div>';
+  RU.LEVELS.forEach(L=>{const ss=RU.STEPS.filter(s=>s.lvl===L.id),pl=ss.filter(s=>!s.soon),dn=pl.filter(s=>stOf(s.id).done).length;
+    h+='<div class="sh">Nivel '+L.id+' · '+esc(L.name)+'<span class="grow"></span>'+(pl.length?dn+'/'+pl.length:'pronto')+'</div><p class="note" style="padding:0 8px 4px">'+esc(L.desc)+'</p>';
+    ss.forEach(s=>{const st=stOf(s.id),open=unlocked(s);h+='<button class="rt-step'+(RT&&RT.id===s.id?' cur':'')+'" data-step="'+s.id+'"'+(open?'':' aria-disabled="true"')+'>'+stepIcon(s)+'<span class="rt-st"><b>'+s.id+' · '+esc(s.title)+'</b><small>'+esc(s.soon||s.concept.split('. ')[0]+'.')+'</small></span>'+(st.done?'<span class="rt-pts">'+st.score+'</span>':'')+'</button>';});});
+  h+='<div class="rt-foot"><label><input type="checkbox" data-rt="teacher"'+(PROG.teacher?' checked':'')+'> Modo docente: desbloquear todo</label><button class="ghost" data-rt="resetprog">Reiniciar progreso</button></div>';
+  box.innerHTML=h;}
+function predHTML(s){const p=s.pred;if(!p)return '';const st=stOf(s.id),reg=st.pred,lockedP=reg&&!(p.required&&st.predFail);
+  let h='<div class="rt-sec">Predicción'+(p.required?' · obligatoria para aprobar':' · antes de verificar')+'</div><div class="rt-card"><p>'+esc(p.q)+'</p>';
+  if(p.type==='choice')h+=p.options.map((o,i)=>'<label class="rt-opt"><input type="radio" name="rtp" value="'+i+'"'+(reg&&+reg.v===i?' checked':'')+(lockedP?' disabled':'')+'> '+esc(o)+'</label>').join('');
+  else h+='<div class="row"><input class="num" id="rtpv" type="number" step="any" value="'+(reg?esc(reg.v):'')+'"'+(lockedP?' disabled':'')+'><span class="note">'+esc(p.unit||'')+'</span></div>';
+  h+=lockedP?'<p class="note">Registrada. Se califica al verificar.</p>':'<button data-rt="pred">Registrar predicción</button>';
+  if(st.predFail&&p.required)h+='<p class="note bad">La predicción no coincide. Revisa las pistas y vuelve a intentarlo.</p>';
+  return h+'</div>';}
+function testsHTML(){if(!RT)return '';const ev=evalNow();const ok=ev.filter(x=>x.ok).length;
+  return '<div class="rt-sec">Pruebas<span class="grow"></span><span id="rtCount">'+ok+'/'+ev.length+'</span></div><ul class="rt-tests">'+ev.map(x=>'<li class="'+(x.pending?'pend':x.ok?'ok':'bad')+'"><span class="rt-ti">'+(x.pending?'…':x.ok?'✓':'✕')+'</span><span><b>'+esc(x.t.label)+'</b><small>'+esc(x.pending?(RTsims?'El diseño cambió: verifica de nuevo':'Se comprueba al pulsar Verificar'):x.detail||'')+'</small></span></li>').join('')+'</ul>';}
+let EVC=null;
+function evalNow(){const k=snap(),sims=RTsims&&RTsims.snap===k?RTsims.sims:null,key=RT.id+'|'+k+'|'+!!sims;if(EVC&&EVC.key===key)return EVC.ev;const ev=RU.evaluate(RT,S,sims,{need:RTI&&RTI.need});EVC={key,ev};return ev;}
+function renderReto(box){const s=RT,st=stOf(s.id),L=RU.LEVELS[s.lvl];
+  let h='<button class="ghost rt-back" data-rt="exit">← Temario</button><div class="rt-kicker">Nivel '+s.lvl+' · '+esc(L.name)+' · reto '+s.id+'</div><h3 class="rt-title">'+esc(s.title)+'</h3>';
+  h+='<p class="rt-concept">'+esc(s.concept)+'</p><div class="rt-card goal"><b>Objetivo</b><p>'+esc(s.goal)+'</p></div>';
+  h+='<div class="rt-allow"><span>Puedes cambiar:</span> '+(s.allow.length?s.allow.map(a=>'<i>'+esc(ALLOWTXT[a]||a)+'</i>').join(''):'<i>nada; solo predecir</i>')+'</div>';
+  h+=predHTML(s)+'<div id="rtTests">'+testsHTML()+'</div>';
+  h+='<div class="rt-sec">Pistas<span class="grow"></span>'+(st.hints||0)+'/3</div>'+(s.hints.slice(0,st.hints||0).map((x,i)=>'<div class="rt-hint"><b>'+(i+1)+'.</b> '+esc(x)+'</div>').join(''))+((st.hints||0)<3?'<button class="ghost" data-rt="hint">Ver pista '+((st.hints||0)+1)+' · −4 pts</button>':'');
+  h+='<div class="rt-actions"><button class="primary" data-rt="verify"'+(RTbusy?' disabled':'')+'>'+(RTbusy?'Verificando…':'Verificar')+'</button><button data-rt="reset">Reiniciar</button></div><div id="rtResult">'+resultHTML()+'</div>';
+  box.innerHTML=h;}
+function resultHTML(){if(!RT)return '';const st=stOf(RT.id);if(!st.last)return '';const l=st.last;
+  if(l.ok)return '<div class="rt-card okc"><b>Aprobado · '+l.score+' pts</b><p>Objetivos 70 · predicción '+(l.predOk?'20':'0')+' · pistas '+Math.max(0,10-4*(st.hints||0))+'.</p>'+(l.next?'<button class="primary" data-step="'+l.next+'">Siguiente reto: '+l.next+'</button>':'')+'</div>';
+  return '<div class="rt-card badc"><b>Aún no</b><p>'+esc(l.msg)+'</p></div>';}
+function renderRetoTests(){if(!RT)return;const el=$('#rtTests');if(el)el.innerHTML=testsHTML();}
+function startReto(id){const s=RU.STEPS.find(x=>x.id===id);if(!s||s.soon)return;if(!unlocked(s)){toast('Aprueba primero los retos anteriores');return;}
+  if(!RT)RTfree=JSON.parse(snap());RT=s;RTI=RU.startInfo(s);RTsims=null;
+  const d=s.start();layout(d.nodes,d.edges,{colW:350,boxW:NW,boxH:NH});setDesign(d);$('#tpl').value='custom';
+  H=[snap()];hi=0;updUndo();showSide('ruta');renderRuta();toast('Reto '+s.id+': '+s.title);}
+function exitReto(){const f=RTfree;RT=null;RTI=null;RTsims=null;RTfree=null;if(f)setDesign(f);H=[snap()];hi=0;updUndo();renderRuta();refresh();}
+function verifyReto(){if(!RT||RTbusy)return;const s=RT,st=stOf(s.id);
+  if(s.pred&&!st.pred){toast('Registra tu predicción antes de verificar');return;}
+  RTbusy=true;renderRuta();const sims=[],n=4,sn=snap();
+  const step=i=>{if(!RT||RT!==s){RTbusy=false;return;}
+    if(i<n){try{const tr=simulateDesign({exec:i===n-1?'wcet':'var',seed:i+1,durMs:0,name:'Reto '+s.id});sims.push({tr,m:measure(tr)});}catch(e){toast('No se pudo simular: '+e.message);}setTimeout(()=>step(i+1),10);return;}
+    RTsims={snap:sn,sims};RTbusy=false;const ev=RU.evaluate(s,S,sims,{need:RTI.need});const fails=ev.filter(x=>!x.ok);
+    const predOk=s.pred?RU.checkPred(s,RTI,st.pred.v)&&(st.pred.tries||1)===1:true,predRight=s.pred?RU.checkPred(s,RTI,st.pred.v):true;
+    if(s.pred&&s.pred.required&&!predRight){st.predFail=true;st.last={ok:false,msg:'Tu predicción ('+st.pred.v+' '+(s.pred.unit||'')+') no coincide con el cálculo.'};}
+    else if(fails.length){st.last={ok:false,msg:fails.length+' prueba(s) sin cumplir: '+fails.map(x=>x.t.label).join(' · ')+'.'};}
+    else{st.predFail=false;const sc=RU.score({predOk,hints:st.hints||0});st.done=true;st.score=Math.max(st.score||0,sc);const nx=RU.playable.find(p=>!stOf(p.id).done&&unlocked(p));
+      st.last={ok:true,score:sc,predOk,next:nx?nx.id:null};toast('Reto '+s.id+' aprobado · '+sc+' pts');}
+    saveProg();if(sims.length)loadTrace(sims.at(-1).tr,'reto '+s.id+' (simulación de verificación)',true);renderRuta();renderStatus();const res=$('#rtResult');if(res)res.scrollIntoView({block:'nearest',behavior:'smooth'});};
+  setTimeout(()=>step(0),20);}
+$('#side').addEventListener('click',e=>{const sb=e.target.closest('[data-step]');if(sb){if(sb.getAttribute('aria-disabled')==='true'){const s=RU.STEPS.find(x=>x.id===sb.dataset.step);toast(s.soon?s.soon:'Aprueba primero los retos anteriores');return;}startReto(sb.dataset.step);return;}
+  const b=e.target.closest('[data-rt]');if(!b)return;const a=b.dataset.rt;
+  if(a==='exit')exitReto();else if(a==='reset'&&RT){const id=RT.id;RT=null;const f=RTfree;RTfree=f;startReto(id);RTfree=f;}
+  else if(a==='verify')verifyReto();
+  else if(a==='hint'&&RT){const st=stOf(RT.id);st.hints=Math.min(3,(st.hints||0)+1);saveProg();renderRuta();}
+  else if(a==='pred'&&RT){const st=stOf(RT.id),p=RT.pred;let v;if(p.type==='choice'){const r=$('#side-ruta input[name=rtp]:checked');if(!r){toast('Elige una opción');return;}v=+r.value;}else{v=$('#rtpv').value;if(v===''||!isFinite(+v)){toast('Escribe un número');return;}v=+v;}
+    st.pred={v,tries:((st.pred&&st.pred.tries)||0)+1};st.predFail=false;saveProg();renderRuta();toast('Predicción registrada');}
+  else if(a==='resetprog'){if(confirm('¿Borrar el progreso de la ruta?')){PROG={st:{}};saveProg();renderRuta();}}});
+$('#side').addEventListener('change',e=>{const t=e.target.closest('[data-rt="teacher"]');if(t){PROG.teacher=t.checked;saveProg();renderRuta();}});
+
+/* ---------- refresco y controles ---------- */
+function refresh(keepFocus){const ae=document.activeElement,inTask=ae&&ae.closest&&ae.closest('#taskBody'),k=ae&&ae.dataset?(ae.dataset.k?'[data-k="'+ae.dataset.k+'"]':ae.dataset.sk?'[data-sk="'+ae.dataset.sk+'"][data-si="'+ae.dataset.si+'"]':null):null,pos=ae&&ae.selectionEnd;
+  ensureDaemon();A=analyze();draw();renderProps();renderTaskDlg();
+  if(keepFocus&&k){const i=$((inTask?'#taskBody ':'#tab-props ')+k);if(i){i.focus();try{if(pos!=null&&i.setSelectionRange)i.setSelectionRange(pos,pos);}catch(_){}}}
+  if(S.traceSim)S.traceStale=true;
+  $('#rtosSel').value=S.cfg.rtos||'freertos';$('#codeSub').textContent='generado · '+RTN();renderAna();renderProblems();renderOutline();if(typeof RT!=='undefined'&&RT)renderRetoTests();if($('#side-cfg').classList.contains('active')&&!(ae&&ae.closest&&ae.closest('#side-cfg')))renderCfg();renderStatus();renderQ();$('#code').textContent=genCode();syncEditors();renderCmp();save();pushHist();}
+$('#bConnect').addEventListener('click',e=>{S.connect=!S.connect;S.pendingFrom=null;e.currentTarget.classList.toggle('on',S.connect);toast(S.connect?'Toca el nodo origen':'Modo conectar desactivado');draw();});
+$('#bDel').addEventListener('click',()=>{if(!S.sel)return toast('Nada seleccionado');if(!guard('struct','borrar bloques ni conexiones'))return;if(S.sel.type==='node'){const n=byId(S.sel.id);if(n&&n.p.daemon)return toast('La daemon desaparece sola cuando no hay timers ni eventos desde ISR');S.nodes=S.nodes.filter(n=>n.id!==S.sel.id);S.edges=S.edges.filter(e=>e.from!==S.sel.id&&e.to!==S.sel.id);}else S.edges=S.edges.filter(e=>e.id!==S.sel.id);S.sel=null;refresh();});
+$('#bLayout').addEventListener('click',()=>{layout(S.nodes,S.edges,{colW:350,boxW:NW,boxH:NH});fitView();refresh(true);toast('Ordenado por flujo de la señal');});
+$('#tpl').addEventListener('change',e=>{if(RT){toast('Sal del reto para cambiar de plantilla');e.target.value='custom';return;}setDesign(spread(clone(TPL[e.target.value])));if(S.trace)runSim(false);});
+$('#bExport').addEventListener('click',()=>{$('#dlgT').textContent='Diseño (JSON)';$('#dlgText').value=JSON.stringify({format:'rtos-design',version:2,cfg:S.cfg,nodes:S.nodes,edges:S.edges},null,1);openScrim('#dlg');});
+$('#dlgClose').addEventListener('click',()=>$('#dlg').style.display='none');
+$('#dlgCopy').addEventListener('click',async()=>{const b=$('#dlgCopy');try{await navigator.clipboard.writeText($('#dlgText').value);b.textContent='Copiado';}catch(_){$('#dlgText').select();b.textContent='Selecciona y copia';}setTimeout(()=>b.textContent='Copiar',1800);});
+$('#bCopyCode').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('#code').textContent);toast('Código copiado');}catch(_){toast('No se pudo copiar');}});
+$('#fileDesign').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;if(RT){toast('Sal del reto para abrir otro diseño');e.target.value='';return;}try{const d=JSON.parse(await f.text());if(!d.nodes||!d.edges)throw 0;setDesign(d);$('#tpl').value='custom';}catch(_){toast('Archivo de diseño no válido');}e.target.value='';});
+setSrc(SAMPLE);
+$('#bSample2').addEventListener('click',()=>{setSrc(SAMPLE2);$('#parseMsg').textContent='';});
+$('#bSampleZ').addEventListener('click',()=>{const keep={nodes:S.nodes,edges:S.edges,cfg:S.cfg};const d=clone(TPL.defer);S.nodes=d.nodes.filter(n=>!n.p.daemon);S.nodes.forEach(n=>n.p=Object.assign({},DEF[n.kind],n.p));S.edges=d.edges;S.cfg=Object.assign(clone(CFG0),d.cfg||{},{rtos:'zephyr'});analyze();const z=genCode();S.nodes=keep.nodes;S.edges=keep.edges;S.cfg=keep.cfg;analyze();setSrc(z);$('#parseMsg').textContent='';});
+$('#bParse').addEventListener('click',()=>{if(RT){toast('Sal del reto para importar código');return;}const r=parseC($('#src').value);if(!r.nodes.length){$('#parseMsg').textContent='No se encontraron tareas ni objetos de FreeRTOS ni de Zephyr.';return;}S.cfg.rtos=r.rtos||'freertos';
+  layout(r.nodes,r.edges,{colW:350,boxW:NW,boxH:NH});setDesign({nodes:r.nodes,edges:r.edges,cfg:S.cfg});$('#tpl').value='custom';closeScrim($('#impWrap'));toast(r.nodes.length+' nodos extraídos: completa WCET e interarribos');$('#parseMsg').textContent=r.nodes.length+' nodos y '+r.edges.length+' conexiones. WCET, interarribos de ISR y secciones críticas quedan estimados: complétalos.'+(r.notes.length?' '+r.notes.join(' '):'');});
+function runSim(show){const bs=[$('#bSim'),$('#bSimTop')];bs.forEach(b=>b.disabled=true);$('#bSim').textContent='Simulando…';setTimeout(()=>{try{const tr=simulateDesign({exec:$('#simExec').value,durMs:+$('#simDur').value||0,seed:+$('#simSeed').value||1,name:'Simulación del diseño'});if(show)selectTab('trace');loadTrace(tr,'simulación del diseño ('+fms(tr.meta.duration/1000)+')',true);if(show)toast('Simulados '+fms(tr.meta.duration/1000));}catch(err){toast('No se pudo simular: '+err.message);}bs.forEach(b=>b.disabled=false);$('#bSim').textContent='▶ Simular este diseño';},20);}
+$('#bSim').addEventListener('click',()=>runSim(true));$('#bSimTop').addEventListener('click',()=>runSim(true));
+onBoth('click',e=>{if(e.target.closest('[data-open-task]'))openTask(byId(S.sel.id));});
+$('#bCopyTr').addEventListener('click',()=>{if(!S.trace)return toast('Primero simula o abre una traza');$('#dlgT').textContent='Traza (JSON del visor de trazas)';$('#dlgText').value=JSON.stringify(S.trace);openScrim('#dlg');});
+$('#fileTrace').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const tr=JSON.parse(await f.text());if(!tr.contexts||!tr.events)throw 0;loadTrace(tr,f.name,false);}catch(_){toast('La traza debe ser el JSON propio del visor');}e.target.value='';});
+function selectTab(t){if(!document.querySelector('#bottom [data-tab="'+t+'"]'))return;document.querySelectorAll('#bottom [role=tab]').forEach(x=>x.setAttribute('aria-selected',x.dataset.tab===t));document.querySelectorAll('#bottom .tabpane').forEach(p=>p.classList.toggle('active',p.id==='tab-'+t));if($('#bottom').classList.contains('min'))$('#bMin').click();if(t==='trace')requestAnimationFrame(drawTimeline);}
+document.querySelectorAll('#bottom [role=tab]').forEach(b=>b.addEventListener('click',()=>selectTab(b.dataset.tab)));
+const ro=new ResizeObserver(()=>{if(A)draw();});ro.observe($('#stage'));
+
+renderRules();
+let start=null;try{const s=JSON.parse(localStorage.getItem('rtos-design-v2')||'null');if(s&&s.nodes&&s.nodes.length)start=s;}catch(_){}
+renderSideBlocks();renderCfg();updUndo();if(start)$('#tpl').value='custom';document.querySelectorAll('.mseg [data-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode==='diagram'));
+setDesign(start||spread(clone(TPL.inv)));
+commitHist();
+runSim(false);
+initMonaco();
+}
+</script>
+</body>
+</html>

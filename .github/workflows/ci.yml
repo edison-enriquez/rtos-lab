@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  pruebas:
+    name: Pruebas del núcleo y build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+  firmware:
+    name: El código generado compila y corre (FreeRTOS POSIX)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: FreeRTOS/FreeRTOS-Kernel
+          ref: V11.1.0
+          path: FreeRTOS-Kernel
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Diseños de prueba y ejemplos
+        run: |
+          for f in tests/fixture_nodo_mqtt.json examples/*.json; do
+            node scripts/fw-check.js "$f" --kernel FreeRTOS-Kernel --ticks 3000
+          done

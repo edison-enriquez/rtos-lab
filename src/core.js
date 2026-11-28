@@ -1,0 +1,942 @@
+/* Núcleo compartido del diseño de firmware RTOS: modelo, reglas de conexión, análisis,
+   pasos de las tareas, simulación del diseño, generación y extracción de código, medición de trazas.
+   Funciona en el navegador (window.RTOS) y en Node (require). */
+(function(root){
+'use strict';
+const KIND={task:{label:'Tarea',color:'#58A6FF'},isr:{label:'ISR',color:'#BC8CFF'},queue:{label:'Cola',color:'#3FB950'},sem:{label:'Semáforo',color:'#F0883E'},mutex:{label:'Mutex',color:'#E3B341'},evgroup:{label:'Grupo de eventos',color:'#DB61A2'},sbuf:{label:'Stream/message buffer',color:'#1F9E89'},timer:{label:'Timer de software',color:'#79C0FF'},periph:{label:'Periférico',color:'#8B949E'}};
+const PRIOC=['#8B949E','#58A6FF','#E3B341','#F85149','#DB61A2','#F0883E','#A371F7'];
+const r2=v=>Math.abs(v)<0.1?Math.round(v*1000)/1000:Math.round(v*100)/100;
+const fms=v=>isFinite(v)?r2(v)+' ms':'∞';
+const SRC=k=>k==='task'||k==='isr';
+const OBJ=['queue','sem','evgroup','sbuf'];
+
+/* ---------- reglas de conexión ---------- */
+const EK={
+ notify:{label:'notifica',color:'#BC8CFF',act:true},send:{label:'envía',color:'#3FB950'},recv:{label:'recibe',color:'#3FB950',act:true},
+ give:{label:'da',color:'#F0883E'},take:{label:'toma (espera)',color:'#F0883E',act:true},lock:{label:'toma',color:'#E3B341'},
+ setbits:{label:'pone bits',color:'#DB61A2'},waitbits:{label:'espera bits',color:'#DB61A2',act:true},
+ write:{label:'escribe',color:'#1F9E89'},read:{label:'lee',color:'#1F9E89',act:true},
+ start:{label:'arranca',color:'#79C0FF'},callback:{label:'callback',color:'#79C0FF',act:true},use:{label:'usa',color:'#8B949E'}};
+function edgeKind(a,b){
+  const A=a.kind,B=b.kind;
+  if(b.p.daemon||a.p.daemon)return null;
+  if(B==='periph'&&(A==='mutex'||SRC(A)))return 'use';
+  if(SRC(A)&&B==='task')return 'notify';
+  if(SRC(A)&&B==='queue')return 'send'; if(A==='queue'&&B==='task')return 'recv';
+  if(SRC(A)&&B==='sem')return 'give'; if(A==='sem'&&B==='task')return 'take';
+  if(A==='task'&&B==='mutex')return 'lock';
+  if(SRC(A)&&B==='evgroup')return 'setbits'; if(A==='evgroup'&&B==='task')return 'waitbits';
+  if(SRC(A)&&B==='sbuf')return 'write'; if(A==='sbuf'&&B==='task')return 'read';
+  if(SRC(A)&&B==='timer')return 'start'; if(A==='timer'&&B==='task')return 'callback';
+  return null;
+}
+function whyNot(a,b){
+  if(a.p.daemon||b.p.daemon)return 'La tarea daemon de timers la gestiona el RTOS: se conecta sola cuando hay timers o eventos desde ISR.';
+  if(a.kind==='isr'&&b.kind==='mutex')return 'Una ISR no puede usar un mutex: tiene dueño y herencia de prioridad, y una ISR no es una tarea. Usa un semáforo o notifica a una tarea.';
+  if(b.kind==='isr')return 'Ninguna conexión activa una ISR: la dispara el hardware.';
+  if(a.kind==='mutex'&&b.kind==='task')return 'Un mutex no activa tareas: protege una sección crítica. Conecta tarea → mutex.';
+  if(OBJ.includes(a.kind)&&OBJ.includes(b.kind))return 'Los objetos del RTOS no se conectan entre sí: siempre hay una tarea en medio.';
+  return 'No se puede conectar '+KIND[a.kind].label.toLowerCase()+' → '+KIND[b.kind].label.toLowerCase()+'.';
+}
+
+/* ---------- plantillas ---------- */
+const CFG0={tick:1,maxSys:5,crit:0.05,rtos:'freertos'};
+const TPL={
+ inv:{cfg:CFG0,nodes:[
+  {id:'n1',kind:'isr',name:'GPIO2',x:40,y:60,p:{T:41,J:30,C:0.02,nvic:6,yield:true,E:25}},
+  {id:'n2',kind:'isr',name:'SysTick',x:40,y:200,p:{T:1,C:0.005,nvic:15,yield:true,E:0}},
+  {id:'n3',kind:'task',name:'TaskHigh',x:320,y:40,p:{prio:3,T:41,D:25,C:1,stack:256,act:'auto'}},
+  {id:'n4',kind:'task',name:'TaskMed',x:320,y:160,p:{prio:2,T:25,D:25,C:20,stack:512,act:'periodic'}},
+  {id:'n5',kind:'task',name:'TaskLow',x:320,y:280,p:{prio:1,T:100,D:100,C:8,stack:256,act:'periodic'}},
+  {id:'n6',kind:'mutex',name:'i2cLock',x:600,y:160,p:{type:'binary'}},
+  {id:'n7',kind:'periph',name:'EEPROM I2C',x:870,y:160,p:{bus:'I2C'}}],
+  edges:[{id:'e1',from:'n1',to:'n3',mode:'binary'},{id:'e2',from:'n3',to:'n6',cs:0.7},{id:'e3',from:'n5',to:'n6',cs:8},{id:'e4',from:'n6',to:'n7'}]},
+ defer:{cfg:CFG0,nodes:[
+  {id:'i1',kind:'isr',name:'UART_RX',x:40,y:30,p:{T:0.087,C:0.005,nvic:6,yield:true,E:5}},
+  {id:'i2',kind:'isr',name:'BOTON',x:40,y:140,p:{T:20,C:0.01,nvic:7,yield:false,E:30}},
+  {id:'i3',kind:'isr',name:'ADC_DMA',x:40,y:250,p:{T:10,C:0.008,nvic:6,yield:true,E:15}},
+  {id:'i4',kind:'isr',name:'ENCODER',x:40,y:360,p:{T:0.5,C:0.003,nvic:3,yield:true,E:2}},
+  {id:'o1',kind:'sbuf',name:'rxStream',x:320,y:30,p:{type:'stream',size:64,trigger:16,chunk:1}},
+  {id:'o2',kind:'sem',name:'btnSem',x:320,y:140,p:{type:'binary',max:1}},
+  {id:'o3',kind:'evgroup',name:'ctrlEventos',x:320,y:250,p:{bits:2}},
+  {id:'o4',kind:'timer',name:'blinkTmr',x:320,y:470,p:{T:500,auto:true}},
+  {id:'d1',kind:'task',name:'Tmr Svc',x:320,y:360,p:{prio:2,C:0.05,D:10,stack:256,daemon:true,act:'auto'}},
+  {id:'t1',kind:'task',name:'TaskRx',x:600,y:30,p:{prio:4,T:10,D:5,C:0.2,stack:256,act:'auto'}},
+  {id:'t2',kind:'task',name:'TaskBoton',x:600,y:140,p:{prio:2,T:20,D:30,C:0.2,stack:256,act:'auto'}},
+  {id:'t3',kind:'task',name:'TaskControl',x:600,y:250,p:{prio:3,T:10,D:15,C:2,stack:512,act:'auto'}},
+  {id:'t5',kind:'task',name:'TaskEncoder',x:600,y:360,p:{prio:3,T:1,D:1,C:0.05,stack:256,act:'auto'}},
+  {id:'t4',kind:'task',name:'TaskLed',x:600,y:470,p:{prio:1,T:500,D:500,C:0.1,stack:128,act:'auto'}}],
+  edges:[{id:'f1',from:'i1',to:'o1'},{id:'f2',from:'o1',to:'t1'},{id:'f3',from:'i2',to:'o2'},{id:'f4',from:'o2',to:'t2'},{id:'f5',from:'i3',to:'o3',bits:'0x01'},{id:'f6',from:'o3',to:'t3'},{id:'f7',from:'o4',to:'t4'},{id:'f8',from:'i4',to:'t5',mode:'binary'}]},
+ queue:{cfg:CFG0,nodes:[
+  {id:'n1',kind:'isr',name:'SysTick',x:40,y:160,p:{T:1,C:0.005,nvic:15,yield:true,E:0}},
+  {id:'n2',kind:'task',name:'Logger',x:320,y:40,p:{prio:3,T:60,D:60,C:1.5,stack:256,act:'periodic'}},
+  {id:'n3',kind:'task',name:'Productor',x:320,y:160,p:{prio:2,T:3,D:3,C:0.25,stack:256,act:'periodic'}},
+  {id:'n4',kind:'queue',name:'muestras',x:600,y:160,p:{len:5,size:4}},
+  {id:'n5',kind:'task',name:'Consumidor',x:870,y:160,p:{prio:1,T:3,D:6,C:4.2,stack:512,act:'auto'}}],
+  edges:[{id:'e1',from:'n3',to:'n4'},{id:'e2',from:'n4',to:'n5'}]},
+ dead:{cfg:CFG0,nodes:[
+  {id:'n1',kind:'task',name:'TaskA',x:320,y:60,p:{prio:2,T:20,D:20,C:3,stack:256,act:'periodic',steps:[{k:'wait'},{k:'lock',m:'n3'},{k:'run',C:1},{k:'lock',m:'n4'},{k:'run',C:1},{k:'unlock',m:'n4'},{k:'run',C:1},{k:'unlock',m:'n3'}]}},
+  {id:'n2',kind:'task',name:'TaskB',x:320,y:240,p:{prio:1,T:33,D:33,C:4,stack:256,act:'periodic',steps:[{k:'wait'},{k:'lock',m:'n4'},{k:'run',C:2},{k:'lock',m:'n3'},{k:'run',C:1},{k:'unlock',m:'n3'},{k:'run',C:1},{k:'unlock',m:'n4'}]}},
+  {id:'n3',kind:'mutex',name:'lockSPI',x:620,y:60,p:{type:'mutex'}},
+  {id:'n4',kind:'mutex',name:'lockFlash',x:620,y:240,p:{type:'mutex'}},
+  {id:'n5',kind:'periph',name:'SPI',x:900,y:60,p:{bus:'SPI'}},{id:'n6',kind:'periph',name:'Flash',x:900,y:240,p:{bus:'SPI'}}],
+  edges:[{id:'e1',from:'n1',to:'n3',cs:2},{id:'e2',from:'n1',to:'n4',cs:1},{id:'e3',from:'n2',to:'n4',cs:3},{id:'e4',from:'n2',to:'n3',cs:1},{id:'e5',from:'n3',to:'n5'},{id:'e6',from:'n4',to:'n6'}]},
+ empty:{cfg:CFG0,nodes:[],edges:[]}
+};
+const clone=o=>JSON.parse(JSON.stringify(o));
+const DEF={task:{prio:1,T:100,D:0,C:1,stack:256,act:'auto'},isr:{T:10,C:0.02,nvic:6,yield:true,E:0},queue:{len:4,size:4},sem:{type:'binary',max:1},mutex:{type:'mutex'},evgroup:{bits:1},sbuf:{type:'stream',size:64,trigger:1,chunk:1},timer:{T:100,auto:true},periph:{bus:'GPIO'}};
+
+const cid=s=>s.replace(/[^A-Za-z0-9_]/g,'_');
+const SAMPLE=`#include "FreeRTOS.h"
+#include "task.h"
+#include "semphr.h"
+
+SemaphoreHandle_t i2cLock;
+TaskHandle_t hHigh;
+
+void GPIO2_IRQHandler(void) {
+    BaseType_t woken = pdFALSE;
+    vTaskNotifyGiveFromISR(hHigh, &woken);
+    portYIELD_FROM_ISR(woken);
+}
+
+void TaskHigh(void *p) {
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        xSemaphoreTake(i2cLock, portMAX_DELAY);
+        read_sensor_i2c();
+        xSemaphoreGive(i2cLock);
+    }
+}
+
+void TaskMed(void *p) {
+    TickType_t last = xTaskGetTickCount();
+    for (;;) {
+        vTaskDelayUntil(&last, pdMS_TO_TICKS(25));
+        compute_fft();
+    }
+}
+
+void TaskLow(void *p) {
+    for (;;) {
+        xSemaphoreTake(i2cLock, portMAX_DELAY);
+        log_to_eeprom_i2c();
+        xSemaphoreGive(i2cLock);
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+}
+
+int main(void) {
+    NVIC_SetPriority(GPIO2_IRQn, 6);
+    i2cLock = xSemaphoreCreateBinary();
+    xSemaphoreGive(i2cLock);
+    xTaskCreate(TaskHigh, "TaskHigh", 256, NULL, 3, &hHigh);
+    xTaskCreate(TaskMed, "TaskMed", 512, NULL, 2, NULL);
+    xTaskCreate(TaskLow, "TaskLow", 256, NULL, 1, NULL);
+    vTaskStartScheduler();
+}`;
+const SAMPLE2=`SemaphoreHandle_t btnSem;
+EventGroupHandle_t ctrlEventos;
+StreamBufferHandle_t rxStream;
+TimerHandle_t blinkTmr;
+TaskHandle_t hEnc, hLed;
+
+void USART1_IRQHandler(void) {
+    BaseType_t w = pdFALSE;
+    uint8_t c = USART1->DR;
+    xStreamBufferSendFromISR(rxStream, &c, 1, &w);
+    portYIELD_FROM_ISR(w);
+}
+void EXTI0_IRQHandler(void) {          /* botón, sin yield */
+    BaseType_t w = pdFALSE;
+    xSemaphoreGiveFromISR(btnSem, &w);
+}
+void DMA1_IRQHandler(void) {           /* fin de conversión ADC */
+    BaseType_t w = pdFALSE;
+    xEventGroupSetBitsFromISR(ctrlEventos, 0x01, &w);
+    portYIELD_FROM_ISR(w);
+}
+void TIM2_IRQHandler(void) {           /* encoder */
+    BaseType_t w = pdFALSE;
+    vTaskNotifyGiveFromISR(hEnc, &w);
+    portYIELD_FROM_ISR(w);
+}
+void blink_cb(TimerHandle_t t) { xTaskNotifyGive(hLed); }
+
+void TaskRx(void *p) {
+    uint8_t buf[64];
+    for (;;) { size_t n = xStreamBufferReceive(rxStream, buf, sizeof buf, portMAX_DELAY); parse_uart(buf, n); }
+}
+void TaskBoton(void *p) {
+    for (;;) { xSemaphoreTake(btnSem, portMAX_DELAY); debounce(); }
+}
+void TaskControl(void *p) {
+    for (;;) { xEventGroupWaitBits(ctrlEventos, 0x01, pdTRUE, pdFALSE, portMAX_DELAY); pid_step(); }
+}
+void TaskEncoder(void *p) {
+    for (;;) { ulTaskNotifyTake(pdTRUE, portMAX_DELAY); count_step(); }
+}
+void TaskLed(void *p) {
+    for (;;) { ulTaskNotifyTake(pdTRUE, portMAX_DELAY); toggle_led(); }
+}
+int main(void) {
+    NVIC_SetPriority(USART1_IRQn, 6);
+    NVIC_SetPriority(EXTI0_IRQn, 7);
+    NVIC_SetPriority(DMA1_IRQn, 6);
+    NVIC_SetPriority(TIM2_IRQn, 3);
+    btnSem = xSemaphoreCreateBinary();
+    ctrlEventos = xEventGroupCreate();
+    rxStream = xStreamBufferCreate(64, 16);
+    blinkTmr = xTimerCreate("blink", pdMS_TO_TICKS(500), pdTRUE, NULL, blink_cb);
+    xTimerStart(blinkTmr, 0);
+    xTaskCreate(TaskRx, "TaskRx", 256, NULL, 4, NULL);
+    xTaskCreate(TaskBoton, "TaskBoton", 256, NULL, 2, NULL);
+    xTaskCreate(TaskControl, "TaskControl", 512, NULL, 3, NULL);
+    xTaskCreate(TaskEncoder, "TaskEncoder", 256, NULL, 3, &hEnc);
+    xTaskCreate(TaskLed, "TaskLed", 128, NULL, 1, &hLed);
+    vTaskStartScheduler();
+}`;
+
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;}}
+function measure(tr){
+  const out={},ev=tr.events.slice().sort((a,b)=>a.t-b.t),byCtx={};
+  tr.contexts.forEach(c=>{if(c.type!=='task')return;out[c.name]={id:c.id,rel:[],resp:[],exec:[],jobs:0};byCtx[c.id]=out[c.name];});
+  if(ev.some(e=>e.type==='ACT')){
+    let cur=null,runAt=null,inIsr=false;const jobOf={};
+    const stop=t=>{if(cur&&runAt!=null&&jobOf[cur])jobOf[cur].ex+=t-runAt;runAt=null;};
+    ev.forEach(e=>{const s=byCtx[e.ctx];
+      if(e.type==='ISR_ENTER'){stop(e.t);inIsr=true;}
+      else if(e.type==='ISR_EXIT'){inIsr=false;if(cur)runAt=e.t;}
+      else if(e.type==='RUN'){stop(e.t);cur=e.ctx;runAt=inIsr?null:e.t;}
+      else if(e.type==='READY'||e.type==='BLOCK'||e.type==='DELAY'){if(e.ctx===cur){stop(e.t);cur=null;}}
+      else if(e.type==='ACT'&&s){if(e.ctx===cur&&runAt!=null){stop(e.t);runAt=e.t;}jobOf[e.ctx]={rel:e.rel!=null?e.rel:e.t,ex:0};s.rel.push(jobOf[e.ctx].rel);}
+      else if(e.type==='JOB'&&s&&jobOf[e.ctx]){if(e.ctx===cur&&runAt!=null){stop(e.t);runAt=e.t;}const j=jobOf[e.ctx];s.jobs++;s.resp.push(e.t-j.rel);s.exec.push(j.ex);jobOf[e.ctx]=null;}});
+    return out;}
+  Object.values(out).forEach(s=>Object.assign(s,{ended:true,start:0,ex:0,runAt:null}));
+  let isrAt=null,cur=null;
+  ev.forEach(e=>{const s=byCtx[e.ctx];
+    if(e.type==='ISR_ENTER'){isrAt=e.t;if(cur&&cur.runAt!=null){cur.ex+=e.t-cur.runAt;cur.runAt=null;}return;}
+    if(e.type==='ISR_EXIT'){isrAt=null;if(cur&&cur.inRun)cur.runAt=e.t;return;}
+    if(!s){if(e.type==='RUN'){if(cur&&cur.runAt!=null){cur.ex+=e.t-cur.runAt;cur.runAt=null;}if(cur)cur.inRun=false;cur=null;}return;}
+    if(e.type==='RUN'){if(cur&&cur!==s&&cur.runAt!=null){cur.ex+=e.t-cur.runAt;cur.runAt=null;cur.inRun=false;}cur=s;s.inRun=true;s.runAt=isrAt==null?e.t:null;}
+    else if(e.type==='READY'){if(s.runAt!=null){s.ex+=e.t-s.runAt;s.runAt=null;}s.inRun=false;if(cur===s)cur=null;if(s.ended){s.ended=false;s.start=e.t;s.ex=0;s.rel.push(e.t);}}
+    else if(e.type==='Q_RECV'){if(!s.ended&&s.inRun){if(s.runAt!=null){s.ex+=e.t-s.runAt;s.runAt=e.t;}endJob(s,e.t);s.ended=false;s.start=e.t;s.ex=0;s.rel.push(e.t);}}
+    else if(e.type==='BLOCK'||e.type==='DELAY'){if(s.runAt!=null){s.ex+=e.t-s.runAt;s.runAt=null;}s.inRun=false;if(cur===s)cur=null;
+      if(e.type==='BLOCK'&&!/notificaci|vac/.test(e.detail))return;
+      if(!s.ended)endJob(s,e.t);}
+  });
+  function endJob(s,t){s.ended=true;if(s.ex<=0){s.rel.pop();return;}s.jobs++;s.resp.push(t-s.start);s.exec.push(s.ex);}
+  return out;
+}
+const stat=a=>a.length?{min:Math.min(...a),max:Math.max(...a),avg:a.reduce((x,y)=>x+y,0)/a.length}:null;
+
+
+/* ---------- trazas: segmentos y reglas (visor de trazas) ---------- */
+function fmt(us){const a=Math.abs(us);if(a<1000)return (Math.round(us*10)/10)+' µs';if(a<1e6)return (us/1000).toFixed(a<10000?3:2)+' ms';return (us/1e6).toFixed(4)+' s';}
+function lb(arr,t,key){let lo=0,hi=arr.length;while(lo<hi){const m=(lo+hi)>>1;if(key(arr[m])<t)lo=m+1;else hi=m;}return lo;}
+/* ---------- derivación: segmentos, estadísticas ---------- */
+const TYPE={RUN:'Corre',READY:'Lista',BLOCK:'Bloqueada',DELAY:'Retardo',ISR_ENTER:'ISR entra',ISR_EXIT:'ISR sale',TAKE:'Toma mutex',GIVE:'Libera mutex',INHERIT:'Hereda prioridad',RESTORE:'Restaura prioridad',Q_SEND:'Cola envía',Q_RECV:'Cola recibe',NOTIFY:'Notifica',PRINT:'printf',MARK_START:'Marca inicio',MARK_STOP:'Marca fin',DATA:'Dato',ACT:'Activación',JOB:'Fin de trabajo'};
+const GROUP={RUN:'sched',READY:'sched',BLOCK:'sched',DELAY:'sched',ISR_ENTER:'isr',ISR_EXIT:'isr',TAKE:'sync',GIVE:'sync',INHERIT:'sync',RESTORE:'sync',NOTIFY:'sync',Q_SEND:'queue',Q_RECV:'queue',PRINT:'print',MARK_START:'mark',MARK_STOP:'mark',DATA:'data',ACT:'sched',JOB:'sched'};
+const GLYPH={TAKE:1,GIVE:1,Q_SEND:1,Q_RECV:1,NOTIFY:1,PRINT:1,INHERIT:1,RESTORE:1};
+
+function traceDerive(tr,until){
+  const C=tr.contexts,n=C.length,idx={};C.forEach((c,i)=>idx[c.id]=i);
+  const ev=tr.events;const end=until==null?ev.length:lb(ev,until+0.5,e=>e.t);
+  const endT=until==null?tr.meta.duration:until;
+  const run=C.map(()=>[]),ready=C.map(()=>[]),blocked=C.map(()=>[]),delayed=C.map(()=>[]);
+  const oRun=new Array(n).fill(null),oWait=new Array(n).fill(null);
+  const acts=C.map(()=>({count:0,total:0,min:Infinity,max:0,cur:0,readyMax:0,blockTot:0}));
+  const switches=[],marks=[],openM={},prints=[],data={},glyphs=[],takes={};
+  let cur=-1,prevRun=-1,curPrio=0,inIsr=-1;
+  const openRun=(i,t,p)=>{oRun[i]={s:t,p};};
+  const closeRun=(i,t)=>{const o=oRun[i];if(o){if(t>o.s){run[i].push([o.s,t,o.p]);acts[i].cur+=t-o.s;}oRun[i]=null;}};
+  const endAct=i=>{const a=acts[i];if(a.cur>0){a.count++;a.total+=a.cur;if(a.cur<a.min)a.min=a.cur;if(a.cur>a.max)a.max=a.cur;}a.cur=0;};
+  const closeWait=(i,t)=>{const w=oWait[i];if(!w)return;if(t>w.s){const seg=[w.s,t,w.d];if(w.k==='r'){ready[i].push(seg);if(t-w.s>acts[i].readyMax)acts[i].readyMax=t-w.s;}else if(w.k==='b'){blocked[i].push(seg);acts[i].blockTot+=t-w.s;}else delayed[i].push(seg);}oWait[i]=null;};
+  for(let k=0;k<end;k++){
+    const e=ev[k],i=idx[e.ctx],t=e.t;if(i==null)continue;
+    switch(e.type){
+      case'RUN':{const from=cur>=0?cur:prevRun;if(cur>=0&&cur!==i){closeRun(cur,t);endAct(cur);}
+        closeWait(i,t);cur=i;curPrio=e.prio!=null?e.prio:C[i].prio;if(inIsr<0)openRun(i,t,curPrio);
+        if(from>=0&&from!==i)switches.push([t,from,i]);break;}
+      case'READY':case'BLOCK':case'DELAY':{if(cur===i){closeRun(i,t);endAct(i);prevRun=i;cur=-1;}
+        closeWait(i,t);oWait[i]={s:t,k:e.type==='READY'?'r':e.type==='BLOCK'?'b':'d',d:e.detail};break;}
+      case'ISR_ENTER':{if(cur>=0)closeRun(cur,t);inIsr=i;openRun(i,t,C[i].prio);break;}
+      case'ISR_EXIT':{closeRun(i,t);endAct(i);inIsr=-1;if(cur>=0)openRun(cur,t,curPrio);break;}
+      case'INHERIT':case'RESTORE':{if(cur===i){curPrio=e.prio;if(inIsr<0){closeRun(i,t);openRun(i,t,curPrio);}}glyphs.push(k);break;}
+      case'MARK_START':openM[e.mark]={s:t,k};break;
+      case'MARK_STOP':{const o=openM[e.mark];if(o){marks.push({id:e.mark,s:o.s,e:t,k0:o.k,k1:k});delete openM[e.mark];}break;}
+      case'PRINT':prints.push(k);glyphs.push(k);break;
+      case'DATA':(data[e.ch]=data[e.ch]||[]).push([t,e.v]);break;
+      case'TAKE':(takes[e.detail]=takes[e.detail]||[]).push([t,i]);glyphs.push(k);break;
+      default:if(GLYPH[e.type])glyphs.push(k);
+    }
+  }
+  for(let i=0;i<n;i++){closeRun(i,endT);endAct(i);closeWait(i,endT);}
+  const rank={isr:0,task:1,idle:2};
+  const rows=C.map((c,i)=>i).sort((a,b)=>rank[C[a].type]-rank[C[b].type]||C[b].prio-C[a].prio);
+  const rowOf=[];rows.forEach((c,r)=>rowOf[c]=r);
+  return {C,idx,end,endT,run,ready,blocked,delayed,acts,switches,marks,prints,data,glyphs,takes,rows,rowOf};
+}
+
+/* ---------- análisis (reglas) ---------- */
+function overlap(segs,s,e){let tot=0;let j=Math.max(0,lb(segs,s,x=>x[0])-1);for(;j<segs.length&&segs[j][0]<e;j++){const a=Math.max(s,segs[j][0]),b=Math.min(e,segs[j][1]);if(b>a)tot+=b-a;}return tot;}
+function ownerAt(D,m,t){const a=D.takes[m];if(!a)return -1;const j=lb(a,t+0.5,x=>x[0])-1;return j>=0?a[j][1]:-1;}
+function traceAnalyze(D,tr){
+  const out=[],C=D.C,rules=tr.meta.rules||[];
+  // inversión de prioridad
+  let inv={n:0,tot:0,max:0,ex:null};
+  C.forEach((c,i)=>{if(c.type!=='task')return;D.blocked[i].forEach(([s,e,d])=>{if(!/^mutex /.test(d))return;const m=d.slice(6),o=ownerAt(D,m,s);let x=0,who=-1,wmax=0;
+    C.forEach((cj,j)=>{if(j===i||j===o||cj.type!=='task'||cj.prio>=c.prio)return;const v=overlap(D.run[j],s,e);x+=v;if(v>wmax){wmax=v;who=j;}});
+    if(x>0){inv.n++;inv.tot+=x;if(x>inv.max){inv.max=x;inv.ex={t:s,hi:c.name,mid:who>=0?C[who].name:'?',lo:o>=0?C[o].name:'?',m,e};}}});});
+  const hasMutex=Object.keys(D.takes).length>0;
+  if(hasMutex)out.push(inv.n?{st:'fail',title:'Inversión de prioridad detectada',text:inv.n+' caso(s), peor: '+fmt(inv.max)+'. '+inv.ex.mid+' corrió mientras '+inv.ex.hi+' esperaba '+inv.ex.m+', que tenía '+inv.ex.lo+'.',t:inv.ex.t,t1:inv.ex.e}:{st:'ok',title:'Sin inversión de prioridad',text:'Ninguna tarea de prioridad intermedia corrió mientras una más alta esperaba un mutex.'});
+  // marcadores con umbral
+  rules.filter(r=>r.kind==='marker').forEach(r=>{const ms=D.marks.filter(m=>m.id===r.id);if(!ms.length){out.push({st:'info',title:r.label,text:'Aún no hay marcadores «'+r.id+'» completos.'});return;}
+    let w=ms[0];ms.forEach(m=>{if(m.e-m.s>w.e-w.s)w=m;});const bad=ms.filter(m=>m.e-m.s>r.maxUs).length;
+    out.push({st:bad?'fail':'ok',title:r.label,text:ms.length+' medidas · peor '+fmt(w.e-w.s)+' (límite '+fmt(r.maxUs)+')'+(bad?' · '+bad+' fuera del límite':''),t:w.s,t1:w.e});});
+  // deadlock (ciclo de 2)
+  let dl=null;C.forEach((c,i)=>{if(dl||c.type!=='task')return;D.blocked[i].forEach(([s,e,d])=>{if(dl||!/^mutex /.test(d))return;const o=ownerAt(D,d.slice(6),s);if(o<0)return;D.blocked[o].forEach(([s2,e2,d2])=>{if(dl||!/^mutex /.test(d2))return;if(s2<e&&e2>s&&ownerAt(D,d2.slice(6),s2)===i)dl={t:Math.max(s,s2),a:c.name,b:C[o].name};});});});
+  if(hasMutex)out.push(dl?{st:'fail',title:'Deadlock',text:dl.a+' y '+dl.b+' se esperan mutuamente.',t:dl.t}:{st:'ok',title:'Sin deadlock',text:'No hay tareas esperándose mutuamente por mutex.'});
+  // starvation
+  let sv=null;C.forEach((c,i)=>{if(c.type!=='task')return;D.ready[i].forEach(([s,e])=>{if(e-s>50000&&(!sv||e-s>sv.d))sv={d:e-s,t:s,name:c.name,e};});});
+  out.push(sv?{st:'warn',title:'Posible starvation',text:sv.name+' estuvo lista sin CPU '+fmt(sv.d)+' seguidos.',t:sv.t,t1:sv.e}:{st:'ok',title:'Sin starvation',text:'Ninguna tarea esperó más de 50 ms lista sin CPU.'});
+  // carga pico en ventanas de 10 ms
+  const Wn=10000;let peak=0,pt=0;for(let t=0;t<D.endT;t+=Wn){let b=0;C.forEach((c,i)=>{if(c.type!=='idle')b+=overlap(D.run[i],t,t+Wn);});if(b>peak){peak=b;pt=t;}}
+  out.push({st:'info',title:'Carga pico de CPU',text:Math.round(100*peak/Wn)+' % en la ventana de 10 ms que empieza en '+fmt(pt)+'.',t:pt,t1:pt+Wn});
+  return out;
+}
+
+function createCore(S){
+let uid=100;
+const nid=p=>{let id;do{id=p+(++uid);}while(S.nodes.some(n=>n.id===id)||S.edges.some(e=>e.id===id));return id;};
+const byId=id=>S.nodes.find(n=>n.id===id);
+const kindOf=e=>{const a=byId(e.from),b=byId(e.to);return a&&b?edgeKind(a,b):null;};
+const outs=(n,k)=>S.edges.filter(e=>e.from===n.id&&kindOf(e)===k).map(e=>({e,n:byId(e.to)}));
+const ins=(n,k)=>S.edges.filter(e=>e.to===n.id&&(k?kindOf(e)===k:EK[kindOf(e)]&&EK[kindOf(e)].act)).map(e=>({e,n:byId(e.from)}));
+const ZEP=()=>S.cfg&&S.cfg.rtos==='zephyr';
+// ISR del tick del RTOS: no se conecta a nada; su efecto es implícito (despierta periódicas y timers)
+const isTick=n=>!!n&&n.kind==='isr'&&(n.p.tick===true||(n.p.tick!==false&&/tick/i.test(n.name||'')));
+const trig=n=>(+n.p.trigger||1);
+function daemonNeeded(){if(ZEP())return false;return S.nodes.some(n=>n.kind==='timer')||S.edges.some(e=>kindOf(e)==='setbits'&&byId(e.from).kind==='isr');}
+const daemon=()=>ZEP()?null:S.nodes.find(n=>n.p.daemon);
+/* ---------- modelo de activación (T derivada por la cadena) ---------- */
+function rate(Ts){const s=Ts.reduce((a,t)=>a+(t>0&&isFinite(t)?1/t:0),0);return s>0?1/s:Infinity;}
+const TM={},TSRC={};
+function Tof(n,stack){
+  if(TM[n.id]!=null)return TM[n.id];stack=stack||new Set();if(stack.has(n.id))return Infinity;stack.add(n.id);
+  let T=Infinity,src='';
+  if(n.kind==='isr'){T=+n.p.T;src='interarribo de la ISR';}
+  else if(n.kind==='timer'){if(n.p.auto){T=+n.p.T;src='periodo del timer';}else{const st=ins(n,'start');T=rate(st.map(x=>Tof(x.n,stack)));src=st.length?'arranques desde '+st.map(x=>x.n.name).join(', '):'nunca se arranca';}}
+  else if(OBJ.includes(n.kind)){const w=S.edges.filter(e=>e.to===n.id).map(e=>byId(e.from)).filter(a=>a&&SRC(a.kind));T=rate(w.map(a=>Tof(a,stack)));
+    if(n.kind==='sbuf'&&trig(n)>1)T*=trig(n);src=w.length?'escritores: '+w.map(a=>a.name).join(', '):'sin escritores';}
+  else if(n.kind==='task'){
+    if(n.p.daemon){const s=[];S.edges.forEach(e=>{if(kindOf(e)==='setbits'&&byId(e.from).kind==='isr')s.push(Tof(byId(e.from),stack));});S.nodes.filter(x=>x.kind==='timer').forEach(t=>s.push(Tof(t,stack)));T=rate(s);src='bits desde ISR y callbacks de timers';}
+    else{const a=ins(n);if(n.p.act==='periodic'||!a.length){T=+n.p.T;src=a.length?'periódica (forzada)':'periódica';}else{T=rate(a.map(x=>Tof(x.n,stack)));src='activada por '+a.map(x=>x.n.name).join(', ');}}
+  }
+  stack.delete(n.id);TM[n.id]=T;TSRC[n.id]=src;return T;
+}
+function actLabel(n){if(n.p.daemon)return 'daemon';const a=ins(n);if(n.p.act==='periodic'||!a.length)return 'periodic';return kindOf(a[0].e);}
+
+/* ---------- análisis ---------- */
+function analyze(){
+  for(const k in TM)delete TM[k];for(const k in TSRC)delete TSRC[k];S.nodes.filter(n=>n.kind==='task'&&n.p.steps).forEach(syncSteps);const cfg=S.cfg;
+  const tasks=S.nodes.filter(n=>n.kind==='task'),isrs=S.nodes.filter(n=>n.kind==='isr');
+  const res={rows:[],isr:[],chains:[],issues:[],U:0,bound:0,bad:new Set(),warn:new Set(),R:{}};
+  const issue=(st,title,text,ids)=>{res.issues.push({st,title,text,ids:ids||[]});(ids||[]).forEach(i=>(st==='fail'?res.bad:st==='warn'?res.warn:null)&&(st==='fail'?res.bad:res.warn).add(i));};
+  const locks=S.edges.filter(e=>kindOf(e)==='lock').map(e=>({t:byId(e.from),m:byId(e.to),cs:+e.cs||0}));
+  const ceil={};locks.forEach(l=>{ceil[l.m.id]=Math.max(ceil[l.m.id]||0,+l.t.p.prio);});
+  tasks.forEach(t=>res.U+=(+t.p.C)/Tof(t));isrs.forEach(i=>res.U+=(+i.p.C)/Tof(i));
+  const n=tasks.length;res.bound=n?n*(Math.pow(2,1/n)-1):0;
+  // ISR: usan RTOS, prioridad NVIC y respuesta con anidamiento
+  const usesRtos=i=>S.edges.some(e=>e.from===i.id&&kindOf(e)&&kindOf(e)!=='use');
+  isrs.forEach(i=>{const C=+i.p.C,T=Tof(i),rt=usesRtos(i),B=rt?+cfg.crit:0;
+    const hp=isrs.filter(j=>j!==i&&+j.p.nvic<+i.p.nvic);let R=C+B;for(let k=0;k<200;k++){let Rn=C+B;hp.forEach(j=>Rn+=Math.ceil(R/Tof(j)-1e-9)*(+j.p.C));if(Math.abs(Rn-R)<1e-12){R=Rn;break;}R=Rn;if(R>1e6)break;}
+    res.R[i.id]=R;res.isr.push({i,C,T,R,B,rt,nvic:+i.p.nvic});
+    if(ZEP()){if(rt&&i.p.zli)issue('fail','ISR de latencia cero que usa el kernel: '+i.name,'Está marcada IRQ_ZERO_LATENCY: el kernel nunca la enmascara, así que no puede llamar k_sem_give, k_msgq_put ni ninguna otra API del kernel. Quítale la bandera o deja que solo toque registros.',[i.id]);}
+    else if(rt&&+i.p.nvic<+cfg.maxSys)issue('fail','ISR por encima de configMAX_SYSCALL_INTERRUPT_PRIORITY: '+i.name,'Tiene prioridad NVIC '+i.p.nvic+' (más urgente que '+cfg.maxSys+') y llama al RTOS. Esas ISR no pueden usar funciones FromISR: corrompería el kernel. Baja su urgencia a ≥ '+cfg.maxSys+' o no uses el RTOS en ella.',[i.id]);
+    if(C>0.1)issue('warn','ISR larga: '+i.name,'WCET de '+fms(C)+'. Deja en la ISR solo la señal y mueve el trabajo a una tarea.',[i.id]);
+    if(!ZEP()&&rt&&!i.p.yield)issue('warn','Sin portYIELD_FROM_ISR: '+i.name,'La tarea que despierta espera hasta el siguiente tick (hasta '+fms(+cfg.tick)+' extra) aunque tenga mayor prioridad que la interrumpida.',[i.id]);
+    if(!rt&&!isTick(i)&&!S.edges.some(e=>e.from===i.id))issue('info','ISR sin conexiones: '+i.name,'No activa nada en el diseño. Si es el tick del RTOS, márcalo así en el inspector; si no, conéctala a lo que debe despertar.',[]);
+  });
+  res.isr.sort((a,b)=>a.nvic-b.nvic);
+  // tareas: bloqueo y RTA
+  const ACTK=['notify','callback','recv','take','read','waitbits'];
+  function srcPer(k){if(k.p.daemon||actLabel(k)==='periodic')return [Tof(k)];
+    const per=[];ins(k).filter(x=>ACTK.includes(kindOf(x.e))).forEach(x=>{const o=x.n;
+      if(['task','isr','timer'].includes(o.kind)){per.push(Tof(o));return;}
+      const w=S.edges.filter(e=>e.to===o.id).map(e=>byId(e.from)).filter(n=>n&&['task','isr','timer'].includes(n.kind));
+      if(o.kind==='sbuf'){if(w.length>1)w.forEach(n=>per.push(Tof(n)*trig(o)));else per.push(Tof(o));return;}   // el lector despierta cada «nivel de disparo» bytes
+      if(w.length)w.forEach(n=>per.push(Tof(n)));else per.push(Tof(o));});
+    const f=per.filter(x=>isFinite(x)&&x>0);return f.length?f:[Tof(k)];}
+  tasks.forEach(t=>{
+    const P=+t.p.prio,C=+t.p.C,T=Tof(t),D=+t.p.D>0?+t.p.D:T;let B=0,why='',unb=false;
+    [...new Set(locks.map(l=>l.m))].forEach(m=>{const low=locks.filter(l=>l.m===m&&+l.t.p.prio<P);if(!low.length)return;const maxcs=Math.max(...low.map(l=>l.cs));const usesIt=locks.some(l=>l.m===m&&l.t===t);
+      if(m.p.type==='mutex'){if(ceil[m.id]>=P&&maxcs>B){B=maxcs;why=(usesIt?'directo':'indirecto (push-through)')+' por '+m.name;}}
+      else if(usesIt){const owner=low.reduce((a,b)=>b.cs>a.cs?b:a);const mids=tasks.filter(k=>+k.p.prio<P&&+k.p.prio>+owner.t.p.prio);const extra=mids.reduce((s,k)=>s+(+k.p.C),0);
+        if(maxcs+extra>B){B=maxcs+extra;why=m.name+' sin herencia'+(mids.length?' (+ '+mids.map(k=>k.name).join(', ')+')':'');unb=mids.length>0;}}});
+    const hp=tasks.filter(k=>k!==t&&+k.p.prio>=P);
+    // demanda con ráfagas: cada fuente de activación cuenta por separado (pueden llegar juntas)
+    const dem=(k,R)=>srcPer(k).reduce((s,Ts)=>s+Math.ceil(R/Ts-1e-9),0)*(+k.p.C);
+    let R=C+B;for(let it=0;it<300;it++){let Rn=B+Math.max(C,dem(t,R));hp.forEach(k=>Rn+=dem(k,R));isrs.forEach(k=>Rn+=Math.ceil(R/Tof(k)-1e-9)*(+k.p.C));if(Math.abs(Rn-R)<1e-12){R=Rn;break;}R=Rn;if(R>Math.max(D,1)*50)break;}
+    // jitter de liberación: una ISR sin portYIELD_FROM_ISR deja la activación esperando hasta el siguiente tick (solo FreeRTOS)
+    if(!ZEP()&&!t.p.daemon&&actLabel(t)!=='periodic'){const noY=n=>n&&n.kind==='isr'&&!n.p.yield;let J=0;
+      ins(t).filter(x=>ACTK.includes(kindOf(x.e))&&kindOf(x.e)!=='waitbits'&&kindOf(x.e)!=='callback').forEach(x=>{const o=x.n;if(noY(o)||S.edges.some(e=>e.to===o.id&&noY(byId(e.from))))J=+cfg.tick;});
+      if(J){R+=J;why=(why?why+'; ':'')+'+ hasta '+fms(J)+' de espera al tick (ISR sin yield)';}}
+    const ok=R<=D+1e-9;res.R[t.id]=R;if(!ok)res.bad.add(t.id);
+    res.rows.push({t,P,C,T,D,B,R,ok,why,unb});
+    if(unb)issue('fail','Inversión de prioridad no acotada: '+t.name,why.split(' sin')[0]+' es un semáforo binario usado como candado. Mientras la tarea baja lo tiene, las intermedias pueden expropiarla sin límite. '+(ZEP()?'Usa k_mutex (siempre tiene herencia de prioridad) en vez de k_sem.':'Usa xSemaphoreCreateMutex (herencia).'),[t.id]);
+  });
+  res.rows.sort((a,b)=>b.P-a.P);
+  const fails=res.rows.filter(r=>!r.ok);
+  // pérdida de eventos y desbordes por activación
+  tasks.forEach(t=>{const R=res.R[t.id];ins(t).forEach(({e,n:src})=>{const k=kindOf(e);
+    if(k==='notify'){const Ts=Tof(src);if((e.mode||'binary')==='binary'&&Ts<R)issue('warn','Se pierden notificaciones: '+src.name+' → '+t.name,'Llegan cada '+fms(Ts)+' y la tarea tarda hasta '+fms(R)+'. '+(ZEP()?'Con un k_sem de límite 1 varias señales cuentan como una: usa límite mayor (modo contador) o una cola.':'Con ulTaskNotifyTake(pdTRUE) varias notificaciones cuentan como una. Usa pdFALSE (modo contador) o una cola.'),[t.id,src.id]);}
+    const per=actLabel(t)==='periodic',Wn=per?+t.p.T+R:R,Wtxt=per?'se revisa cada '+fms(+t.p.T)+' (más R '+fms(R)+')':'tarda hasta '+fms(R);
+    if(k==='take'){const Ts=Tof(src),need=Math.ceil(Wn/Ts);if(src.p.type==='binary'&&Ts<Wn)issue('warn','Se pierden eventos: '+src.name,'Semáforo binario: llegan cada '+fms(Ts)+' y '+t.name+' '+Wtxt+'. Usa un semáforo contador (máx ≥ '+need+') o una cola.',[src.id]);
+      if(src.p.type==='counting'&&+src.p.max<need)issue('warn','Semáforo contador corto: '+src.name,'Pueden acumularse '+need+' eventos durante '+fms(Wn)+' y el máximo es '+src.p.max+'.',[src.id]);}
+    if(k==='recv'){const w=S.edges.filter(x=>x.to===src.id).map(x=>byId(x.from)),Tw=rate(w.map(a=>Tof(a))),need=Math.ceil(Wn/Tw)+1;if(isFinite(Tw)&&+src.p.len<need)issue('warn','La cola puede desbordarse: '+src.name,'Llegan elementos cada '+fms(Tw)+' y '+t.name+' '+Wtxt+': se necesitan ≥ '+need+' posiciones y hay '+src.p.len+'.'+(w.some(a=>a.kind==='isr')?(ZEP()?' Desde una ISR, k_msgq_put(…, K_NO_WAIT) falla y el dato se pierde cuando está llena.':' Desde una ISR, xQueueSendFromISR descarta el dato cuando está llena.'):' El productor se bloqueará.'),[src.id]);}
+    if(k==='read'){const w=S.edges.filter(x=>x.to===src.id).map(x=>byId(x.from)),Tw=rate(w.map(a=>Tof(a))),need=Math.ceil((per?Wn:R+Tof(t))/Tw)*(+src.p.chunk||1);if(isFinite(Tw)&&+src.p.size<need)issue('warn','El buffer puede desbordarse: '+src.name,'Entre activaciones se acumulan hasta '+need+' B y el buffer tiene '+src.p.size+' B.',[src.id]);}
+    if(k==='waitbits'){const Ts=Tof(src);if(Ts<R)issue('warn','Bits de evento que se pisan: '+src.name,'Los bits son banderas: si se ponen cada '+fms(Ts)+' y '+t.name+' tarda '+fms(R)+', varios eventos se ven como uno.',[src.id]);}
+  });});
+  // estructura de los objetos
+  S.nodes.filter(n=>OBJ.includes(n.kind)).forEach(o=>{const w=S.edges.filter(e=>e.to===o.id),r=S.edges.filter(e=>e.from===o.id);
+    if(!w.length||!r.length){issue('warn','Objeto incompleto: '+o.name+' ('+KIND[o.kind].label.toLowerCase()+')',!w.length?'Nadie escribe o señala en él: quien lo espera quedará bloqueado para siempre.':'Nadie lo espera.',[o.id]);}
+    if(!ZEP()&&o.kind==='sbuf'&&(w.length>1||r.length>1))issue('fail','Stream/message buffer con varios '+(w.length>1?'escritores':'lectores')+': '+o.name,'Asume un solo escritor y un solo lector. Con más, protégelo con una sección crítica o usa una cola.',[o.id]);});
+  S.nodes.filter(n=>n.kind==='mutex').forEach(m=>{if(!locks.some(l=>l.m===m))issue('info','Mutex sin uso: '+m.name,'Ninguna tarea lo toma.',[]);});
+  S.nodes.filter(n=>n.kind==='timer'&&!n.p.auto&&!ins(n,'start').length).forEach(t=>issue('warn','Timer de un disparo que nadie arranca: '+t.name,'Conecta una tarea o ISR que lo arranque ('+(ZEP()?'k_timer_start':'xTimerStart / xTimerStartFromISR')+').',[t.id]));
+  // daemon de timers
+  const d=daemon();
+  if(d){const waiters=S.edges.filter(e=>kindOf(e)==='waitbits'&&S.edges.some(x=>x.to===e.from&&kindOf(x)==='setbits'&&byId(x.from).kind==='isr')).map(e=>byId(e.to));
+    waiters.forEach(w=>{if(+d.p.prio<+w.p.prio)issue('warn','La daemon de timers tiene menor prioridad que '+w.name,'Los bits puestos desde ISR los aplica Tmr Svc (prioridad '+d.p.prio+'). Si '+w.name+' (prioridad '+w.p.prio+') u otra tarea más urgente está corriendo, el evento espera. Sube configTIMER_TASK_PRIORITY o usa una notificación directa.',[d.id,w.id]);});}
+  // regla RM
+  const per=tasks.filter(t=>actLabel(t)==='periodic').sort((a,b)=>Tof(a)-Tof(b));
+  for(let i=0;i<per.length;i++)for(let j=i+1;j<per.length;j++)if(Tof(per[i])<Tof(per[j])&&+per[i].p.prio<+per[j].p.prio)issue('warn','Prioridades fuera del orden RM',per[i].name+' (T '+fms(Tof(per[i]))+') tiene menor prioridad que '+per[j].name+' (T '+fms(Tof(per[j]))+').',[per[i].id,per[j].id]);
+  // deadlock
+  // pasos: orden de toma de mutex, mutex sin liberar, esperas con mutex tomado
+  const G={};
+  tasks.forEach(t=>{const m=modelOf(t),nm=id=>(byId(id)||{name:'?'}).name;
+    m.nests.forEach(([a,b])=>{if(a===b&&ZEP()&&(byId(a)||{p:{}}).p.type==='mutex'){issue('info','Mutex tomado dos veces: '+t.name,'k_mutex es recursivo: '+nm(a)+' no se bloquea, pero hay que liberarlo tantas veces como se tomó.',[t.id]);return;}if(a===b){issue('fail','Autobloqueo: '+t.name,'Toma '+nm(a)+' cuando ya lo tiene. Un mutex no recursivo se bloquea consigo mismo: usa xSemaphoreCreateRecursiveMutex o reordena los pasos.',[t.id]);return;}(G[a]=G[a]||[]).push({b,t});});
+    if(m.unmatched.length)issue('fail','Mutex que nunca se libera: '+t.name,'Toma '+m.unmatched.map(nm).join(', ')+' y no lo libera antes de volver a esperar: las demás tareas que lo usan quedarán bloqueadas.',[t.id]);
+    if(m.badUnlock.length)issue('warn','Libera un mutex que no tiene: '+t.name,'Libera '+m.badUnlock.map(nm).join(', ')+' sin haberlo tomado antes en sus pasos.',[t.id]);
+    m.blockingHeld.forEach(x=>issue('warn','Puede bloquearse con un mutex tomado: '+t.name,'Envía a '+nm(x.e.to)+' mientras tiene '+x.held.map(nm).join(', ')+'. Si se llena, se bloquea sin soltar el mutex y alarga el bloqueo de las demás.',[t.id]));});
+  {const seen=new Set();const dfs=(a,path,tp)=>{for(const {b,t} of G[a]||[]){const i=path.indexOf(b);
+      if(i>=0){const cyc=path.slice(i).concat([b]),ts=tp.slice(i).concat([t]),key=[...new Set(ts.map(x=>x.id))].sort().join();if(seen.has(key))continue;seen.add(key);
+        issue('fail','Deadlock posible: orden de toma inconsistente',ts.map((x,j)=>x.name+' tiene '+(byId(cyc[j])||{}).name+' y pide '+(byId(cyc[j+1])||{}).name).join('; ')+'. Toma los mutex siempre en el mismo orden.',[...new Set(ts.map(x=>x.id))]);continue;}
+      if(path.length<8)dfs(b,path.concat([b]),tp.concat([t]));}};Object.keys(G).forEach(a=>dfs(a,[a],[]));}
+  // cadenas desde cada ISR (latencia extremo a extremo)
+  const disp=i=>i.p.yield||ZEP()?0:+cfg.tick;
+  function walk(node,lat,path,depth,isr){if(depth>5)return;
+    S.edges.filter(e=>e.from===node.id).forEach(e=>{const k=kindOf(e),to=byId(e.to);if(!k||k==='use'||k==='lock')return;
+      const fromIsr=node.kind==='isr',add0=fromIsr?disp(node):0;
+      const finish=(task,l,via)=>{if(path.includes(task.name))return;const L=l+res.R[task.id];const p2=path.concat(via?[via,task.name]:[task.name]);res.chains.push({isr,path:p2,L,task});walk(task,L,p2,depth+1,isr);};
+      // la espera al tick ya está en el R de la tarea (jitter de liberación); no se suma dos veces
+      if(k==='notify')finish(to,lat,'');
+      else if(k==='send'||k==='give'||k==='write'){S.edges.filter(x=>x.from===to.id).forEach(x=>{const t2=byId(x.to);if(t2&&t2.kind==='task')finish(t2,lat,to.name);});}
+      else if(k==='setbits'){const extra=fromIsr&&d?add0+res.R[d.id]:0;S.edges.filter(x=>x.from===to.id).forEach(x=>{const t2=byId(x.to);if(t2&&t2.kind==='task')finish(t2,lat+extra,fromIsr&&d?'Tmr Svc → '+to.name:to.name);});}
+      else if(k==='start'&&d){const extra=add0+res.R[d.id]+(+to.p.T)+res.R[d.id];S.edges.filter(x=>x.from===to.id).forEach(x=>{const t2=byId(x.to);if(t2&&t2.kind==='task')finish(t2,lat+extra,to.name+' (expira)');});}
+    });}
+  isrs.forEach(i=>walk(i,res.R[i.id],[i.name],0,i));
+  res.chains.forEach(c=>{const E=+c.isr.p.E;c.E=E;c.ok=!(E>0)||c.L<=E+1e-9;if(!c.ok)issue('fail','Latencia extremo a extremo: '+c.path.join(' → '),fms(c.L)+' supera el plazo de '+fms(E)+' declarado en '+c.isr.name+'.',[c.isr.id,c.task.id]);});
+  // resumen arriba
+  if(res.U>1)res.issues.unshift({st:'fail',title:'Sobrecarga: U = '+(res.U*100).toFixed(1)+' %',text:'La demanda de CPU supera el 100 %. Ningún orden de prioridades lo hace planificable.',ids:[]});
+  res.issues.unshift(fails.length?{st:'fail',title:fails.length+' tarea(s) pueden perder su plazo',text:fails.map(r=>r.t.name+': R '+fms(r.R)+' > D '+fms(r.D)+(r.B?' (bloqueo '+fms(r.B)+', '+r.why+')':'')).join(' · '),ids:fails.map(r=>r.t.id)}:{st:'ok',title:'Tareas planificables en el peor caso',text:'Todas cumplen R ≤ D con el análisis de tiempo de respuesta.',ids:[]});
+  fails.forEach(r=>res.bad.add(r.t.id));
+  return res;
+}
+
+/* ---------- pasos dentro de la tarea ---------- */
+const r6=v=>Math.round(v*1e6)/1e6;
+const OUTK=['notify','send','give','setbits','write','start'];
+const lockEdges=t=>S.edges.filter(e=>e.from===t.id&&kindOf(e)==='lock');
+const outEdges=t=>S.edges.filter(e=>e.from===t.id&&OUTK.includes(kindOf(e)));
+function derivedSteps(t){
+  const L=lockEdges(t),cs=L.reduce((s,e)=>s+(+e.cs||0),0),rest=Math.max(0,(+t.p.C||0)-cs),st=[{k:'wait'}];
+  L.forEach(e=>st.push({k:'lock',m:e.to},{k:'run',C:r6(+e.cs||0)},{k:'unlock',m:e.to}));
+  if(rest>0||!L.length)st.push({k:'run',C:r6(rest)});
+  outEdges(t).forEach(e=>st.push({k:'out',e:e.id}));
+  return st;}
+const stepsOf=t=>t.p.steps||derivedSteps(t);
+function modelOf(t){
+  const steps=stepsOf(t),held=[],cs={},open={},nests=[],badUnlock=[],blockingHeld=[];let C=0;
+  steps.forEach((s,i)=>{
+    if(s.k==='run'){C+=+s.C||0;held.forEach(m=>open[m]+=+s.C||0);}
+    else if(s.k==='lock'){held.forEach(h=>nests.push([h,s.m,i]));held.push(s.m);open[s.m]=0;}
+    else if(s.k==='unlock'){const j=held.lastIndexOf(s.m);if(j<0){badUnlock.push(s.m);return;}held.splice(j,1);cs[s.m]=Math.max(cs[s.m]||0,open[s.m]);}
+    else if(s.k==='out'&&held.length){const e=S.edges.find(x=>x.id===s.e);if(e&&['send','write'].includes(kindOf(e)))blockingHeld.push({e,held:held.slice()});}
+  });
+  return {steps,C:r6(C),cs,nests,unmatched:held.slice(),badUnlock,blockingHeld};}
+function syncSteps(t){
+  if(!t.p.steps)return;
+  const outs_=outEdges(t),lockM=new Set(lockEdges(t).map(e=>e.to));
+  let s2=t.p.steps.filter(x=>x.k!=='wait').filter(x=>x.k!=='out'||outs_.some(e=>e.id===x.e)).filter(x=>!(x.k==='lock'||x.k==='unlock')||lockM.has(x.m));
+  lockEdges(t).forEach(e=>{if(!s2.some(x=>x.k==='lock'&&x.m===e.to)){let i=s2.findIndex(x=>x.k==='out');if(i<0)i=s2.length;s2.splice(i,0,{k:'lock',m:e.to},{k:'run',C:r6(+e.cs||1)},{k:'unlock',m:e.to});}});
+  outs_.forEach(e=>{if(!s2.some(x=>x.k==='out'&&x.e===e.id))s2.push({k:'out',e:e.id});});
+  t.p.steps=[{k:'wait'}].concat(s2);
+  const m=modelOf(t);t.p.C=m.C;lockEdges(t).forEach(e=>{e.cs=r6(m.cs[e.to]||0);});}
+function stepLabel(t,s){
+  if(s.k==='wait'){const a=ins(t);return actLabel(t)==='periodic'?'Esperar el periodo ('+fms(+t.p.T)+', vTaskDelayUntil)':'Esperar activación: '+(a.length>1?'cualquiera de ':'')+a.map(x=>x.n.name).join(', ');}
+  if(s.k==='run')return 'Cálculo · '+fms(+s.C||0);
+  if(s.k==='lock'||s.k==='unlock'){const m=byId(s.m);return (s.k==='lock'?'Tomar ':'Liberar ')+(m?m.name:'?');}
+  if(s.k==='print')return 'Mensaje: '+(s.text||'');
+  if(s.k==='out'){const e=S.edges.find(x=>x.id===s.e),b=e&&byId(e.to);return e&&b?EK[kindOf(e)].label+' → '+b.name:'?';}
+  return s.k;}
+
+/* ---------- simulación del diseño ---------- */
+function simulateDesign(opt){
+  opt=Object.assign({durMs:0,exec:'var',seed:1},opt||{});
+  S.nodes.filter(n=>n.kind==='task'&&n.p.steps).forEach(syncSteps);
+  const US=1000,DT=5,rnd=mulberry32(opt.seed||1),q5=v=>Math.max(0,Math.round(v/DT)*DT);
+  const tasksN=S.nodes.filter(n=>n.kind==='task'&&!n.p.daemon),isrN=S.nodes.filter(n=>n.kind==='isr'),dN=daemon();
+  let dur=+opt.durMs;
+  if(!(dur>0)){let m=0;tasksN.forEach(t=>{if(actLabel(t)==='periodic')m=Math.max(m,+t.p.T);});isrN.forEach(i=>m=Math.max(m,+i.p.T*(1+(+i.p.J||0)/100)));S.nodes.filter(n=>n.kind==='timer').forEach(x=>m=Math.max(m,+x.p.T));dur=Math.min(3000,Math.max(500,m*20));}
+  const END=Math.round(dur*US),TICK=Math.max(DT,q5(+S.cfg.tick*US));
+  const ctx=[],ev=[],push=(t,type,c,detail,x)=>{const o={t,type,ctx:c,detail:detail||''};if(x)Object.assign(o,x);ev.push(o);};
+  // ISR
+  const tickN=isrN.find(isTick);
+  const ICOL=['#BC8CFF','#D2A8FF','#A371F7','#F778BA'],TCOL=['#F85149','#E3B341','#58A6FF','#3FB950','#DB61A2','#F0883E','#A371F7','#56D4DD'];let ic=0;
+  const tOrder=tasksN.slice().sort((a,b)=>b.p.prio-a.p.prio);
+  const isrs=isrN.map(n=>{ctx.push({id:n.id,name:n.name,type:'isr',prio:1000-(+n.p.nvic||0),color:ICOL[ic++%ICOL.length]});
+    return {n,id:n.id,C:Math.max(DT,q5(+n.p.C*US)),T:+n.p.T*US,J:(+n.p.J||0)/100,urg:+n.p.nvic,yld:!!n.p.yield||ZEP(),tick:n===tickN,E:+n.p.E||0,next:n===tickN?0:Math.round(rnd()*(+n.p.T*US)),outs:S.edges.filter(e=>e.from===n.id&&kindOf(e)&&kindOf(e)!=='use')};});
+  // tareas
+  const mkTask=(n,daemonT)=>{ctx.push({id:n.id,name:n.name,type:'task',prio:+n.p.prio,color:daemonT?'#79C0FF':TCOL[tOrder.indexOf(n)%TCOL.length]});
+    const a=daemonT?[]:ins(n);
+    return {n,id:n.id,name:n.name,base:+n.p.prio,eff:+n.p.prio,steps:daemonT?null:stepsOf(n),pc:0,remain:-1,state:'ready',deferred:false,
+      notif:[],count:a.some(x=>kindOf(x.e)==='notify'&&x.e.mode==='count'),periodic:!daemonT&&actLabel(n)==='periodic',P:+n.p.T*US,lastWake:0,first:true,
+      srcs:a.filter(x=>['recv','take','waitbits','read'].includes(kindOf(x.e))).map(x=>x.n.id),job:null,pend:null,waiting:false,daemon:!!daemonT,work:null};};
+  const tasks=tasksN.map(n=>mkTask(n,false));const dmn=dN?mkTask(dN,true):null;if(dmn)tasks.push(dmn);
+  const TK={};tasks.forEach(k=>TK[k.id]=k);
+  ctx.push({id:'idle',name:'Idle',type:'idle',prio:0,color:'#6E7681'});
+  // objetos
+  const OBJS={},dq=[];
+  S.nodes.forEach(n=>{const o={n,id:n.id,name:n.name,tok:[]};
+    if(n.kind==='queue')Object.assign(o,{cap:Math.max(1,+n.p.len||1),sendW:[]});
+    else if(n.kind==='sem')Object.assign(o,{max:n.p.type==='counting'?Math.max(1,+n.p.max||1):1});
+    else if(n.kind==='evgroup')Object.assign(o,{});
+    else if(n.kind==='sbuf')Object.assign(o,{bytes:0,size:+n.p.size||64,thr:Math.max(1,trig(n)*(+n.p.chunk||1)),chunk:+n.p.chunk||1,thrAt:0});
+    else if(n.kind==='mutex')Object.assign(o,{owner:null,waiters:[],inh:n.p.type==='mutex',rc:0,rec:ZEP()&&n.p.type==='mutex'});
+    else if(n.kind==='timer')Object.assign(o,{T:+n.p.T*US,auto:!!n.p.auto,active:!!n.p.auto,exp:+n.p.T*US});
+    else return;OBJS[n.id]=o;});
+  const level=(t,o,c)=>{if(o.n.kind==='queue')push(t,'DATA',c,'Cola '+o.name,{ch:'Cola '+o.name,v:o.tok.length});else if(o.n.kind==='sbuf')push(t,'DATA',c,'Buffer '+o.name,{ch:'Buffer '+o.name+' (B)',v:o.bytes});};
+  const rules=isrs.filter(i=>i.E>0&&i.outs.length).map(i=>({kind:'marker',id:i.n.name,maxUs:i.E*US,label:'Respuesta a '+i.n.name+' en menos de '+fms(i.E)}));
+  let cur=null,isr=null,tickNow=false;const pending=[];
+  tasks.forEach(k=>push(0,'READY',k.id));
+  // despertar
+  function wake(k,t,fromIsr){if(k.state!=='blocked')return;k.state='ready';k.waiting=false;k.deferred=!!(fromIsr&&!fromIsr.yld);push(t,'READY',k.id);}
+  function wakeWaiting(srcId,t,fromIsr){tasks.forEach(k=>{if(k.waiting&&k.srcs.includes(srcId))wake(k,t,fromIsr);});}
+  // efectos de una señal (desde ISR o tarea); devuelve false si la tarea debe bloquearse
+  function signal(e,t,c,tok,fromIsr,sender){const k=kindOf(e),o=OBJS[e.to],tg=TK[e.to];
+    if(k==='notify'){push(t,'NOTIFY',c,'→ '+tg.name);tg.notif.push(tok);if(tg.waiting)wake(tg,t,fromIsr);return true;}
+    if(k==='send'){if(o.tok.length>=o.cap){if(fromIsr){push(t,'PRINT',c,'cola '+o.name+' llena: dato descartado');return true;}o.sendW.push(sender);return false;}
+      o.tok.push(tok);push(t,'Q_SEND',c,o.name+' ('+o.tok.length+'/'+o.cap+')');level(t,o,c);wakeWaiting(o.id,t,fromIsr);return true;}
+    if(k==='give'){if(o.tok.length>=o.max){push(t,'PRINT',c,'semáforo '+o.name+' ya estaba dado: evento perdido');return true;}
+      o.tok.push(tok);push(t,'GIVE',c,o.name);wakeWaiting(o.id,t,fromIsr);return true;}
+    if(k==='setbits'){if(fromIsr&&dmn){dq.push({type:'bits',o,tok,bits:e.bits||'0x01'});push(t,'NOTIFY',c,'→ Tmr Svc ('+o.name+')');if(dmn.waiting)wake(dmn,t,fromIsr);return true;}
+      o.tok.push(tok);push(t,'NOTIFY',c,'bits '+(e.bits||'0x01')+' → '+o.name);wakeWaiting(o.id,t,fromIsr);return true;}
+    if(k==='write'){if(o.bytes+o.chunk>o.size){push(t,'PRINT',c,'buffer '+o.name+' lleno: bytes descartados');return true;}
+      o.bytes+=o.chunk;o.tok.push(tok);level(t,o,c);if(o.bytes>=o.thr&&o.bytes-o.chunk<o.thr)o.thrAt=t;if(o.bytes>=o.thr)wakeWaiting(o.id,t,fromIsr);return true;}
+    if(k==='start'){o.active=true;o.exp=t+o.T;push(t,'NOTIFY',c,'arranca '+o.name);return true;}
+    return true;}
+  // consumir una activación
+  function consume(k,t){
+    let got=null;
+    if(k.notif.length){const toks=k.count?[k.notif.shift()]:k.notif.splice(0);got={src:'notificación',toks};}
+    else for(const id of k.srcs){const o=OBJS[id];if(!o)continue;
+      if(o.n.kind==='queue'&&o.tok.length){const tk=o.tok.shift();push(t,'Q_RECV',k.id,o.name+' ('+o.tok.length+'/'+o.cap+')');level(t,o,k.id);
+        if(o.sendW.length){const w=o.sendW.shift();wake(w,t,null);}got={src:o.name,toks:[tk]};break;}
+      if(o.n.kind==='sem'&&o.tok.length){got={src:o.name,toks:[o.tok.shift()]};break;}
+      if(o.n.kind==='evgroup'&&o.tok.length){got={src:o.name,toks:o.tok.splice(0)};break;}
+      if(o.n.kind==='sbuf'&&o.bytes>=o.thr){const toks=o.tok.splice(0);o.bytes=0;level(t,o,k.id);got={src:o.name,toks,rel:o.thrAt||t};break;}}
+    if(!got)return false;
+    const rel=got.rel!=null?got.rel:Math.min.apply(null,got.toks.map(x=>x.t0).concat([t]));
+    k.pend={rel,src:got.src,toks:got.toks};return true;}
+  // tarea periódica: al despertar vacía sin esperar todo lo que le llegó (xQueueReceive(…, 0) en bucle)
+  function drain(k,t){k.notif.splice(0);for(const id of k.srcs){const o=OBJS[id];if(!o)continue;
+    if(o.n.kind==='queue'&&o.tok.length){const n=o.tok.length;o.tok.splice(0);push(t,'Q_RECV',k.id,o.name+' ×'+n+' (0/'+o.cap+')');level(t,o,k.id);while(o.sendW.length)wake(o.sendW.shift(),t,null);}
+    else if(o.n.kind==='sbuf'&&o.bytes){o.tok.splice(0);o.bytes=0;level(t,o,k.id);}
+    else if((o.n.kind==='sem'||o.n.kind==='evgroup')&&o.tok.length)o.tok.splice(0);}}
+  function startJob(k,t){const p=k.pend;k.pend=null;k.job={rel:p.rel,toks:p.toks};push(t,'ACT',k.id,p.src,{rel:p.rel});if(k.periodic&&k.srcs.length)drain(k,t);}
+  function endJob(k,t){if(!k.job)return;push(t,'JOB',k.id,'fin de trabajo');
+    const seen=new Set();k.job.toks.forEach(tk=>{if(tk.isr&&tk.isr.E>0&&!seen.has(tk.isr.id)){seen.add(tk.isr.id);push(t,'MARK_STOP',k.id,tk.isr.n.name,{mark:tk.isr.n.name});}});k.job=null;}
+  function block(k,t,why){k.state='blocked';push(t,'BLOCK',k.id,why);}
+  function newEff(k){let e=k.base;Object.values(OBJS).forEach(o=>{if(o.n.kind==='mutex'&&o.owner===k&&o.inh)o.waiters.forEach(w=>{if(w.eff>e)e=w.eff;});});return e;}
+  function setEff(k,t,e){if(e===k.eff)return;const up=e>k.eff;k.eff=e;push(t,up?'INHERIT':'RESTORE',k.id,up?'prio '+k.base+' → '+e:'prio → '+e,{prio:e});}
+  // ejecutar la tarea actual durante DT
+  function exec(k,t){
+    for(let g=0;g<48;g++){
+      if(k.state!=='running')return;
+      if(k.pend)startJob(k,t);
+      if(k.daemon){
+        if(!k.work){if(!dq.length){endJob(k,t);k.waiting=true;block(k,t,'esperando trabajo');return;}k.work=dq.shift();k.remain=Math.max(DT,q5(+k.n.p.C*US));k.job={rel:k.work.tok.t0,toks:[]};push(t,'ACT',k.id,k.work.type==='bits'?'bits '+k.work.o.name:'timer '+k.work.o.name,{rel:k.work.tok.t0});}
+        k.remain-=DT;if(k.remain>0)return;
+        const w=k.work;k.work=null;
+        if(w.type==='bits'){w.o.tok.push({t0:t,isr:w.tok.isr});push(t,'NOTIFY',k.id,'bits '+w.bits+' → '+w.o.name);wakeWaiting(w.o.id,t,null);}
+        else{S.edges.filter(e=>e.from===w.o.id&&kindOf(e)==='callback').forEach(e=>{const tg=TK[e.to];push(t,'NOTIFY',k.id,'→ '+tg.name);tg.notif.push({t0:t});if(tg.waiting)wake(tg,t,null);});}
+        endJob(k,t);continue;}
+      const s=k.steps[k.pc];
+      if(s.k==='wait'){
+        if(k.job)endJob(k,t);
+        if(k.periodic){if(k.first){k.first=false;k.lastWake=0;}else k.lastWake+=k.P;
+          if(k.lastWake>t){k.state='delayed';k.wake=k.lastWake;push(t,'DELAY',k.id,'hasta '+fms(k.lastWake/US));k.pend={rel:k.lastWake,src:'periodo',toks:[]};k.pc=1%k.steps.length;return;}
+          k.pend={rel:k.lastWake,src:'periodo',toks:[]};k.pc=1%k.steps.length;continue;}
+        if(consume(k,t)){k.pc=1%k.steps.length;continue;}
+        k.waiting=true;block(k,t,'esperando activación');return;}
+      if(s.k==='run'){if(k.remain<0){const c=(+s.C||0)*US*(opt.exec==='var'?0.6+0.4*rnd():1);k.remain=q5(c);if(k.remain<=0){k.remain=-1;k.pc=(k.pc+1)%k.steps.length;continue;}}
+        k.remain-=DT;if(k.remain<=0){k.remain=-1;k.pc=(k.pc+1)%k.steps.length;}return;}
+      if(s.k==='lock'){const m=OBJS[s.m];if(!m){k.pc=(k.pc+1)%k.steps.length;continue;}
+        if(!m.owner){m.owner=k;m.rc=1;push(t,'TAKE',k.id,m.name);k.pc=(k.pc+1)%k.steps.length;continue;}
+        if(m.rec&&m.owner===k){m.rc++;k.pc=(k.pc+1)%k.steps.length;continue;}
+        m.waiters.push(k);block(k,t,'mutex '+m.name);if(m.inh)setEff(m.owner,t,newEff(m.owner));return;}
+      if(s.k==='unlock'){const m=OBJS[s.m];k.pc=(k.pc+1)%k.steps.length;if(!m||m.owner!==k)continue;if(m.rec&&--m.rc>0)continue;
+        m.owner=null;push(t,'GIVE',k.id,m.name);setEff(k,t,newEff(k));
+        if(m.waiters.length){m.waiters.sort((a,b)=>b.eff-a.eff);const w=m.waiters.shift();m.owner=w;m.rc=1;push(t,'TAKE',w.id,m.name);w.pc=(w.pc+1)%w.steps.length;wake(w,t,null);if(m.inh)setEff(w,t,newEff(w));}
+        continue;}
+      if(s.k==='print'){push(t,'PRINT',k.id,s.text||'');k.pc=(k.pc+1)%k.steps.length;continue;}
+      if(s.k==='out'){const e=S.edges.find(x=>x.id===s.e);if(!e){k.pc=(k.pc+1)%k.steps.length;continue;}
+        const ok=signal(e,t,k.id,{t0:t},null,k);if(!ok){block(k,t,'cola '+OBJS[e.to].name+' llena');return;}k.pc=(k.pc+1)%k.steps.length;continue;}
+      k.pc=(k.pc+1)%k.steps.length;}
+  }
+  function doTick(t){tickNow=true;
+    tasks.forEach(k=>{if(k.state==='delayed'&&k.wake<=t){k.state='ready';push(t,'READY',k.id);}});
+    Object.values(OBJS).forEach(o=>{if(o.n.kind==='timer'&&o.active&&o.exp<=t){if(dmn){dq.push({type:'timer',o,tok:{t0:o.exp}});if(dmn.waiting)wake(dmn,t,null);}else S.edges.filter(e=>e.from===o.id&&kindOf(e)==='callback').forEach(e=>{const tg=TK[e.to];if(!tg)return;push(t,'NOTIFY',tickN?tickN.id:'idle','k_timer '+o.name+' → '+tg.name);tg.notif.push({t0:o.exp});if(tg.waiting)wake(tg,t,null);});if(o.auto)o.exp+=o.T;else o.active=false;}});}
+  for(let t=0;t<END;t+=DT){
+    if(!tickN&&t%TICK===0)doTick(t);
+    for(const i of isrs)if(t>=i.next){pending.push(i);i.next+=Math.max(DT,Math.round(i.T*(1+i.J*rnd())));}
+    if(!isr&&pending.length){pending.sort((a,b)=>a.urg-b.urg);const i=pending.shift();isr={i,remain:i.C};push(t,'ISR_ENTER',i.id,i.n.name);if(i.E>0&&i.outs.length)push(t,'MARK_START',i.id,i.n.name,{mark:i.n.name});}
+    if(isr){isr.remain-=DT;if(isr.remain<=0){const te=t+DT,i=isr.i;push(te,'ISR_EXIT',i.id);isr=null;
+        if(i.tick)doTick(te);i.outs.forEach(e=>signal(e,te,i.id,{t0:te,isr:i},i,null));}
+      continue;}
+    let best=null;
+    for(const k of tasks){if(k.state!=='ready'&&k.state!=='running')continue;
+      if(k.deferred&&!tickNow&&(cur==='idle'||(cur&&cur.state==='running'&&cur!==k)))continue;
+      if(!best||k.eff>best.eff)best=k;}
+    if(best&&cur&&cur!=='idle'&&cur.state==='running'&&cur.eff===best.eff){
+      best=cur;
+      if(tickNow){const same=tasks.filter(k=>k!==cur&&k.state==='ready'&&k.eff===cur.eff);if(same.length)best=same[0];}}
+    const nb=best||'idle';
+    if(nb!==cur){
+      if(cur&&cur!=='idle'&&cur.state==='running'){cur.state='ready';push(t,'READY',cur.id);if(nb!=='idle'){tasks.splice(tasks.indexOf(cur),1);tasks.push(cur);}}
+      else if(cur==='idle')push(t,'READY','idle');
+      cur=nb;
+      if(nb!=='idle'){nb.state='running';nb.deferred=false;push(t,'RUN',nb.id,'',{prio:nb.eff});}else push(t,'RUN','idle','',{prio:0});}
+    else if(nb!=='idle'&&nb.state!=='running'){nb.state='running';nb.deferred=false;push(t,'RUN',nb.id,'',{prio:nb.eff});}
+    tickNow=false;
+    if(cur!=='idle')exec(cur,t);
+  }
+  return {format:'classbots-trace',version:1,meta:{name:opt.name||'Simulación del diseño',source:'simulación del diseño ('+(opt.exec==='var'?'ejecución variable 60–100 % del WCET':'ejecución = WCET')+', semilla '+(opt.seed||1)+')',duration:END,unit:'us',rules},contexts:ctx,events:ev};
+}
+
+function genFreeRTOS(){
+  const T=S.nodes.filter(n=>n.kind==='task'&&!n.p.daemon).sort((a,b)=>b.p.prio-a.p.prio),I=S.nodes.filter(n=>n.kind==='isr'),O=k=>S.nodes.filter(n=>n.kind===k);
+  const o=['/* Generado desde el diagrama de diseño. Completa la lógica marcada con TODO. */','#include "FreeRTOS.h"','#include "task.h"','#include "queue.h"','#include "semphr.h"'];
+  if(O('evgroup').length)o.push('#include "event_groups.h"');if(O('sbuf').length)o.push('#include "stream_buffer.h"','#include "message_buffer.h"');if(O('timer').length)o.push('#include "timers.h"');
+  o.push('');const d=daemon();
+  if(d)o.push('/* FreeRTOSConfig.h: configUSE_TIMERS 1, configTIMER_TASK_PRIORITY '+d.p.prio+(O('evgroup').length?', INCLUDE_xTimerPendFunctionCall 1':'')+' */','');
+  o.push('/* FreeRTOSConfig.h: configMAX_SYSCALL_INTERRUPT_PRIORITY con prioridad NVIC '+S.cfg.maxSys+' */','');
+  O('queue').forEach(q=>o.push('static QueueHandle_t '+cid(q.name)+';   /* '+q.p.len+' x '+q.p.size+' B */'));
+  O('sem').forEach(s=>o.push('static SemaphoreHandle_t '+cid(s.name)+';   /* señal '+(s.p.type==='counting'?'contador, máx '+s.p.max:'binaria')+' */'));
+  O('mutex').forEach(m=>o.push('static SemaphoreHandle_t '+cid(m.name)+';   /* candado '+(m.p.type==='mutex'?'mutex con herencia':'semáforo binario, sin herencia')+' */'));
+  O('evgroup').forEach(g=>o.push('static EventGroupHandle_t '+cid(g.name)+';'));
+  O('sbuf').forEach(b=>o.push('static '+(b.p.type==='message'?'MessageBufferHandle_t':'StreamBufferHandle_t')+' '+cid(b.name)+';   /* '+b.p.size+' B */'));
+  O('timer').forEach(t=>o.push('static TimerHandle_t '+cid(t.name)+';'));
+  T.forEach(t=>o.push('static TaskHandle_t h'+cid(t.name)+';'));o.push('');
+  O('timer').forEach(t=>{o.push('static void '+cid(t.name)+'_cb(TimerHandle_t xTimer)   /* corre en la daemon: no bloquear */','{','    (void)xTimer;');outs(t,'callback').forEach(x=>o.push('    xTaskNotifyGive(h'+cid(x.n.name)+');'));o.push('}','');});
+  I.forEach(i=>{o.push('void '+cid(i.name)+'_IRQHandler(void)   /* NVIC '+i.p.nvic+' · WCET ≤ '+fms(+i.p.C)+' */','{','    BaseType_t woken = pdFALSE;','    /* TODO: limpiar la bandera de la interrupción */');
+    if(+i.p.nvic<+S.cfg.maxSys&&S.edges.some(e=>e.from===i.id&&kindOf(e)!=='use'))o.push('    #error "Esta ISR es más urgente que configMAX_SYSCALL_INTERRUPT_PRIORITY y no puede llamar al RTOS"');
+    outs(i,'notify').forEach(x=>o.push('    vTaskNotifyGiveFromISR(h'+cid(x.n.name)+', &woken);'));
+    outs(i,'send').forEach(x=>o.push('    { uint8_t dato['+(+x.n.p.size||1)+'] = {0}; /* TODO: llenar */ xQueueSendFromISR('+cid(x.n.name)+', dato, &woken); }'));
+    outs(i,'give').forEach(x=>o.push('    xSemaphoreGiveFromISR('+cid(x.n.name)+', &woken);'));
+    outs(i,'setbits').forEach(x=>o.push('    xEventGroupSetBitsFromISR('+cid(x.n.name)+', '+(x.e.bits||'0x01')+', &woken);   /* lo aplica la daemon */'));
+    outs(i,'write').forEach(x=>o.push('    { uint8_t b['+(+x.n.p.chunk||1)+'] = {0}; /* TODO: leer el registro */ '+(x.n.p.type==='message'?'xMessageBufferSendFromISR':'xStreamBufferSendFromISR')+'('+cid(x.n.name)+', b, sizeof b, &woken); }'));
+    outs(i,'start').forEach(x=>o.push('    xTimerStartFromISR('+cid(x.n.name)+', &woken);'));
+    o.push(i.p.yield?'    portYIELD_FROM_ISR(woken);':'    /* sin portYIELD_FROM_ISR: la tarea despertada espera al siguiente tick */','}','');});
+  T.forEach(t=>{const act=actLabel(t),src=ins(t);
+    o.push('static void '+cid(t.name)+'(void *arg)   /* prio '+t.p.prio+' · T '+fms(TM[t.id])+' · D '+fms(+t.p.D||TM[t.id])+' · C ≤ '+fms(+t.p.C)+' */','{','    (void)arg;');
+    if(act==='periodic')o.push('    TickType_t ultimo = xTaskGetTickCount();');
+    o.push('    for (;;) {');
+    if(act==='periodic'){o.push('        vTaskDelayUntil(&ultimo, pdMS_TO_TICKS('+t.p.T+'));');
+      src.forEach(x=>{const k=kindOf(x.e),nm=cid(x.n.name);
+        if(k==='recv')o.push('        { uint8_t dato['+(+x.n.p.size||1)+'];','          while (xQueueReceive('+nm+', dato, 0) == pdPASS) { /* TODO: acumular el dato */ } }');
+        if(k==='read')o.push('        { uint8_t buf['+(x.n.p.size||64)+'];','          size_t n = '+(x.n.p.type==='message'?'xMessageBufferReceive':'xStreamBufferReceive')+'('+nm+', buf, sizeof buf, 0); (void)n; }');
+        if(k==='take')o.push('        while (xSemaphoreTake('+nm+', 0) == pdPASS) { /* TODO: atender el evento */ }');
+        if(k==='notify'||k==='callback')o.push('        (void)ulTaskNotifyTake(pdTRUE, 0);   /* sin espera: la tarea es periódica */');
+        if(k==='waitbits')o.push('        (void)xEventGroupWaitBits('+nm+', 0x01, pdTRUE, pdFALSE, 0);');});}
+    else{const x=src[0],k=kindOf(x.e),nm=cid(x.n.name);
+      if(k==='notify'||k==='callback')o.push('        ulTaskNotifyTake('+((x.e.mode||'binary')==='count'?'pdFALSE':'pdTRUE')+', portMAX_DELAY);');
+      if(k==='recv')o.push('        uint8_t dato['+(+x.n.p.size||1)+'];','        xQueueReceive('+nm+', dato, portMAX_DELAY);');
+      if(k==='take')o.push('        xSemaphoreTake('+nm+', portMAX_DELAY);');
+      if(k==='waitbits'){const bits=S.edges.filter(e=>e.to===x.n.id&&e.bits).map(e=>e.bits).join(' | ')||'0x01';o.push('        EventBits_t bits = xEventGroupWaitBits('+nm+', '+bits+', pdTRUE, pdFALSE, portMAX_DELAY);','        (void)bits;');}
+      if(k==='read')o.push('        uint8_t buf['+(x.n.p.size||64)+'];','        size_t n = '+(x.n.p.type==='message'?'xMessageBufferReceive':'xStreamBufferReceive')+'('+nm+', buf, sizeof buf, portMAX_DELAY);','        (void)n;');
+      const allN=src.every(y=>['notify','callback'].includes(kindOf(y.e)));if(src.length>1&&allN)o.push('        /* activada por '+src.map(y=>y.n.name).join(', ')+': todas son notificaciones a la misma tarea */');
+      if(src.length>1&&!allN)o.push('        /* TODO: esta tarea tiene '+src.length+' fuentes de activación; combínalas con un grupo de eventos o una sola cola */');}
+    let dep=0;const ind=()=>'        '+'    '.repeat(dep);
+    stepsOf(t).slice(1).forEach(st=>{
+      if(st.k==='run')o.push(ind()+'/* TODO: trabajo, ≤ '+fms(+st.C||0)+' */');
+      else if(st.k==='lock'){const m=byId(st.m);o.push(ind()+'xSemaphoreTake('+cid(m?m.name:'?')+', portMAX_DELAY);');dep++;}
+      else if(st.k==='unlock'){const m=byId(st.m);dep=Math.max(0,dep-1);o.push(ind()+'xSemaphoreGive('+cid(m?m.name:'?')+');');}
+      else if(st.k==='print')o.push(ind()+'printf("'+String(st.text||'').replace(/["\\]/g,'\\$&')+'\\n");');
+      else if(st.k==='out'){const e=S.edges.find(x=>x.id===st.e);if(!e)return;const n2=byId(e.to),k=kindOf(e),nm=cid(n2.name);
+        if(k==='send')o.push(ind()+'{ uint8_t salida['+(+n2.p.size||1)+'] = {0}; /* TODO: llenar */ xQueueSend('+nm+', salida, portMAX_DELAY); }');
+        if(k==='give')o.push(ind()+'xSemaphoreGive('+nm+');');
+        if(k==='setbits')o.push(ind()+'xEventGroupSetBits('+nm+', '+(e.bits||'0x01')+');');
+        if(k==='write')o.push(ind()+'{ uint8_t b['+(+n2.p.chunk||1)+'] = {0}; '+(n2.p.type==='message'?'xMessageBufferSend':'xStreamBufferSend')+'('+nm+', b, sizeof b, portMAX_DELAY); }');
+        if(k==='start')o.push(ind()+'xTimerStart('+nm+', 0);');
+        if(k==='notify')o.push(ind()+'xTaskNotifyGive(h'+nm+');');}});
+    o.push('    }','}','');});
+  o.push('int main(void)','{','    /* TODO: inicializar reloj y periféricos */');
+  I.forEach(i=>o.push('    NVIC_SetPriority('+cid(i.name)+'_IRQn, '+i.p.nvic+');'));
+  O('queue').forEach(q=>o.push('    '+cid(q.name)+' = xQueueCreate('+q.p.len+', '+q.p.size+');'));
+  O('sem').forEach(s=>o.push('    '+cid(s.name)+' = '+(s.p.type==='counting'?'xSemaphoreCreateCounting('+s.p.max+', 0);':'xSemaphoreCreateBinary();')));
+  O('mutex').forEach(m=>{if(m.p.type==='mutex')o.push('    '+cid(m.name)+' = xSemaphoreCreateMutex();');else o.push('    '+cid(m.name)+' = xSemaphoreCreateBinary();','    xSemaphoreGive('+cid(m.name)+');   /* candado sin herencia: riesgo de inversión */');});
+  O('evgroup').forEach(g=>o.push('    '+cid(g.name)+' = xEventGroupCreate();'));
+  O('sbuf').forEach(b=>o.push('    '+cid(b.name)+' = '+(b.p.type==='message'?'xMessageBufferCreate('+b.p.size+');':'xStreamBufferCreate('+b.p.size+', '+((b.p.trigger||1)*(b.p.chunk||1))+');')));
+  O('timer').forEach(t=>o.push('    '+cid(t.name)+' = xTimerCreate("'+t.name+'", pdMS_TO_TICKS('+t.p.T+'), '+(t.p.auto?'pdTRUE':'pdFALSE')+', NULL, '+cid(t.name)+'_cb);'+(t.p.auto?'\n    xTimerStart('+cid(t.name)+', 0);':'')));
+  T.forEach(t=>o.push('    xTaskCreate('+cid(t.name)+', "'+t.name+'", '+(t.p.stack||256)+', NULL, '+t.p.prio+', &h'+cid(t.name)+');'));
+  o.push('    vTaskStartScheduler();','    for (;;) {}','}');
+  return o.join('\n');
+}
+
+/* ---------- Zephyr: generador de código ---------- */
+function genZephyr(){
+  const T=S.nodes.filter(n=>n.kind==='task'&&!n.p.daemon).sort((a,b)=>b.p.prio-a.p.prio),I=S.nodes.filter(n=>n.kind==='isr'),O=k=>S.nodes.filter(n=>n.kind===k);
+  const Pmax=T.reduce((m,t)=>Math.max(m,+t.p.prio),0),zp=t=>Pmax-(+t.p.prio);
+  const notified=T.filter(t=>ins(t).some(x=>['notify','callback'].includes(kindOf(x.e))));
+  const nsem=t=>'notif_'+cid(t.name),isCount=t=>ins(t).some(x=>kindOf(x.e)==='notify'&&x.e.mode==='count');
+  const lockFn=(m,take)=>m&&m.p.type==='mutex'?(take?'k_mutex_lock(&'+cid(m.name)+', K_FOREVER);':'k_mutex_unlock(&'+cid(m.name)+');'):(take?'k_sem_take(&'+cid(m?m.name:'x')+', K_FOREVER);':'k_sem_give(&'+cid(m?m.name:'x')+');');
+  const tstart=t=>'k_timer_start(&'+cid(t.name)+', K_MSEC('+t.p.T+'), '+(t.p.auto?'K_MSEC('+t.p.T+')':'K_NO_WAIT')+');';
+  const o=['/* Generado desde el diagrama de diseño · Zephyr RTOS (≥ 4.1). Completa la lógica marcada con TODO. */','#include <zephyr/kernel.h>','#include <zephyr/irq.h>','#include <zephyr/sys/printk.h>',''];
+  const conf=['CONFIG_MULTITHREADING=y'];if(O('evgroup').length)conf.push('CONFIG_EVENTS=y');if(I.some(i=>i.p.zli))conf.push('CONFIG_ZERO_LATENCY_IRQS=y');
+  o.push('/* prj.conf: '+conf.join(' · ')+' */','/* Prioridades: en Zephyr un número MENOR es más urgente. Prioridad p del diagrama → K_PRIO_PREEMPT('+Pmax+' − p). */','/* Zephyr re-planifica al salir de cada ISR: no existe portYIELD_FROM_ISR. Los callbacks de k_timer corren en contexto de ISR. */','');
+  I.forEach((i,ix)=>o.push('#ifndef '+cid(i.name)+'_IRQn','#define '+cid(i.name)+'_IRQn '+ix+'   /* TODO: número de IRQ del SoC (devicetree) */','#endif'));if(I.length)o.push('');
+  O('queue').forEach(q=>o.push('K_MSGQ_DEFINE('+cid(q.name)+', '+q.p.size+', '+q.p.len+', 4);   /* '+q.p.len+' × '+q.p.size+' B */'));
+  O('sem').forEach(x=>o.push('K_SEM_DEFINE('+cid(x.name)+', 0, '+(x.p.type==='counting'?x.p.max:1)+');   /* señal '+(x.p.type==='counting'?'contador, máx '+x.p.max:'binaria')+' */'));
+  O('mutex').forEach(m=>o.push(m.p.type==='mutex'?'K_MUTEX_DEFINE('+cid(m.name)+');   /* con herencia de prioridad; recursivo */':'K_SEM_DEFINE('+cid(m.name)+', 1, 1);   /* candado con k_sem: SIN herencia, riesgo de inversión */'));
+  O('evgroup').forEach(g=>o.push('K_EVENT_DEFINE('+cid(g.name)+');'));
+  O('sbuf').forEach(b=>o.push('K_PIPE_DEFINE('+cid(b.name)+', '+b.p.size+', 4);   /* '+b.p.size+' B'+(trig(b)!==+b.p.trigger?'':'')+' */'));
+  notified.forEach(t=>o.push('K_SEM_DEFINE('+nsem(t)+', 0, '+(isCount(t)?'K_SEM_MAX_LIMIT':'1')+');   /* notificación a '+t.name+' ('+(isCount(t)?'contador':'binaria: repetidas cuentan como una')+') */'));
+  if(O('timer').length){o.push('');O('timer').forEach(t=>o.push('static void '+cid(t.name)+'_expiry(struct k_timer *timer);','K_TIMER_DEFINE('+cid(t.name)+', '+cid(t.name)+'_expiry, NULL);'));}
+  o.push('');
+  O('timer').forEach(t=>{o.push('static void '+cid(t.name)+'_expiry(struct k_timer *timer)   /* contexto de ISR: no bloquear */','{','    ARG_UNUSED(timer);');outs(t,'callback').forEach(x=>o.push('    k_sem_give(&'+nsem(x.n)+');'));o.push('}','');});
+  I.forEach(i=>{o.push('static void '+cid(i.name)+'_isr(const void *arg)   /* prioridad IRQ '+i.p.nvic+' · WCET ≤ '+fms(+i.p.C)+(i.p.zli?' · latencia cero':'')+' */','{','    ARG_UNUSED(arg);','    /* TODO: limpiar la bandera de la interrupción */');
+    if(i.p.zli&&S.edges.some(e=>e.from===i.id&&kindOf(e)!=='use'))o.push('    #error "Una IRQ de latencia cero no puede llamar al kernel"');
+    outs(i,'notify').forEach(x=>o.push('    k_sem_give(&'+nsem(x.n)+');'));
+    outs(i,'send').forEach(x=>o.push('    { uint8_t dato['+(+x.n.p.size||1)+'] = {0}; /* TODO: llenar */ (void)k_msgq_put(&'+cid(x.n.name)+', dato, K_NO_WAIT); }   /* llena: el dato se pierde */'));
+    outs(i,'give').forEach(x=>o.push('    k_sem_give(&'+cid(x.n.name)+');'));
+    outs(i,'setbits').forEach(x=>o.push('    k_event_post(&'+cid(x.n.name)+', '+(x.e.bits||'0x01')+');   /* directo, sin tarea daemon */'));
+    outs(i,'write').forEach(x=>o.push('    { uint8_t b['+(+x.n.p.chunk||1)+'] = {0}; /* TODO: leer el registro */ (void)k_pipe_write(&'+cid(x.n.name)+', b, sizeof b, K_NO_WAIT); }'));
+    outs(i,'start').forEach(x=>o.push('    '+tstart(x.n)));
+    o.push('}','');});
+  T.forEach(t=>{const act=actLabel(t),src=ins(t);
+    o.push('static void '+cid(t.name)+'(void *p1, void *p2, void *p3)   /* prio '+t.p.prio+' → K_PRIO_PREEMPT('+zp(t)+') · T '+fms(TM[t.id])+' · D '+fms(+t.p.D||TM[t.id])+' · C ≤ '+fms(+t.p.C)+' */','{','    ARG_UNUSED(p1); ARG_UNUSED(p2); ARG_UNUSED(p3);');
+    if(act==='periodic')o.push('    int64_t proximo = k_uptime_get();');
+    o.push('    for (;;) {');
+    if(act==='periodic'){o.push('        proximo += '+t.p.T+';','        k_sleep(K_TIMEOUT_ABS_MS(proximo));');
+      src.forEach(x=>{const k=kindOf(x.e),nm=cid(x.n.name);
+        if(k==='recv')o.push('        { uint8_t dato['+(+x.n.p.size||1)+'];','          while (k_msgq_get(&'+nm+', dato, K_NO_WAIT) == 0) { /* TODO: acumular el dato */ } }');
+        if(k==='read')o.push('        { uint8_t buf['+(x.n.p.size||64)+'];','          int n = k_pipe_read(&'+nm+', buf, sizeof buf, K_NO_WAIT); (void)n; }');
+        if(k==='take')o.push('        while (k_sem_take(&'+nm+', K_NO_WAIT) == 0) { /* TODO: atender el evento */ }');
+        if(k==='notify'||k==='callback')o.push('        k_sem_reset(&'+nsem(t)+');   /* sin espera: la tarea es periódica */');
+        if(k==='waitbits')o.push('        { uint32_t ev = k_event_wait(&'+nm+', 0x01, false, K_NO_WAIT); k_event_clear(&'+nm+', ev); }');});}
+    else{const x=src[0],k=kindOf(x.e),nm=cid(x.n.name);
+      if(k==='notify'||k==='callback')o.push('        k_sem_take(&'+nsem(t)+', K_FOREVER);');
+      if(k==='recv')o.push('        uint8_t dato['+(+x.n.p.size||1)+'];','        k_msgq_get(&'+nm+', dato, K_FOREVER);');
+      if(k==='take')o.push('        k_sem_take(&'+nm+', K_FOREVER);');
+      if(k==='waitbits'){const bits=S.edges.filter(e=>e.to===x.n.id&&e.bits).map(e=>e.bits).join(' | ')||'0x01';o.push('        uint32_t ev = k_event_wait(&'+nm+', '+bits+', false, K_FOREVER);','        k_event_clear(&'+nm+', ev);   /* consumir los bits, como pdTRUE en FreeRTOS */');}
+      if(k==='read'){const tr=trig(x.n)*(+x.n.p.chunk||1);o.push('        uint8_t buf['+(x.n.p.size||64)+'];','        /* con K_FOREVER, k_pipe_read espera TODOS los bytes pedidos: pedir '+tr+' B es el nivel de disparo */','        int n = k_pipe_read(&'+nm+', buf, '+tr+', K_FOREVER);','        if (n > 0) { int m = k_pipe_read(&'+nm+', buf + n, sizeof buf - n, K_NO_WAIT); if (m > 0) n += m; }   /* lo que ya llegó */','        (void)n;');}
+      const allN=src.every(y=>['notify','callback'].includes(kindOf(y.e)));if(src.length>1&&allN)o.push('        /* activada por '+src.map(y=>y.n.name).join(', ')+': todas dan el mismo k_sem */');
+      if(src.length>1&&!allN)o.push('        /* TODO: esta tarea tiene '+src.length+' fuentes de activación; combínalas con k_poll o un k_event */');}
+    let dep=0;const ind=()=>'        '+'    '.repeat(dep);
+    stepsOf(t).slice(1).forEach(st=>{
+      if(st.k==='run')o.push(ind()+'/* TODO: trabajo, ≤ '+fms(+st.C||0)+' */');
+      else if(st.k==='lock'){o.push(ind()+lockFn(byId(st.m),true));dep++;}
+      else if(st.k==='unlock'){dep=Math.max(0,dep-1);o.push(ind()+lockFn(byId(st.m),false));}
+      else if(st.k==='print')o.push(ind()+'printk("'+String(st.text||'').replace(/["\\]/g,'\\$&')+'\\n");');
+      else if(st.k==='out'){const e=S.edges.find(x=>x.id===st.e);if(!e)return;const n2=byId(e.to),k=kindOf(e),nm=cid(n2.name);
+        if(k==='send')o.push(ind()+'{ uint8_t salida['+(+n2.p.size||1)+'] = {0}; /* TODO: llenar */ k_msgq_put(&'+nm+', salida, K_FOREVER); }');
+        if(k==='give')o.push(ind()+'k_sem_give(&'+nm+');');
+        if(k==='setbits')o.push(ind()+'k_event_post(&'+nm+', '+(e.bits||'0x01')+');');
+        if(k==='write')o.push(ind()+'{ uint8_t b['+(+n2.p.chunk||1)+'] = {0}; k_pipe_write(&'+nm+', b, sizeof b, K_FOREVER); }');
+        if(k==='start')o.push(ind()+tstart(n2));
+        if(k==='notify')o.push(ind()+'k_sem_give(&'+nsem(n2)+');');}});
+    o.push('    }','}','');});
+  T.forEach(t=>o.push('K_THREAD_DEFINE(tid_'+cid(t.name)+', '+Math.max(1024,(+t.p.stack||256)*4)+', '+cid(t.name)+', NULL, NULL, NULL, K_PRIO_PREEMPT('+zp(t)+'), 0, 0);'));
+  o.push('','int main(void)','{','    /* TODO: inicializar periféricos (drivers del devicetree) */');
+  I.forEach(i=>o.push('    IRQ_CONNECT('+cid(i.name)+'_IRQn, '+i.p.nvic+', '+cid(i.name)+'_isr, NULL, '+(i.p.zli?'IRQ_ZERO_LATENCY':'0')+');','    irq_enable('+cid(i.name)+'_IRQn);'));
+  O('timer').filter(t=>t.p.auto).forEach(t=>o.push('    '+tstart(t)));
+  o.push('    return 0;   /* los hilos K_THREAD_DEFINE ya están corriendo */','}');
+  return o.join('\n');
+}
+function genCode(){return ZEP()?genZephyr():genFreeRTOS();}
+
+/* ---------- Zephyr: importar (se traduce a llamadas equivalentes y se usa el mismo extractor) ---------- */
+function zephyrToFreeRTOS(src){
+  let c=src.replace(/\/\*[\s\S]*?\*\//g,'').replace(/\/\/.*$/gm,'');
+  const synth=[],thr=[];let m;
+  const zpr=x=>{x=x.trim();let k=x.match(/K_PRIO_PREEMPT\s*\(\s*(-?\d+)\s*\)/);if(k)return +k[1];k=x.match(/K_PRIO_COOP\s*\(\s*(\d+)\s*\)/);if(k)return +k[1]-16;k=x.match(/-?\d+/);return k?+k[0]:7;};
+  let r=/K_THREAD_DEFINE\s*\(\s*(\w+)\s*,\s*([^,]+?)\s*,\s*(\w+)\s*,[^,]*,[^,]*,[^,]*,\s*((?:[^,()]|\([^()]*\))+?)\s*,/g;
+  while((m=r.exec(c)))thr.push({fn:m[3],stack:Math.round((+((m[2].match(/\d+/)||[1024])[0]))/4),z:zpr(m[4])});
+  r=/k_thread_create\s*\(\s*&?\s*\w+\s*,\s*\w+\s*,\s*([^,]+?)\s*,\s*(\w+)\s*,[^,]*,[^,]*,[^,]*,\s*((?:[^,()]|\([^()]*\))+?)\s*,/g;
+  while((m=r.exec(c)))thr.push({fn:m[2],stack:Math.round((+((m[1].match(/\d+/)||[1024])[0]))/4),z:zpr(m[3])});
+  const zmax=thr.reduce((a,t)=>Math.max(a,t.z),0);
+  thr.forEach(t=>synth.push('xTaskCreate('+t.fn+', "'+t.fn+'", '+t.stack+', NULL, '+(zmax-t.z+1)+', &h_'+t.fn+');'));
+  const lim={};r=/K_SEM_DEFINE\s*\(\s*(\w+)\s*,\s*([^,]+?)\s*,\s*([^)]+?)\s*\)\s*;/g;while((m=r.exec(c)))lim[m[1]]=/K_SEM_MAX_LIMIT/.test(m[3])?65535:+((m[3].match(/\d+/)||[1])[0]);
+  const notifTo={};Object.keys(lim).forEach(s=>{const k=s.match(/^notif_(\w+)$/);if(k&&thr.some(t=>t.fn===k[1]))notifTo[s]=k[1];});
+  Object.keys(lim).forEach(s=>{if(notifTo[s])return;synth.push(s+' = '+(lim[s]>1?'xSemaphoreCreateCounting('+lim[s]+', 0);':'xSemaphoreCreateBinary();'));});
+  r=/K_MUTEX_DEFINE\s*\(\s*(\w+)\s*\)/g;while((m=r.exec(c)))synth.push(m[1]+' = xSemaphoreCreateMutex();');
+  r=/K_MSGQ_DEFINE\s*\(\s*(\w+)\s*,\s*([^,]+?)\s*,\s*([^,]+?)\s*,/g;while((m=r.exec(c)))synth.push(m[1]+' = xQueueCreate('+m[3]+', '+m[2]+');');
+  r=/K_EVENT_DEFINE\s*\(\s*(\w+)\s*\)/g;while((m=r.exec(c)))synth.push(m[1]+' = xEventGroupCreate();');
+  r=/K_PIPE_DEFINE\s*\(\s*(\w+)\s*,\s*([^,]+?)\s*,/g;while((m=r.exec(c)))synth.push(m[1]+' = xStreamBufferCreate('+m[2]+', 1);');
+  const per={};r=/k_timer_start\s*\(\s*&?\s*(\w+)\s*,\s*K_MSEC\s*\(\s*(\d+)\s*\)\s*,\s*(K_NO_WAIT|K_MSEC\s*\(\s*(\d+)\s*\))/g;while((m=r.exec(c)))per[m[1]]={T:+(m[4]||m[2]),auto:!!m[4]};
+  r=/K_TIMER_DEFINE\s*\(\s*(\w+)\s*,\s*(\w+)\s*,/g;while((m=r.exec(c))){const p=per[m[1]]||{T:100,auto:true};synth.push(m[1]+' = xTimerCreate("'+m[1]+'", pdMS_TO_TICKS('+p.T+'), '+(p.auto?'pdTRUE':'pdFALSE')+', NULL, '+m[2]+');');}
+  const isr={};r=/IRQ_CONNECT\s*\(\s*([^,]+?)\s*,\s*([^,]+?)\s*,\s*(\w+)\s*,/g;while((m=r.exec(c))){const base=m[3].replace(/_(isr|handler|irq)$/i,'');isr[m[3]]=base;synth.push('NVIC_SetPriority('+base+'_IRQn, '+((m[2].match(/\d+/)||[6])[0])+');');}
+  Object.keys(isr).forEach(f=>{c=c.replace(new RegExp('\\b'+f+'\\b','g'),isr[f]+'_IRQHandler');c=c.replace(new RegExp('(void\\s+'+isr[f]+'_IRQHandler\\s*\\([^)]*\\)\\s*\\{)'),'$1 portYIELD_FROM_ISR(woken);');});
+  // tareas periódicas
+  c=c.replace(/(\w+)\s*\+=\s*(\d+)\s*;\s*k_sleep\s*\(\s*K_TIMEOUT_ABS_MS\s*\(\s*\1\s*\)\s*\)/g,'vTaskDelayUntil(&$1, pdMS_TO_TICKS($2))');
+  c=c.replace(/k_msleep\s*\(\s*(\d+)\s*\)/g,'vTaskDelay(pdMS_TO_TICKS($1))').replace(/k_sleep\s*\(\s*K_MSEC\s*\(\s*(\d+)\s*\)\s*\)/g,'vTaskDelay(pdMS_TO_TICKS($1))');
+  // notificaciones (k_sem por tarea)
+  Object.keys(notifTo).forEach(s=>{c=c.replace(new RegExp('k_sem_give\\s*\\(\\s*&\\s*'+s+'\\s*\\)','g'),'xTaskNotifyGive(h_'+notifTo[s]+')');
+    c=c.replace(new RegExp('k_sem_take\\s*\\(\\s*&\\s*'+s+'\\s*,[^)]*\\)','g'),'ulTaskNotifyTake('+(lim[s]>1?'pdFALSE':'pdTRUE')+', portMAX_DELAY)');c=c.replace(new RegExp('k_sem_reset\\s*\\(\\s*&\\s*'+s+'\\s*\\)','g'),'');});
+  const map=[[/k_sem_give\s*\(\s*&\s*(\w+)\s*\)/g,'xSemaphoreGive($1)'],[/k_sem_take\s*\(\s*&\s*(\w+)\s*,/g,'xSemaphoreTake($1,'],[/k_mutex_lock\s*\(\s*&\s*(\w+)\s*,/g,'xSemaphoreTake($1,'],[/k_mutex_unlock\s*\(\s*&\s*(\w+)\s*\)/g,'xSemaphoreGive($1)'],
+    [/k_msgq_put\s*\(\s*&\s*(\w+)\s*,/g,'xQueueSend($1,'],[/k_msgq_get\s*\(\s*&\s*(\w+)\s*,/g,'xQueueReceive($1,'],[/k_event_(?:post|set)\s*\(\s*&\s*(\w+)\s*,/g,'xEventGroupSetBits($1,'],[/k_event_wait(?:_all)?\s*\(\s*&\s*(\w+)\s*,/g,'xEventGroupWaitBits($1,'],
+    [/k_event_clear\s*\([^;]*\)\s*;/g,''],[/k_pipe_write\s*\(\s*&\s*(\w+)\s*,/g,'xStreamBufferSend($1,'],[/k_pipe_read\s*\(\s*&\s*(\w+)\s*,/g,'xStreamBufferReceive($1,'],[/k_timer_start\s*\(\s*&\s*(\w+)\s*,[^;]*\)/g,'xTimerStart($1, 0)'],
+    [/\bK_FOREVER\b/g,'portMAX_DELAY'],[/\bK_NO_WAIT\b/g,'0'],[/k_uptime_get\s*\(\s*\)/g,'xTaskGetTickCount()'],[/ARG_UNUSED\s*\([^)]*\)\s*;/g,''],[/\bprintk\b/g,'printf'],[/\birq_enable\s*\([^)]*\)\s*;/g,'']];
+  map.forEach(([a,b])=>{c=c.replace(a,b);});
+  return c+'\nvoid __diseno_zephyr(void) {\n'+synth.join('\n')+'\n}\n';
+}
+const isZephyrSrc=src=>/#include\s*<zephyr\/|K_THREAD_DEFINE|k_thread_create|K_MSGQ_DEFINE|K_SEM_DEFINE|k_msgq_put|k_sem_give/.test(src);
+
+function parseC(src){
+  if(isZephyrSrc(src)){const r=parseFreeRTOS(zephyrToFreeRTOS(src));r.rtos='zephyr';r.notes.unshift('Código Zephyr: se tradujo a primitivas equivalentes (k_sem por tarea = notificación, k_mutex = mutex con herencia, k_msgq = cola, k_event = grupo de eventos, k_pipe = buffer).');return r;}
+  const r=parseFreeRTOS(src);r.rtos='freertos';return r;
+}
+function parseFreeRTOS(src){
+  const code=src.replace(/\/\*[\s\S]*?\*\//g,'').replace(/\/\/.*$/gm,'');
+  const funcs={};const re=/\b(?:static\s+)?void\s+(\w+)\s*\([^)]*\)\s*\{/g;let m;
+  while((m=re.exec(code))){let i=re.lastIndex,d=1;while(i<code.length&&d>0){if(code[i]==='{')d++;else if(code[i]==='}')d--;i++;}funcs[m[1]]=code.slice(re.lastIndex,i-1);}
+  const nodes=[],edges=[],notes=[];const add=(kind,name,p)=>{const n={id:nid('n'),kind,name,x:0,y:0,p:Object.assign({},DEF[kind],p)};nodes.push(n);return n;};
+  const E=(a,b,x)=>{if(a&&b)edges.push(Object.assign({id:nid('e'),from:a.id,to:b.id},x||{}));};
+  const tasksByFn={},handle={},objs={};
+  const tc=/xTaskCreate\s*\(\s*(\w+)\s*,\s*"([^"]*)"\s*,\s*([^,]+?)\s*,\s*[^,]+?\s*,\s*([^,]+?)\s*,\s*&?\s*(\w+)\s*\)/g;
+  while((m=tc.exec(code))){const t=add('task',m[2]||m[1],{prio:+((m[4].match(/\d+/)||['1'])[0]),T:10,D:0,C:1,stack:+((m[3].match(/\d+/)||[256])[0]),est:true});tasksByFn[m[1]]=t;if(m[5]!=='NULL')handle[m[5]]=t;}
+  let r=/(\w+)\s*=\s*xQueueCreate\s*\(\s*([^,]+?)\s*,\s*([^)]+?)\s*\)/g;while((m=r.exec(code)))objs[m[1]]=add('queue',m[1],{len:+((m[2].match(/\d+/)||[1])[0]),size:+((m[3].match(/\d+/)||[4])[0])});
+  r=/(\w+)\s*=\s*xEventGroupCreate\s*\(/g;while((m=r.exec(code)))objs[m[1]]=add('evgroup',m[1],{bits:1});
+  r=/(\w+)\s*=\s*x(Stream|Message)BufferCreate\s*\(\s*([^,)]+)(?:\s*,\s*([^)]+))?\)/g;while((m=r.exec(code)))objs[m[1]]=add('sbuf',m[1],{type:m[2]==='Message'?'message':'stream',size:+((m[3].match(/\d+/)||[64])[0]),trigger:+(((m[4]||'1').match(/\d+/)||[1])[0]),chunk:1});
+  const timerCb={};r=/(\w+)\s*=\s*xTimerCreate\s*\(\s*"[^"]*"\s*,\s*pdMS_TO_TICKS\s*\(\s*(\d+)\s*\)\s*,\s*(\w+)\s*,\s*[^,]+,\s*(\w+)\s*\)/g;while((m=r.exec(code))){objs[m[1]]=add('timer',m[1],{T:+m[2],auto:m[3]==='pdTRUE'});timerCb[m[4]]=objs[m[1]];}
+  const sems={};r=/(\w+)\s*=\s*xSemaphoreCreate(Mutex|RecursiveMutex|Binary|Counting)\s*\(([^)]*)\)/g;while((m=r.exec(code)))sems[m[1]]={type:/Mutex/.test(m[2])?'mutex':m[2]==='Counting'?'counting':'binary',max:+((m[3].match(/\d+/)||[1])[0]),givers:new Set(),takers:new Set()};
+  const isrFns=Object.keys(funcs).filter(f=>!tasksByFn[f]&&!timerCb[f]&&(/IRQHandler|_isr$|ISR|_handler$/i.test(f)||/FromISR/.test(funcs[f])));
+  const isrs={};isrFns.forEach(f=>{isrs[f]=add('isr',f.replace(/_IRQHandler$/,''),{T:10,C:0.02,yield:/portYIELD_FROM_ISR|portEND_SWITCHING_ISR/.test(funcs[f])});});
+  r=/NVIC_SetPriority\s*\(\s*(\w+?)_IRQn\s*,\s*(\d+)\s*\)/g;while((m=r.exec(code))){const f=Object.keys(isrs).find(k=>k.replace(/_IRQHandler$/,'')===m[1]);if(f)isrs[f].p.nvic=+m[2];}
+  // semáforos: señal o candado según quién da y quién toma
+  Object.keys(funcs).forEach(f=>{const b=funcs[f];let k;const g=/xSemaphoreGive(?:FromISR)?\s*\(\s*(\w+)/g;while((k=g.exec(b)))if(sems[k[1]])sems[k[1]].givers.add(f);const t=/xSemaphoreTake\s*\(\s*(\w+)/g;while((k=t.exec(b)))if(sems[k[1]])sems[k[1]].takers.add(f);});
+  Object.keys(sems).forEach(h=>{const s=sems[h],same=[...s.takers].some(f=>s.givers.has(f));
+    if(s.type==='mutex'||same)objs[h]=add('mutex',h,{type:s.type==='mutex'?'mutex':'binary'});else objs[h]=add('sem',h,{type:s.type==='counting'?'counting':'binary',max:s.max});});
+  const srcOf=f=>tasksByFn[f]||isrs[f];
+  Object.keys(funcs).forEach(f=>{const b=funcs[f];let k;const S0=srcOf(f),cb=timerCb[f];
+    if(cb){const n=/(?:xTaskNotifyGive|xTaskNotify)\s*\(\s*(\w+)/g;while((k=n.exec(b)))E(cb,handle[k[1]]);return;}
+    if(!S0)return;
+    let q=/xQueueSend(?:ToBack|ToFront)?(?:FromISR)?\s*\(\s*(\w+)/g;while((k=q.exec(b)))if(objs[k[1]]&&objs[k[1]].kind==='queue')E(S0,objs[k[1]]);
+    q=/xQueueReceive\s*\(\s*(\w+)/g;while((k=q.exec(b)))if(objs[k[1]]&&objs[k[1]].kind==='queue')E(objs[k[1]],S0);
+    q=/(?:xTaskNotifyGive|vTaskNotifyGiveFromISR|xTaskNotify|xTaskNotifyFromISR)\s*\(\s*(\w+)/g;while((k=q.exec(b)))if(handle[k[1]])E(S0,handle[k[1]],{mode:'binary'});
+    q=/xSemaphoreGive(?:FromISR)?\s*\(\s*(\w+)/g;while((k=q.exec(b)))if(objs[k[1]]&&objs[k[1]].kind==='sem')E(S0,objs[k[1]]);
+    q=/xSemaphoreTake\s*\(\s*(\w+)/g;while((k=q.exec(b))){const o=objs[k[1]];if(!o)continue;if(o.kind==='sem')E(o,S0);if(o.kind==='mutex'&&S0.kind==='task')E(S0,o,{cs:1});}
+    q=/xEventGroupSetBits(?:FromISR)?\s*\(\s*(\w+)\s*,\s*([^,)]+)/g;while((k=q.exec(b)))if(objs[k[1]])E(S0,objs[k[1]],{bits:k[2].trim()});
+    q=/xEventGroupWaitBits\s*\(\s*(\w+)/g;while((k=q.exec(b)))if(objs[k[1]])E(objs[k[1]],S0);
+    q=/x(?:Stream|Message)BufferSend(?:FromISR)?\s*\(\s*(\w+)/g;while((k=q.exec(b)))if(objs[k[1]])E(S0,objs[k[1]]);
+    q=/x(?:Stream|Message)BufferReceive\s*\(\s*(\w+)/g;while((k=q.exec(b)))if(objs[k[1]])E(objs[k[1]],S0);
+    q=/xTimerStart(?:FromISR)?\s*\(\s*(\w+)/g;while((k=q.exec(b)))if(objs[k[1]])E(S0,objs[k[1]]);
+    if(S0.kind==='task'){if(/ulTaskNotifyTake\s*\(\s*pdFALSE/.test(b))edges.forEach(e=>{if(e.to===S0.id&&e.mode)e.mode='count';});
+      const du=b.match(/vTaskDelayUntil\s*\([^,]+,\s*pdMS_TO_TICKS\s*\(\s*(\d+)/),dl=b.match(/vTaskDelay\s*\(\s*pdMS_TO_TICKS\s*\(\s*(\d+)/);
+      if(du){S0.p.T=+du[1];S0.p.act='periodic';}else if(dl){S0.p.T=+dl[1];S0.p.act='periodic';notes.push(S0.name+': vTaskDelay('+dl[1]+') no es periódico exacto: el periodo real es retardo + ejecución.');}}
+    [['I2C',/i2c/i],['SPI',/\bspi/i],['UART',/uart|serial|usart/i],['ADC',/\badc/i]].forEach(([bus,rx])=>{if(rx.test(b)&&S0.kind==='task'){let p=nodes.find(n=>n.kind==='periph'&&n.name===bus);if(!p)p=add('periph',bus,{bus});E(S0,p);}});
+  });
+  layout(nodes,edges);
+  const seen=new Set(),ed=edges.filter(e=>{const k=e.from+'>'+e.to;if(seen.has(k))return false;seen.add(k);return true;});
+  // pasos en el orden en que aparecen las llamadas dentro de cada tarea
+  Object.keys(tasksByFn).forEach(fn=>{const t=tasksByFn[fn],b=funcs[fn];if(!b)return;const st=[{k:'wait'}];let run=null,k2;const rx=/\b(\w+)\s*\(([^;]*)/g;
+    while((k2=rx.exec(b))){const f=k2[1],arg=(k2[2].match(/^\s*&?\s*(\w+)/)||[])[1],o=objs[arg];
+      if(/^(for|if|while|switch|return|sizeof|pdMS_TO_TICKS|xTaskGetTickCount)$/.test(f))continue;
+      if(f==='xSemaphoreTake'&&o&&o.kind==='mutex'){st.push({k:'lock',m:o.id});run=null;continue;}
+      if(f==='xSemaphoreGive'&&o&&o.kind==='mutex'){st.push({k:'unlock',m:o.id});run=null;continue;}
+      if(/^(ulTaskNotifyTake|xQueueReceive|xSemaphoreTake|xEventGroupWaitBits|x(Stream|Message)BufferReceive|vTaskDelay|vTaskDelayUntil)$/.test(f))continue;
+      const tgt=/^xTaskNotify(Give)?$/.test(f)?handle[arg]:(/^(xQueueSend\w*|xSemaphoreGive|xEventGroupSetBits|x(Stream|Message)BufferSend|xTimerStart)$/.test(f)?o:null);
+      if(tgt){const e=ed.find(x=>x.from===t.id&&x.to===tgt.id);if(e)st.push({k:'out',e:e.id});run=null;continue;}
+      if(/^(x|v|ul|ux|port|config)[A-Z]/.test(f)||/^(printf|puts)$/.test(f))continue;
+      if(!run){run={k:'run',C:0.5};st.push(run);}else run.C+=0.5;}
+    if(st.length>1){t.p.steps=st;t.p.C=st.reduce((a,s)=>a+(s.k==='run'?s.C:0),0);}});
+  return {nodes,edges:ed,notes};
+}
+/* ---------- ordenar: capas que siguen el flujo de la señal (Sugiyama) ----------
+   1) capas: ISR → objetos → tareas → objetos → tareas …; cada mutex y periférico justo a la derecha de quien lo usa
+   2) orden dentro de cada capa: baricentro con nodos ficticios para aristas largas, barridos y transposiciones
+   3) altura: cada bloque se acerca a la altura media de sus vecinos sin solaparse
+   4) cada grupo conectado se ordena por separado y se apilan; las aristas largas guardan su carril (e.via) */
+function layout(nodes,edges,opt){
+  opt=Object.assign({colW:280,boxW:200,boxH:64,gapY:24},opt||{});edges=edges||S.edges;if(!nodes.length)return;
+  const ids=new Set(nodes.map(n=>n.id)),by=Object.fromEntries(nodes.map(n=>[n.id,n]));
+  const E=edges.filter(e=>ids.has(e.from)&&ids.has(e.to)&&e.from!==e.to).map(e=>({from:e.from,to:e.to,orig:e}));
+  edges.forEach(e=>{delete e.via;});
+  const dmn=nodes.find(n=>n.p&&n.p.daemon);
+  if(dmn)nodes.forEach(n=>{if(n.kind==='timer'||(n.kind==='evgroup'&&E.some(e=>e.to===n.id&&by[e.from].kind==='isr')))E.push({from:n.id,to:dmn.id,virt:true});});
+  // grupos conectados
+  const comp={};let nc=0;const nb={};nodes.forEach(n=>nb[n.id]=[]);E.forEach(e=>{nb[e.from].push(e.to);nb[e.to].push(e.from);});
+  nodes.forEach(n=>{if(comp[n.id]!=null)return;const st=[n.id];comp[n.id]=nc;while(st.length){const x=st.pop();nb[x].forEach(y=>{if(comp[y]==null){comp[y]=nc;st.push(y);}});}nc++;});
+  const groups=[...Array(nc).keys()].map(c=>nodes.filter(n=>comp[n.id]===c)).sort((a,b)=>b.length-a.length||(a[0].kind==='isr'?-1:1));
+  const R=[];   // por grupo: {ns,rank,y,H,dum}
+  groups.forEach(g=>R.push(layer(g,E.filter(e=>comp[e.from]===comp[g[0].id]))));
+  // columnas compartidas por todos los grupos (se omiten las vacías)
+  const used=[...new Set(R.flatMap(r=>r.ns.map(n=>r.rank[n.id])))].sort((a,b)=>a-b),colOf={};used.forEach((r,i)=>colOf[r]=i);
+  const colX=rk=>{if(colOf[rk]!=null)return 40+colOf[rk]*opt.colW;let i=used.findIndex(u=>u>rk);if(i<0)i=used.length;return 40+(i-0.5)*opt.colW;};
+  let top=30;
+  R.forEach(r=>{const ys=Object.keys(r.y),minY=Math.min(...ys.map(id=>r.y[id]-r.H(id)/2)),maxY=Math.max(...ys.map(id=>r.y[id]+r.H(id)/2));
+    r.ns.forEach(n=>{n.x=Math.round(colX(r.rank[n.id]));n.y=Math.round(top+r.y[n.id]-r.H(n.id)/2-minY+(r.H(n.id)-opt.boxH)/2);});
+    r.chains.forEach(({orig,ds,rev})=>{if(!orig||!ds.length)return;const pts=ds.map(d=>({x:Math.round(colX(r.rank[d])+opt.boxW/2),y:Math.round(top+r.y[d]-minY)}));orig.via=rev?pts.reverse():pts;});
+    top+=maxY-minY-(105-opt.boxH)+opt.gapY;});
+
+  function layer(ns,E){
+    const loc=new Set(ns.map(n=>n.id));
+    // ciclos: DFS; las aristas de retorno se invierten solo para calcular capas
+    const out={};ns.forEach(n=>out[n.id]=[]);E.forEach(e=>out[e.from].push(e));
+    const st={},rev=new Set(),order=ns.slice().sort((a,b)=>(a.kind==='isr'?0:1)-(b.kind==='isr'?0:1)||(+(b.p.prio||0))-(+(a.p.prio||0)));
+    const dfs=id=>{st[id]=1;out[id].forEach(e=>{if(st[e.to]===1)rev.add(e);else if(!st[e.to])dfs(e.to);});st[id]=2;};order.forEach(n=>{if(!st[n.id])dfs(n.id);});
+    const dag=E.map(e=>rev.has(e)?{from:e.to,to:e.from,e}:{from:e.from,to:e.to,e});
+    const minR=n=>n.kind==='isr'?0:n.kind==='task'?2:(n.kind==='mutex'||n.kind==='periph')?3:1;
+    const rank={};const rk=id=>{if(rank[id]!=null)return rank[id];rank[id]=-1;let r=minR(by[id]);dag.filter(e=>e.to===id).forEach(e=>{r=Math.max(r,rk(e.from)+1);});return rank[id]=r;};
+    ns.forEach(n=>rk(n.id));
+    // objetos sin productor: pegados a su consumidor
+    ns.filter(n=>n.kind!=='task'&&n.kind!=='isr'&&!dag.some(e=>e.to===n.id)).forEach(n=>{const c=dag.filter(e=>e.from===n.id).map(e=>rank[e.to]);if(c.length)rank[n.id]=Math.max(1,Math.min(...c)-1);});
+    const L=[];const put=(id,r)=>{(L[r]=L[r]||[]).push(id);};ns.forEach(n=>put(n.id,rank[n.id]));
+    const links=[],chains=[],dum=new Set();let dn=0;
+    dag.forEach(({from:a,to:b,e})=>{if(rank[a]===rank[b])return;let x=a,y=b,flip=false;if(rank[x]>rank[y]){[x,y]=[y,x];flip=true;}
+      const ds=[];let prev=x;for(let r=rank[x]+1;r<rank[y];r++){const d='~'+(dn++);dum.add(d);rank[d]=r;put(d,r);links.push([prev,d]);prev=d;ds.push(d);}links.push([prev,y]);
+      chains.push({orig:e.orig,ds,rev:(e.orig&&e.orig.from!==x)});});
+    for(let r=0;r<L.length;r++)L[r]=L[r]||[];
+    const up={},down={};Object.keys(rank).forEach(id=>{up[id]=[];down[id]=[];});links.forEach(([a,b])=>{down[a].push(b);up[b].push(a);});
+    const kindO={isr:0,timer:1,queue:2,sbuf:3,sem:4,evgroup:5,task:6,mutex:7,periph:8};
+    L.forEach(l=>l.sort((x,y)=>{const a=by[x],b=by[y];if(!a||!b)return 0;return (kindO[a.kind]-kindO[b.kind])||((+(b.p.prio||0))-(+(a.p.prio||0)));}));
+    const pos={};const idx=()=>L.forEach(l=>l.forEach((id,i)=>pos[id]=i));idx();
+    const crossings=()=>{let c=0;for(let r=0;r+1<L.length;r++){const es=[];L[r].forEach(a=>down[a].forEach(b=>es.push([pos[a],pos[b]])));for(let i=0;i<es.length;i++)for(let j=i+1;j<es.length;j++)if((es[i][0]-es[j][0])*(es[i][1]-es[j][1])<0)c++;}return c;};
+    const bary=(l,nbm)=>{const v={};l.forEach(id=>{const q=nbm[id];v[id]=q.length?q.reduce((s,x)=>s+pos[x],0)/q.length:pos[id];});l.sort((a,b)=>v[a]-v[b]||pos[a]-pos[b]);};
+    let best=L.map(l=>l.slice()),bestC=crossings();
+    for(let it=0;it<12&&bestC>0;it++){for(let r=1;r<L.length;r++){bary(L[r],up);idx();}for(let r=L.length-2;r>=0;r--){bary(L[r],down);idx();}const c=crossings();if(c<bestC){bestC=c;best=L.map(l=>l.slice());}}
+    for(let r=0;r<L.length;r++)L[r]=best[r];idx();
+    for(let pass=0;pass<4;pass++){let imp=false;for(let r=0;r<L.length;r++)for(let i=0;i+1<L[r].length;i++){const c0=crossings();[L[r][i],L[r][i+1]]=[L[r][i+1],L[r][i]];idx();if(crossings()<c0)imp=true;else{[L[r][i],L[r][i+1]]=[L[r][i+1],L[r][i]];idx();}}if(!imp)break;}
+    const H=id=>dum.has(id)?34:105,y={};
+    L.forEach(l=>{let acc=0;l.forEach(id=>{y[id]=acc;acc+=H(id);});});
+    const pack=(l,want)=>{const n=l.length;if(!n)return;const yy=l.map(id=>want[id]);
+      for(let i=1;i<n;i++)yy[i]=Math.max(yy[i],yy[i-1]+(H(l[i-1])+H(l[i]))/2);
+      for(let i=n-2;i>=0;i--)yy[i]=Math.min(yy[i],yy[i+1]-(H(l[i])+H(l[i+1]))/2);
+      for(let i=1;i<n;i++)yy[i]=Math.max(yy[i],yy[i-1]+(H(l[i-1])+H(l[i]))/2);
+      l.forEach((id,i)=>y[id]=yy[i]);};
+    for(let it=0;it<8;it++){const sweep=(rs,nbm)=>rs.forEach(r=>{const want={};L[r].forEach(id=>{const q=nbm[id].concat(it>3?(nbm===up?down[id]:up[id]):[]);want[id]=q.length?q.reduce((s,x)=>s+y[x],0)/q.length:y[id];});pack(L[r],want);});
+      sweep([...Array(L.length).keys()].slice(1),up);sweep([...Array(L.length).keys()].reverse().slice(1),down);}
+    // cerrar huecos verticales vacíos
+    const iv=Object.keys(y).map(id=>[y[id]-H(id)/2,y[id]+H(id)/2]).sort((a,b)=>a[0]-b[0]),cuts=[];let end=-Infinity;
+    iv.forEach(([a,b])=>{if(end>-Infinity&&a-end>40)cuts.push([end,a-end-40]);end=Math.max(end,b);});
+    Object.keys(y).forEach(id=>{const y0=y[id];cuts.forEach(([at,d])=>{if(y0>at)y[id]-=d;});});
+    return {ns,rank,y,H,chains};}
+}
+
+return {isTick,nid,byId,kindOf,outs,ins,daemonNeeded,daemon,genFreeRTOS,genZephyr,zephyrToFreeRTOS,rate,TM,TSRC,Tof,actLabel,analyze,genCode,parseC,layout,derivedSteps,stepsOf,modelOf,syncSteps,stepLabel,lockEdges,outEdges,simulateDesign};
+}
+const RTOS={fmt,lb,TYPE,GROUP,GLYPH,traceDerive,traceAnalyze,KIND,PRIOC,r2,fms,SRC,OBJ,EK,edgeKind,whyNot,CFG0,TPL,clone,DEF,cid,SAMPLE,SAMPLE2,mulberry32,measure,stat,createCore};
+if(typeof module==='object'&&module.exports)module.exports=RTOS;else root.RTOS=RTOS;
+})(typeof globalThis!=='undefined'?globalThis:this);
