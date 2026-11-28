@@ -4,7 +4,9 @@
 
 - **Analizar** el peor tiempo de respuesta de cada tarea (bloqueo, herencia de prioridad, ráfagas, jitter del tick) y la latencia de extremo a extremo de las cadenas ISR → tarea.
 - **Simular** la ejecución y mostrar la traza en una línea de tiempo.
-- **Generar** el código C para FreeRTOS o Zephyr, e importar código existente al diagrama.
+- **Generar** el proyecto completo: `main.c` y `FreeRTOSConfig.h` para FreeRTOS, o `src/main.c`, `prj.conf` y `CMakeLists.txt` para Zephyr. También importa código existente al diagrama.
+- **Revisar** el código con un linter de RTOS: API bloqueante dentro de una ISR, `FromISR` dentro de una tarea, mutex sin soltar, tareas que retornan, bloqueos en secciones críticas.
+- **Exportar** el proyecto en `.zip` y el diagrama en SVG o PNG.
 - **Practicar** con la **Ruta**: 33 pasos en 7 niveles, desde las ISR de hardware hasta portar a Zephyr, con 15 retos jugables que se califican con pruebas de análisis y de simulación.
 
 Todo corre en el navegador: no hay servidor.
@@ -13,20 +15,20 @@ Todo corre en el navegador: no hay servidor.
 
 | Carpeta | Contenido |
 | --- | --- |
-| `src/core.js` | Núcleo sin interfaz: modelo, reglas de conexión, análisis, simulador, generadores de código, parser e importador, ordenamiento del diagrama |
+| `src/core.js` | Núcleo sin interfaz: modelo, reglas de conexión, análisis, simulador, generadores de código y de archivos de configuración, linter de C, parser e importador, ordenamiento del diagrama |
 | `src/ruta.js` | Niveles, pasos y retos de la Ruta, con sus pruebas y soluciones de referencia |
 | `src/head.part.html`, `src/app.part.html` | La interfaz (se concatenan en `dist/index.html`) |
 | `tests/` | Pruebas con `node:test` y los diseños de referencia |
 | `examples/` | Diseños listos para abrir en la app (botón **Abrir…**) |
-| `scripts/build.js` | Arma `dist/` con la app y el subconjunto de Monaco que usa el editor de código |
-| `scripts/fw-check.js` | Genera el firmware FreeRTOS de un diseño, lo compila con el puerto POSIX y lo corre |
+| `scripts/build.js` | Arma `dist/` con la app, las tipografías (Inter y JetBrains Mono, licencia OFL) y el subconjunto de Monaco que usa el editor de código |
+| `scripts/fw-check.js` | Genera el firmware FreeRTOS de un diseño (`main.c` y `FreeRTOSConfig.h`), lo compila con el puerto POSIX y lo corre |
 
 ## Trabajar en local
 
 Requiere Node 20 o superior.
 
 ```bash
-npm ci            # instala monaco-editor (solo para el build)
+npm ci            # instala el editor de código y las tipografías (solo para el build)
 npm test          # pruebas del núcleo y de la Ruta
 npm run build     # deja la app en dist/
 npm run serve     # build + servidor local en http://localhost:8080
@@ -39,7 +41,7 @@ git clone --depth 1 --branch V11.1.0 https://github.com/FreeRTOS/FreeRTOS-Kernel
 node scripts/fw-check.js examples/nodo_iot_freertos_mqtt.json --kernel FreeRTOS-Kernel
 ```
 
-`fw-check` sustituye el hardware por un arnés que dispara cada ISR con su periodo y cuenta los trabajos de cada tarea. Falla si el código no compila sin avisos (`-Wall -Wextra -Werror`), si salta un `configASSERT` o si el programa no termina.
+`fw-check` sustituye el hardware por un arnés que dispara cada ISR con su periodo y cuenta los trabajos de cada tarea. Usa el `FreeRTOSConfig.h` que genera la app y solo ajusta lo que exige correr sobre Linux (tamaño de pilas, aserciones y la tarea del arnés). Falla si el código no compila sin avisos (`-Wall -Wextra -Werror`), si salta un `configASSERT` o si el programa no termina.
 
 ## Workflows
 
@@ -52,5 +54,5 @@ Para activar la publicación: **Settings → Pages → Build and deployment → 
 
 ## Pendiente
 
-- Compilar también el código Zephyr en CI (hoy se verifica a mano con `native_sim`).
+- Compilar también el proyecto Zephyr en CI (hoy se verifica a mano con `native_sim` en Zephyr 4.2).
 - Conectar el motor de emulación (ESP32-C3 en QEMU) por API para correr los retos sobre el firmware real.
