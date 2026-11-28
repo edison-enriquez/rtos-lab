@@ -86,6 +86,51 @@ const TPL={
 const clone=o=>JSON.parse(JSON.stringify(o));
 const DEF={task:{prio:1,T:100,D:0,C:1,stack:256,act:'auto'},isr:{T:10,C:0.02,nvic:6,yield:true,E:0},queue:{len:4,size:4},sem:{type:'binary',max:1},mutex:{type:'mutex'},evgroup:{bits:1},sbuf:{type:'stream',size:64,trigger:1,chunk:1},timer:{T:100,auto:true},periph:{bus:'GPIO'}};
 
+
+/* ---------- catálogo de hardware: tipos de periférico, sus parámetros y las interrupciones que generan ----------
+   props: [clave, etiqueta, 'num'|'sel'|'text', valor por defecto, opciones]; irqs: per(p) = periodo típico en ms */
+const HW={
+  gpio:{label:'GPIO',desc:'Pines digitales: botones, LED, señales de otros chips.',props:[['mode','Uso del pin','sel','Entrada',['Entrada','Salida','Entrada con interrupción']],['pull','Resistencia','sel','Pull-up',['Ninguna','Pull-up','Pull-down']]],
+    irqs:[{id:'edge',short:'EXTI',label:'Flanco en un pin (EXTI)',desc:'Salta cuando el pin cambia de nivel. Un botón mecánico rebota y la dispara varias veces en pocos milisegundos: hace falta antirrebote.'}]},
+  uart:{label:'UART',desc:'Puerto serie asíncrono: consola, GPS, módems, otros micros.',props:[['baud','Baudios','num',115200]],
+    irqs:[{id:'rxne',short:'RXNE',label:'Byte recibido (RXNE)',desc:'Una interrupción por cada byte. Simple, pero a velocidades altas llega muy seguido.',per:p=>10000/(+p.baud||115200),why:p=>'10 bits por byte a '+(+p.baud||115200)+' Bd'},
+          {id:'idle',short:'IDLE',label:'Línea inactiva (IDLE)',desc:'Salta cuando termina una ráfaga: una por mensaje, no por byte. Se combina con DMA para recibir el mensaje completo.'},
+          {id:'tc',short:'TC',label:'Transmisión completa (TC)',desc:'Avisa que el último byte salió; sirve para encadenar envíos o soltar la línea en RS-485.'},
+          {id:'err',short:'ERR',label:'Error de trama o desborde',desc:'Ruido, velocidad mal configurada o bytes perdidos porque no se leyó a tiempo.'}]},
+  spi:{label:'SPI',desc:'Bus síncrono rápido: memorias, pantallas, sensores, radios.',props:[['khz','Reloj (kHz)','num',1000],['role','Rol','sel','Maestro',['Maestro','Esclavo']]],
+    irqs:[{id:'done',short:'TC',label:'Transferencia completa',desc:'Fin de una transferencia por interrupción o DMA. El maestro decide cuándo ocurre.'},{id:'rxne',short:'RXNE',label:'Dato recibido (esclavo)',desc:'Como esclavo, cada byte llega cuando el maestro quiere: hay que atenderlo de inmediato.'}]},
+  i2c:{label:'I2C',desc:'Bus de dos hilos para sensores, EEPROM y relojes; lento y compartido.',props:[['khz','Velocidad (kHz)','sel','400',['100','400','1000']],['addr','Dirección','text','0x50']],
+    irqs:[{id:'ev',short:'EV',label:'Evento del bus',desc:'Cada paso de la transacción (inicio, dirección, dato). Lo usa el driver; rara vez se atiende a mano.'},{id:'er',short:'ER',label:'Error del bus',desc:'NACK, pérdida de arbitraje o bus bloqueado. Conviene reintentar o reiniciar el bus.'}]},
+  adc:{label:'ADC',desc:'Convierte voltajes en números: sensores analógicos, corrientes, audio.',props:[['fs','Muestreo (Hz)','num',1000],['bits','Resolución (bits)','sel','12',['8','10','12','16']],['buf','Buffer DMA (muestras, 0 = sin DMA)','num',0]],
+    irqs:[{id:'eoc',short:'EOC',label:'Fin de conversión (EOC)',desc:'Una interrupción por muestra. A frecuencias altas conviene DMA.',per:p=>1000/(+p.fs||1000),why:p=>'una muestra cada 1/'+(+p.fs||1000)+' s'},
+          {id:'half',short:'DMA HT',label:'DMA: medio buffer',desc:'La primera mitad del buffer está lista; se procesa mientras se llena la otra (ping-pong).',per:p=>+p.buf?1000*(+p.buf)/(+p.fs||1000):0,why:p=>(+p.buf)+' muestras a '+(+p.fs||1000)+' Hz'},
+          {id:'full',short:'DMA TC',label:'DMA: buffer lleno',desc:'La segunda mitad está lista y el DMA vuelve al inicio.',per:p=>+p.buf?1000*(+p.buf)/(+p.fs||1000):0,why:p=>(+p.buf)+' muestras a '+(+p.fs||1000)+' Hz'}]},
+  timer:{label:'Timer de hardware',desc:'Contador del micro: bases de tiempo exactas, captura de pulsos.',props:[['hz','Frecuencia (Hz)','num',1000]],
+    irqs:[{id:'upd',short:'UPD',label:'Desbordamiento (update)',desc:'Periódica y exacta: la mejor fuente para muestrear o marcar el paso de un control.',per:p=>1000/(+p.hz||1000),why:p=>'timer a '+(+p.hz||1000)+' Hz'},{id:'cc',short:'CC',label:'Captura o comparación',desc:'Captura el instante de un flanco externo o dispara en un valor del contador.'}]},
+  pwm:{label:'PWM',desc:'Salida modulada: motores, LED, fuentes conmutadas.',props:[['hz','Frecuencia (Hz)','num',20000],['res','Resolución (bits)','num',10]],
+    irqs:[{id:'period',short:'PER',label:'Fin de periodo',desc:'Una por ciclo de PWM; a 20 kHz son 20 000 por segundo. Úsala solo si el control lo exige.',per:p=>1000/(+p.hz||20000),why:p=>'PWM a '+(+p.hz||20000)+' Hz'}]},
+  dac:{label:'DAC',desc:'Genera un voltaje analógico a partir de un número.',props:[['bits','Resolución (bits)','sel','12',['8','12']]],irqs:[]},
+  can:{label:'CAN',desc:'Bus robusto de automoción e industria, con prioridades por mensaje.',props:[['kbps','Velocidad (kbit/s)','sel','500',['125','250','500','1000']]],
+    irqs:[{id:'rx',short:'RX',label:'Trama recibida',desc:'Hay un mensaje en la FIFO de recepción; si no se lee a tiempo, el siguiente se pierde.'},{id:'tx',short:'TX',label:'Buzón de envío libre',desc:'Se puede cargar el siguiente mensaje a enviar.'},{id:'err',short:'ERR',label:'Error del bus',desc:'Errores de trama o el nodo salió del bus (bus-off).'}]},
+  usb:{label:'USB',desc:'Dispositivo USB: puerto serie virtual, teclado, almacenamiento.',props:[['cls','Clase','sel','CDC (puerto serie)',['CDC (puerto serie)','HID','MSC']]],
+    irqs:[{id:'ep',short:'EP',label:'Datos en un endpoint',desc:'La pila USB la atiende y entrega los datos por callback.'}]},
+  radio:{label:'Radio (WiFi, BLE, LoRa)',desc:'Comunicación inalámbrica; la maneja una pila con sus propias tareas.',props:[['proto','Protocolo','sel','WiFi',['WiFi','BLE','LoRa','802.15.4']]],
+    irqs:[{id:'evt',short:'EVT',label:'Evento de la pila',desc:'Conexión, desconexión o datos. Llega como evento a una tarea de la pila, no como ISR propia: modélalo como una tarea que notifica.'}]},
+  rtc:{label:'RTC',desc:'Reloj de tiempo real: fecha, hora y despertar en bajo consumo.',props:[],irqs:[{id:'alarm',short:'ALR',label:'Alarma',desc:'A una fecha y hora programadas.'},{id:'wkup',short:'WKUP',label:'Despertar periódico',desc:'Saca al micro del modo de bajo consumo cada cierto tiempo.'}]},
+  wdt:{label:'Watchdog',desc:'Reinicia el micro si el firmware deja de alimentarlo.',props:[['ms','Tiempo límite (ms)','num',1000]],irqs:[{id:'early',short:'EWI',label:'Aviso previo al reinicio',desc:'Última oportunidad de guardar el estado antes del reinicio.'}]},
+  mem:{label:'Memoria (Flash, EEPROM)',desc:'Almacenamiento no volátil; escribir tarda milisegundos y bloquea el bus.',props:[['bus','Bus','sel','SPI',['SPI','I2C','Interna']]],irqs:[]},
+  other:{label:'Otro',desc:'Un recurso de hardware que no está en la lista.',props:[['bus','Descripción','text','']],irqs:[]}
+};
+const HW_RX=[['i2c',/i2c|eeprom i2c/i],['uart',/uart|usart|serial|rs-?485/i],['adc',/\badc/i],['radio',/wifi|ble\b|lora|radio|bluetooth|mqtt/i],['wdt',/wdg|wdt|watchdog/i],['pwm',/pwm|ledc/i],['timer',/\btim|timer/i],['can',/\bcan\b/i],['usb',/\busb/i],['rtc',/\brtc/i],['dac',/\bdac/i],['mem',/flash|eeprom|sd\b/i],['spi',/spi/i],['gpio',/gpio|led|bot[oó]n|pin\b/i]];
+/* tipo de un periférico: el elegido, o deducido del texto antiguo «bus» y del nombre */
+function hwType(n){const p=n.p||{};if(p.type&&HW[p.type])return p.type;const t=(p.bus||'')+' '+(n.name||'');const m=HW_RX.find(x=>x[1].test(p.bus||''))||HW_RX.find(x=>x[1].test(t));return m?m[0]:'other';}
+function hwVal(n,k){const d=(HW[hwType(n)].props.find(q=>q[0]===k)||[])[3];return n.p[k]!=null&&n.p[k]!==''?n.p[k]:d;}
+function hwSummary(n){const t=hwType(n),h=HW[t],v=k=>hwVal(n,k);
+  const x={uart:()=>v('baud')+' Bd',spi:()=>v('khz')+' kHz',i2c:()=>v('khz')+' kHz',adc:()=>v('fs')+' Hz · '+v('bits')+' bits',timer:()=>v('hz')+' Hz',pwm:()=>v('hz')+' Hz',can:()=>v('kbps')+' kbit/s',wdt:()=>v('ms')+' ms',radio:()=>v('proto'),usb:()=>String(v('cls')).split(' ')[0],gpio:()=>v('mode'),mem:()=>v('bus'),other:()=>n.p.bus||''}[t];
+  return t==='other'?(x()||'Hardware'):h.label.split(' (')[0]+(x?' · '+x():'');}
+/* evento de interrupción elegido para una ISR */
+function isrEvent(n){const h=HW[n.p&&n.p.hw];if(!h)return null;const ev=h.irqs.find(i=>i.id===n.p.ev)||null;return ev?{hw:n.p.hw,type:h,ev}:null;}
+
 const cid=s=>s.replace(/[^A-Za-z0-9_]/g,'_');
 const SAMPLE=`#include "FreeRTOS.h"
 #include "task.h"
@@ -640,7 +685,7 @@ function genFreeRTOS(){
   O('timer').forEach(t=>o.push('static TimerHandle_t '+cid(t.name)+';'));
   T.forEach(t=>o.push('static TaskHandle_t h'+cid(t.name)+';'));o.push('');
   O('timer').forEach(t=>{o.push('static void '+cid(t.name)+'_cb(TimerHandle_t xTimer)   /* corre en la daemon: no bloquear */','{','    (void)xTimer;');outs(t,'callback').forEach(x=>o.push('    xTaskNotifyGive(h'+cid(x.n.name)+');'));o.push('}','');});
-  I.forEach(i=>{o.push('void '+cid(i.name)+'_IRQHandler(void)   /* NVIC '+i.p.nvic+' · WCET ≤ '+fms(+i.p.C)+' */','{','    BaseType_t woken = pdFALSE;','    /* TODO: limpiar la bandera de la interrupción */');
+  I.forEach(i=>{o.push('void '+cid(i.name)+'_IRQHandler(void)   /* NVIC '+i.p.nvic+' · WCET ≤ '+fms(+i.p.C)+' */','{','    BaseType_t woken = pdFALSE;','    /* TODO: limpiar la bandera de la interrupción'+(isrEvent(i)?' ('+isrEvent(i).type.label.split(' (')[0]+': '+isrEvent(i).ev.label+')':'')+' */');
     if(+i.p.nvic<+S.cfg.maxSys&&S.edges.some(e=>e.from===i.id&&kindOf(e)!=='use'))o.push('    #error "Esta ISR es más urgente que configMAX_SYSCALL_INTERRUPT_PRIORITY y no puede llamar al RTOS"');
     outs(i,'notify').forEach(x=>o.push('    vTaskNotifyGiveFromISR(h'+cid(x.n.name)+', &woken);'));
     outs(i,'send').forEach(x=>o.push('    { uint8_t dato['+(+x.n.p.size||1)+'] = {0}; /* TODO: llenar */ xQueueSendFromISR('+cid(x.n.name)+', dato, &woken); }'));
@@ -716,7 +761,7 @@ function genZephyr(){
   if(O('timer').length){o.push('');O('timer').forEach(t=>o.push('static void '+cid(t.name)+'_expiry(struct k_timer *timer);','K_TIMER_DEFINE('+cid(t.name)+', '+cid(t.name)+'_expiry, NULL);'));}
   o.push('');
   O('timer').forEach(t=>{o.push('static void '+cid(t.name)+'_expiry(struct k_timer *timer)   /* contexto de ISR: no bloquear */','{','    ARG_UNUSED(timer);');outs(t,'callback').forEach(x=>o.push('    k_sem_give(&'+nsem(x.n)+');'));o.push('}','');});
-  I.forEach(i=>{o.push('static void '+cid(i.name)+'_isr(const void *arg)   /* prioridad IRQ '+i.p.nvic+' · WCET ≤ '+fms(+i.p.C)+(i.p.zli?' · latencia cero':'')+' */','{','    ARG_UNUSED(arg);','    /* TODO: limpiar la bandera de la interrupción */');
+  I.forEach(i=>{o.push('static void '+cid(i.name)+'_isr(const void *arg)   /* prioridad IRQ '+i.p.nvic+' · WCET ≤ '+fms(+i.p.C)+(i.p.zli?' · latencia cero':'')+' */','{','    ARG_UNUSED(arg);','    /* TODO: limpiar la bandera de la interrupción'+(isrEvent(i)?' ('+isrEvent(i).type.label.split(' (')[0]+': '+isrEvent(i).ev.label+')':'')+' */');
     if(i.p.zli&&S.edges.some(e=>e.from===i.id&&kindOf(e)!=='use'))o.push('    #error "Una IRQ de latencia cero no puede llamar al kernel"');
     outs(i,'notify').forEach(x=>o.push('    k_sem_give(&'+nsem(x.n)+');'));
     outs(i,'send').forEach(x=>o.push('    { uint8_t dato['+(+x.n.p.size||1)+'] = {0}; /* TODO: llenar */ (void)k_msgq_put(&'+cid(x.n.name)+', dato, K_NO_WAIT); }   /* llena: el dato se pierde */'));
@@ -1094,6 +1139,6 @@ function zipStore(files,date){
   const end=Uint8Array.from([0x50,0x4B,5,6,...u16(0),...u16(0),...u16(files.length),...u16(files.length),...u32(cenLen),...u32(off),...u16(0)]);
   const all=[...parts,...cen,end],res=new Uint8Array(all.reduce((a,b)=>a+b.length,0));let p=0;all.forEach(b=>{res.set(b,p);p+=b.length;});return res;}
 
-const RTOS={lintC,zipStore,fmt,lb,TYPE,GROUP,GLYPH,traceDerive,traceAnalyze,KIND,PRIOC,r2,fms,SRC,OBJ,EK,edgeKind,whyNot,CFG0,TPL,clone,DEF,cid,SAMPLE,SAMPLE2,mulberry32,measure,stat,createCore};
+const RTOS={HW,hwType,hwVal,hwSummary,isrEvent,lintC,zipStore,fmt,lb,TYPE,GROUP,GLYPH,traceDerive,traceAnalyze,KIND,PRIOC,r2,fms,SRC,OBJ,EK,edgeKind,whyNot,CFG0,TPL,clone,DEF,cid,SAMPLE,SAMPLE2,mulberry32,measure,stat,createCore};
 if(typeof module==='object'&&module.exports)module.exports=RTOS;else root.RTOS=RTOS;
 })(typeof globalThis!=='undefined'?globalThis:this);

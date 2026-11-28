@@ -39,7 +39,7 @@ const ICON={
 const icoSVG=k=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+ICON[k]+'</svg>';
 const tileHTML=k=>'<span class="tile" style="background:color-mix(in srgb,var(--k-'+k+') 16%,transparent);color:var(--k-'+k+')">'+icoSVG(k)+'</span>';
 const trunc=(s,n)=>s.length>n?s.slice(0,n-1)+'…':s;
-function typeLine(n){if(isTick(n))return (ZEPU()?'Reloj del sistema':'Tick del RTOS')+' · '+(ZEPU()?'IRQ ':'NVIC ')+n.p.nvic;const t=typeLabel(n);if(n.kind==='task')return t+' · p'+n.p.prio;if(n.kind==='isr')return t+(ZEPU()?' · IRQ '+n.p.nvic+(n.p.zli?' · ZLI':''):' · NVIC '+n.p.nvic);return t;}
+function typeLine(n){if(isTick(n))return (ZEPU()?'Reloj del sistema':'Tick del RTOS')+' · '+(ZEPU()?'IRQ ':'NVIC ')+n.p.nvic;const t=typeLabel(n);if(n.kind==='task')return t+' · p'+n.p.prio;if(n.kind==='isr'){const ev=RTOS.isrEvent(n);return t+(ev?' · '+ev.ev.short:'')+(ZEPU()?' · IRQ '+n.p.nvic+(n.p.zli?' · ZLI':''):' · NVIC '+n.p.nvic);}return t;}
 function pill(g,x,y,text,col){const w=Math.round(text.length*6.1+16);el('rect',{x:x-w/2,y:y-9,width:w,height:18,rx:9,fill:'var(--surface)',stroke:'var(--line)'},g);const t=el('text',{x,y:y+3.6,'text-anchor':'middle',class:'elabel','pointer-events':'none'},g);if(col)t.setAttribute('style','fill:'+col);t.textContent=text;}
 function draw(){
   svg.innerHTML='';
@@ -94,7 +94,7 @@ function sub(n){const p=n.p,T=TM[n.id];
   if(n.kind==='evgroup')return p.bits+' bit(s)';
   if(n.kind==='sbuf')return p.size+' B · disparo '+p.trigger;
   if(n.kind==='timer')return p.T+' ms';
-  return p.bus||'';}
+  return RTOS.hwSummary(n);}
 
 /* ---------- interacción ---------- */
 function toWorld(cx,cy){const r=svg.getBoundingClientRect();return {x:(cx-r.left-S.view.x)/S.view.k,y:(cy-r.top-S.view.y)/S.view.k};}
@@ -351,6 +351,32 @@ function field(label,key,val,type,opts){const id='f-'+key;
   if(type==='select')return '<div class="field"><label for="'+id+'">'+label+'</label><select id="'+id+'" data-k="'+key+'">'+opts.map(o=>'<option value="'+o[0]+'"'+(String(val)===String(o[0])?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></div>';
   return '<div class="field"><label for="'+id+'">'+label+'</label><input id="'+id+'" data-k="'+key+'" type="'+(type||'number')+'" step="any" value="'+esc(val)+'"></div>';}
 const yn=[['true','Sí'],['false','No']];
+/* ---- hardware: tipo de periférico y origen de cada interrupción ---- */
+const perTxt=ms=>ms>=1?r2(ms)+' ms':r2(ms*1000)+' µs';
+const hwVals=n=>{const o={};if(n)RTOS.HW[RTOS.hwType(n)].props.forEach(q=>o[q[0]]=RTOS.hwVal(n,q[0]));return o;};
+function periphOf(isr){const hw=isr.p.hw;if(!hw)return null;const linked=S.edges.filter(e=>e.from===isr.id).map(e=>byId(e.to)).find(x=>x&&x.kind==='periph'&&RTOS.hwType(x)===hw);if(linked)return linked;const all=S.nodes.filter(x=>x.kind==='periph'&&RTOS.hwType(x)===hw);return all.length===1?all[0]:null;}
+function periphHTML(n){const t=RTOS.hwType(n),d=RTOS.HW[t],v=hwVals(n);
+  let h=field('Tipo','type',t,'select',Object.keys(RTOS.HW).map(k=>[k,RTOS.HW[k].label]))+'<p class="note">'+esc(d.desc)+'</p>'+d.props.map(q=>q[2]==='sel'?field(q[1],q[0],RTOS.hwVal(n,q[0]),'select',q[4].map(o=>[o,o])):field(q[1],q[0],RTOS.hwVal(n,q[0]),q[2]==='num'?'number':'text')).join('');
+  const mine=S.edges.filter(e=>e.to===n.id).map(e=>byId(e.from)).filter(x=>x&&x.kind==='isr');
+  h+='<h2>Interrupciones que genera</h2>';
+  if(!d.irqs.length)h+='<p class="note">Este tipo de periférico no genera interrupciones propias: se usa desde una tarea.</p>';
+  d.irqs.forEach(q=>{const per=q.per?q.per(v):0,used=mine.filter(x=>x.p.hw===t&&x.p.ev===q.id);
+    h+='<div class="irq"><div><b>'+esc(q.label)+'</b><small>'+esc(q.desc)+'</small>'+(per?'<small class="per">≈ cada '+perTxt(per)+' · '+esc(q.why(v))+'</small>':'')+(used.length?'<small class="per">En el diseño: '+used.map(x=>esc(x.name)).join(', ')+'</small>':'')+'</div><button data-mkisr="'+q.id+'" title="Crear la ISR de este evento">+ ISR</button></div>';});
+  return h;}
+function isrSrcHTML(n){const cur=n.p.hw&&n.p.ev?n.p.hw+':'+n.p.ev:'',ev=RTOS.isrEvent(n);
+  let h='<div class="field"><label for="f-src">Origen</label><select id="f-src" data-src><option value="">Sin especificar</option>'+Object.keys(RTOS.HW).filter(k=>RTOS.HW[k].irqs.length).map(k=>'<optgroup label="'+esc(RTOS.HW[k].label)+'">'+RTOS.HW[k].irqs.map(q=>'<option value="'+k+':'+q.id+'"'+(cur===k+':'+q.id?' selected':'')+'>'+esc(q.label)+'</option>').join('')+'</optgroup>').join('')+'</select></div>';
+  if(!ev)return h+'<p class="note">Elige qué evento de hardware dispara esta interrupción: la app explica cuándo salta y cada cuánto.</p>';
+  const per=periphOf(n);h+='<p class="note">'+esc(ev.ev.desc)+'</p>';
+  if(ev.ev.per){const v=hwVals(per),T=ev.ev.per(v);if(T)h+='<div class="tip">Periodo típico: <b>'+perTxt(T)+'</b> ('+esc(ev.ev.why(v))+(per?', según '+esc(per.name):', con valores por defecto')+').'+(Math.abs(T-(+n.p.T))>T*0.01?' <button data-uset="'+(+T.toPrecision(4))+'">Usar</button>':'')+'</div>';}
+  if(!per)h+='<button data-mkper style="justify-content:center">+ Agregar el periférico '+esc(ev.type.label.split(' (')[0])+'</button>';
+  return h;}
+function hwWire(box,n){
+  const s=box.querySelector('[data-src]');if(s){if(!allow('isr.hw')&&!allow('struct')){s.disabled=true;s.title='Bloqueado en este reto';}s.addEventListener('change',()=>{const [hw,ev]=s.value.split(':');if(hw){n.p.hw=hw;n.p.ev=ev;}else{delete n.p.hw;delete n.p.ev;}refresh();});}
+  box.querySelectorAll('[data-uset]').forEach(b=>b.addEventListener('click',()=>{if(!allow('isr.T')&&!guard('struct','cambiar el periodo'))return;n.p.T=+b.dataset.uset;refresh();}));
+  box.querySelectorAll('[data-mkper]').forEach(b=>b.addEventListener('click',()=>{if(!guard('struct','agregar bloques'))return;const d=RTOS.HW[n.p.hw],m=mk('periph',d.label.split(' (')[0].split(' ')[0].toUpperCase()+'1',n.x,n.y+NH+50,{type:n.p.hw});link(n,m);refresh();toast('Periférico agregado: '+m.name,UNDO);}));
+  box.querySelectorAll('[data-mkisr]').forEach(b=>b.addEventListener('click',()=>{if(!guard('struct','agregar bloques'))return;const t=RTOS.hwType(n),q=RTOS.HW[t].irqs.find(x=>x.id===b.dataset.mkisr),per=q.per?q.per(hwVals(n)):0;
+    const m=mk('isr',cid(n.name)+'_'+q.short.replace(/\W+/g,'_'),n.x-350,n.y,Object.assign({hw:t,ev:q.id},per?{T:+per.toPrecision(4)}:{}));link(m,n);S.sel={type:'node',id:m.id};S.hl=new Set([n.id,m.id]);refresh();toast('ISR creada: '+m.name,UNDO);}));
+  const c=box.querySelector('[data-seecode]');if(c)c.addEventListener('click',()=>{setMode('both');setTimeout(()=>revealSel(true),350);});}
 function parseVal(i){const v=i.value;if(i.tagName==='SELECT'&&(v==='true'||v==='false'))return v==='true';return i.type==='number'?+v:v;}
 function renderProps(){
   const box=$('#tab-props');updChip();
@@ -370,14 +396,15 @@ function renderProps(){
     h+=periodic?field('Periodo T (ms)','T',n.p.T):'<div class="field"><label>T derivada</label><div class="derived">'+fms(TM[n.id])+' · '+esc(TSRC[n.id]||'')+'</div></div>';
     h+=field('Plazo D (ms, 0 = T)','D',n.p.D)+(n.p.steps?'<div class="field"><label>WCET C</label><div class="derived">'+fms(+n.p.C)+' · suma de los pasos</div></div>':field('WCET C (ms)','C',n.p.C))+field('Stack (palabras)','stack',n.p.stack)+(n.p.est?'<p class="warn note">WCET estimado al extraer del código: mídelo con la traza.</p>':'');}
   if(isTick(n)){const dr=S.nodes.filter(x=>(x.kind==='task'&&(x.p.daemon||actLabel(x)==='periodic'))||x.kind==='timer');h+='<div class="tip">'+esc(nextHint(n))+'</div><div class="derived">Despierta: '+(dr.length?dr.map(x=>esc(x.name)).join(', '):'nada todavía')+'</div>'+field('Periodo del tick (ms)','T',n.p.T)+field('WCET (ms)','C',n.p.C)+field(ZEPU()?'Prioridad IRQ':'Prioridad NVIC','nvic',n.p.nvic)+field('Es el tick del RTOS','tick',String(isTick(n)),'select',yn);}
-  else if(n.kind==='isr')h+=field('Interarribo mín. (ms)','T',n.p.T)+field('WCET (ms)','C',n.p.C)+field(ZEPU()?'Prioridad IRQ (IRQ_CONNECT)':'Prioridad NVIC','nvic',n.p.nvic)+(ZEPU()?field('Latencia cero (IRQ_ZERO_LATENCY)','zli',String(!!n.p.zli),'select',yn):field('portYIELD_FROM_ISR','yield',String(!!n.p.yield),'select',yn))+field('Plazo extremo a extremo (ms, 0 = sin plazo)','E',n.p.E)+field('Es el tick del RTOS','tick',String(isTick(n)),'select',yn);
+  else if(n.kind==='isr')h+=isrSrcHTML(n)+field('Interarribo mín. (ms)','T',n.p.T)+field('WCET (ms)','C',n.p.C)+field(ZEPU()?'Prioridad IRQ (IRQ_CONNECT)':'Prioridad NVIC','nvic',n.p.nvic)+(ZEPU()?field('Latencia cero (IRQ_ZERO_LATENCY)','zli',String(!!n.p.zli),'select',yn):field('portYIELD_FROM_ISR','yield',String(!!n.p.yield),'select',yn))+field('Plazo extremo a extremo (ms, 0 = sin plazo)','E',n.p.E)+field('Es el tick del RTOS','tick',String(isTick(n)),'select',yn);
   if(n.kind==='queue')h+=field('Longitud','len',n.p.len)+field('Tamaño elemento (B)','size',n.p.size);
   if(n.kind==='sem')h+=field('Tipo','type',n.p.type,'select',[['binary','Binario (pierde eventos repetidos)'],['counting','Contador (los acumula)']])+(n.p.type==='counting'?field('Cuenta máxima','max',n.p.max):'');
   if(n.kind==='mutex')h+=field('Tipo','type',n.p.type,'select',[['mutex','Mutex (herencia de prioridad)'],['binary','Semáforo binario (sin herencia)']]);
   if(n.kind==='evgroup')h+=field('Bits usados','bits',n.p.bits);
   if(n.kind==='sbuf')h+=field('Tipo','type',n.p.type,'select',[['stream','Stream buffer (bytes)'],['message','Message buffer (mensajes)']])+field('Tamaño (B)','size',n.p.size)+field('Nivel de disparo (escrituras)','trigger',n.p.trigger)+field('Bytes por escritura','chunk',n.p.chunk);
   if(n.kind==='timer')h+=field('Periodo / retardo (ms)','T',n.p.T)+field('Recarga automática','auto',String(!!n.p.auto),'select',yn);
-  if(n.kind==='periph')h+=field('Bus / tipo','bus',n.p.bus,'text');
+  if(n.kind==='periph')h+=periphHTML(n);
+  if(n.kind!=='periph'&&!n.p.daemon&&!isTick(n)&&$('#work').className==='diagram')h+='<button data-seecode style="justify-content:center">Ver en el código</button>';
   if(n.kind==='task'&&!n.p.daemon)h+='<button data-open-task style="justify-content:center">Abrir el detalle de la tarea</button>';
   h+=nodeReport(n);
   if(n.kind==='task'&&!n.p.daemon&&taskOpen!==n.id)h+=stepsHTML(n);
@@ -385,6 +412,7 @@ function renderProps(){
   box.innerHTML=h;
   lockFields(box,n.kind);
   box.querySelectorAll('[data-k]').forEach(i=>i.addEventListener(i.tagName==='SELECT'?'change':'input',()=>{const k=i.dataset.k;if(k==='name')n.name=i.value;else n.p[k]=parseVal(i);if(k==='C')delete n.p.est;refresh(i.tagName!=='SELECT');}));
+  hwWire(box,n);
 }
 function nodeReport(n){
   if(n.kind==='task'){const r=A.rows.find(x=>x.t===n);if(!r)return '';return '<div class="wc '+(r.ok?'okc':'badc')+'"><span class="note">Peor caso calculado</span><span class="big '+(r.ok?'ok':'bad')+'">R '+fms(r.R)+'</span><div class="kv"><span>Plazo D</span><span>'+fms(r.D)+'</span><span>T usada</span><span>'+fms(r.T)+'</span><span>Bloqueo B</span><span>'+fms(r.B)+'</span></div>'+(r.why?'<p class="note">Bloqueo '+esc(r.why)+'.</p>':'')+'</div>';}
@@ -473,12 +501,13 @@ function lintSrc(){if(!MS)return;const v=MS.getValue(),L=RTOS.lintC(v),e=L.filte
 function syncEditors(){const f=projFiles()[curFile];renderFileTabs();const lint=isCFile(f)?RTOS.lintC(f.text):[];renderLintSum(lint,f);
   if(!ME){$('#code').textContent=f.text;return;}const v=f.text;if(ME.getValue()!==v){const keep=ME._file===f.name,st=ME.getScrollTop();ME.setValue(v);ME.setScrollTop(keep?st:0);ME._file=f.name;}
   if(ME.getModel().getLanguageId()!==f.lang)MON.editor.setModelLanguage(ME.getModel(),f.lang);
-  MON.editor.setModelMarkers(ME.getModel(),'rtos',curFile===0?markersFor(v):[]);MON.editor.setModelMarkers(ME.getModel(),'lint',lintMk(lint));lintSrc();revealSel(false);}
-$('#fileTabs').addEventListener('click',e=>{const b=e.target.closest('[data-file]');if(!b)return;curFile=+b.dataset.file;syncEditors();});
+  MON.editor.setModelMarkers(ME.getModel(),'rtos',curFile===0?markersFor(v):[]);MON.editor.setModelMarkers(ME.getModel(),'lint',lintMk(lint));lintSrc();kindDeco();revealSel(false);}
+$('#fileTabs').addEventListener('click',e=>{const b=e.target.closest('[data-file]');if(!b)return;curFile=+b.dataset.file;syncEditors();if(curFile===0)revealSel(true);});
 $('#lintSum').addEventListener('click',e=>{if(!e.target.closest('[data-lint]')||!ME)return;ME.focus();ME.trigger('lint','editor.action.marker.next',{});});
 /* mapa código ↔ bloques */
 const wre=w=>new RegExp('\\b'+w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\b');
-function codeMap(text){const L=text.split('\n'),funcs=[],taskFn={},handleTask={},timerCb={};
+function codeMap(text){if(codeMap.t===text)return codeMap.r;const r=codeMap0(text);codeMap.t=text;codeMap.r=r;return r;}
+function codeMap0(text){const L=text.split('\n'),funcs=[],taskFn={},handleTask={},timerCb={};
   for(let i=0;i<L.length;i++){const m=L[i].match(/^\s*(?:static\s+)?void\s+(\w+)\s*\([^;]*$/);if(!m)continue;let d=0,started=false,j=i;
     for(;j<L.length;j++){for(const ch of L[j]){if(ch==='{'){d++;started=true;}else if(ch==='}')d--;}if(started&&d<=0)break;}if(started)funcs.push({name:m[1],start:i+1,end:Math.min(j+1,L.length)});}
   const flat=text.replace(/\n/g,' ');let m;const tc=/xTaskCreate\s*\(\s*(\w+)\s*,\s*"([^"]*)"\s*,[^;]*?&\s*(\w+)\s*\)/g;while((m=tc.exec(flat))){taskFn[m[2]]=m[1];handleTask[m[3]]=m[2];}
@@ -505,10 +534,15 @@ function pickAt(text,line){const M=codeMap(text),l=M.L[line-1]||'';
   const isr=S.nodes.find(n=>n.kind==='isr'&&wre(n.name+'_IRQn').test(l));return isr?{type:'node',id:isr.id}:null;}
 function decoFor(R){return R.map((r,k)=>({range:new MON.Range(r[0],1,r[1],1),options:{isWholeLine:true,className:k===0&&r[1]>r[0]?'hlSec':'hlLine',glyphMarginClassName:'hlGlyph',overviewRuler:{color:'#8AB4F8',position:MON.editor.OverviewRulerLane.Left}}}));}
 let fromCode=false;
+let decoK=[];
+function kindDeco(){if(!ME)return;const d=[];if(curFile===0){const t=ME.getValue();S.nodes.forEach(n=>nodeRanges(t,n).forEach(r=>d.push({range:new MON.Range(r[0],1,r[1],1),options:{isWholeLine:true,linesDecorationsClassName:'kd kd-'+n.kind}})));}decoK=ME.deltaDecorations(decoK,d);}
+function codeChip(R){const c=$('#codeSub');if(!c)return;const n=S.sel&&S.sel.type==='node'?byId(S.sel.id):null;
+  c.classList.toggle('has',!!(n&&R&&R.length&&curFile===0));if(n&&R&&R.length&&curFile===0){c.innerHTML='<button class="cchip" title="Ir a este bloque en el código"><i style="background:'+KIND[n.kind].color+'"></i>'+esc(n.name)+' · línea'+(R[0][1]>R[0][0]?'s '+R[0][0]+'–'+R[0][1]:' '+R[0][0])+'</button>';c.firstChild.addEventListener('click',()=>revealSel(true));}
+  else c.textContent='generado · '+RTN();}
 function revealSel(scroll){if(!ME)return;
   [[ME,'decoME'],[MS,'decoMS']].forEach(([ed,key])=>{const t=ed.getValue();let R=[];
     if(S.sel&&S.sel.type==='node')R=nodeRanges(t,byId(S.sel.id));else if(S.sel&&S.sel.type==='edge'){const e=S.edges.find(x=>x.id===S.sel.id);if(e)R=edgeRanges(t,e);}
-    const d=decoFor(R);if(key==='decoME')decoME=ed.deltaDecorations(decoME,d);else decoMS=ed.deltaDecorations(decoMS,d);
+    const d=decoFor(R);if(key==='decoME'){decoME=ed.deltaDecorations(decoME,d);codeChip(R);}else decoMS=ed.deltaDecorations(decoMS,d);
     if(R.length&&scroll&&!(fromCode&&ed===fromCode))ed.revealLinesInCenterIfOutsideViewport(R[0][0],Math.min(R[0][1],R[0][0]+30));});}
 function onCodeCursor(ed,e){if(e.source!=='mouse'&&e.source!=='keyboard')return;const sel=pickAt(ed.getValue(),e.position.lineNumber);if(!sel)return;
   if(S.sel&&S.sel.type===sel.type&&S.sel.id===sel.id)return;
@@ -521,7 +555,7 @@ function initMonaco(){
   if(typeof require==='undefined'||!require.config)return;
   const VS=new URL('vs',location.href).href;require.config({paths:{vs:VS}});
   window.MonacoEnvironment={getWorkerUrl:()=>URL.createObjectURL(new Blob(['self.MonacoEnvironment={baseUrl:"'+VS.replace(/vs$/,'')+'"};importScripts("'+VS+'/base/worker/workerMain.js");'],{type:'text/javascript'}))};
-  const go=()=>require(['vs/editor/editor.main'],()=>{MON=window.monaco;MON.editor.defineTheme('soft-dark',{base:'vs-dark',inherit:true,rules:[],colors:{'editor.background':'#17181C','editorGutter.background':'#17181C','minimap.background':'#17181C','editor.lineHighlightBackground':'#ffffff08','editor.lineHighlightBorder':'#00000000','editorStickyScroll.background':'#1B1C21','editorIndentGuide.background1':'#ffffff0d','editorLineNumber.foreground':'#5F6368','editorLineNumber.activeForeground':'#9AA0A6','scrollbarSlider.background':'#ffffff12','editorOverviewRuler.border':'#00000000'}});MON.editor.defineTheme('soft-light',{base:'vs',inherit:true,rules:[],colors:{'editor.background':'#FFFFFF','editor.lineHighlightBackground':'#0000000a','editor.lineHighlightBorder':'#00000000','editorLineNumber.foreground':'#9AA0A6','editorOverviewRuler.border':'#00000000'}});const o={language:'cpp',theme:themeName(),automaticLayout:true,fontSize:13,lineHeight:20,letterSpacing:0,fontLigatures:false,padding:{top:10,bottom:12},scrollBeyondLastLine:false,glyphMargin:true,lineNumbersMinChars:3,lineDecorationsWidth:10,renderLineHighlight:'line',wordWrap:WRAP()?'on':'off',wrappingIndent:'indent',minimap:{enabled:false},guides:{indentation:true},bracketPairColorization:{enabled:true},stickyScroll:{enabled:true},smoothScrolling:true,tabSize:4,scrollbar:{verticalScrollbarSize:10,horizontalScrollbarSize:10},fontFamily:'"JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace'};
+  const go=()=>require(['vs/editor/editor.main'],()=>{MON=window.monaco;MON.editor.defineTheme('soft-dark',{base:'vs-dark',inherit:true,rules:[],colors:{'editor.background':'#17181C','editorGutter.background':'#17181C','minimap.background':'#17181C','editor.lineHighlightBackground':'#ffffff08','editor.lineHighlightBorder':'#00000000','editorStickyScroll.background':'#1B1C21','editorIndentGuide.background1':'#ffffff0d','editorLineNumber.foreground':'#5F6368','editorLineNumber.activeForeground':'#9AA0A6','scrollbarSlider.background':'#ffffff12','editorOverviewRuler.border':'#00000000'}});MON.editor.defineTheme('soft-light',{base:'vs',inherit:true,rules:[],colors:{'editor.background':'#FFFFFF','editor.lineHighlightBackground':'#0000000a','editor.lineHighlightBorder':'#00000000','editorLineNumber.foreground':'#9AA0A6','editorOverviewRuler.border':'#00000000'}});const o={language:'cpp',theme:themeName(),automaticLayout:true,fontSize:13,lineHeight:20,letterSpacing:0,fontLigatures:false,padding:{top:10,bottom:12},scrollBeyondLastLine:false,glyphMargin:true,lineNumbersMinChars:3,lineDecorationsWidth:10,renderLineHighlight:'line',wordWrap:WRAP()?'on':'off',wrappingIndent:'indent',minimap:{enabled:false},guides:{indentation:true},bracketPairColorization:{enabled:true},stickyScroll:{enabled:false},smoothScrolling:true,tabSize:4,scrollbar:{verticalScrollbarSize:10,horizontalScrollbarSize:10},fontFamily:'"JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace'};
     ME=MON.editor.create($('#codeEd'),Object.assign({value:$('#code').textContent,readOnly:true,domReadOnly:true},o));
     MS=MON.editor.create($('#srcEd'),Object.assign({value:$('#src').value},o));
     let lintT=0;MS.onDidChangeModelContent(()=>{$('#src').value=MS.getValue();clearTimeout(lintT);lintT=setTimeout(lintSrc,250);});
@@ -537,16 +571,19 @@ function initMonaco(){
 /* ---------- interfaz nueva: lateral, problemas, detalle de tarea, historial, línea de tiempo ---------- */
 function spread(d){(d.nodes||d).forEach(n=>n.x=Math.round(n.x*1.25));return d;}
 function centerWorld(){const r=svg.getBoundingClientRect();return toWorld(r.left+r.width/2-NW/2,r.top+r.height/2-NH/2);}
-function addNode(k){if(!guard('struct','agregar bloques'))return;const w=centerWorld(),cnt=S.nodes.filter(n=>n.kind===k).length+1;
-  const f=freeSpot(Math.round(w.x),Math.round(w.y)),n={id:nid('n'),kind:k,name:uniqName(NAMES[k]+cnt),x:f.x,y:f.y,p:clone(DEF[k])};S.nodes.push(n);S.sel={type:'node',id:n.id};refresh();if(f.y!==Math.round(w.y))gotoNode(n.id);}
+function addNode(k,hw){if(!guard('struct','agregar bloques'))return;const w=centerWorld(),cnt=S.nodes.filter(n=>n.kind===k).length+1;
+  const base=hw?RTOS.HW[hw].label.split(' (')[0].split(' ')[0].toUpperCase():'';
+  const f=freeSpot(Math.round(w.x),Math.round(w.y)),n={id:nid('n'),kind:k,name:uniqName(hw?base+(S.nodes.filter(x=>x.kind==='periph'&&RTOS.hwType(x)===hw).length+1):NAMES[k]+cnt),x:f.x,y:f.y,p:Object.assign(clone(DEF[k]),hw?{type:hw}:{})};if(hw)delete n.p.bus;S.nodes.push(n);S.sel={type:'node',id:n.id};refresh();if(f.y!==Math.round(w.y))gotoNode(n.id);}
 function gotoNode(id){const n=byId(id);if(!n)return;S.sel={type:'node',id};S.hl=new Set([id]);const r=svg.getBoundingClientRect();
   if(r.width){const sx=n.x*S.view.k+S.view.x,sy=n.y*S.view.k+S.view.y;if(sx<0||sy<0||sx+NW*S.view.k>r.width||sy+NH*S.view.k>r.height){S.view.x=r.width/2-(n.x+NW/2)*S.view.k;S.view.y=r.height/2-(n.y+NH/2)*S.view.k;}}
   draw();renderProps();renderOutline();revealSel(true);}
 const BL=[['task','Tarea','Hace el trabajo'],['isr','ISR','Responde al hardware'],['queue','Cola','Pasa datos copiados'],['sem','Semáforo','Señal sin datos'],['mutex','Mutex','Recurso compartido'],['evgroup','Grupo de eventos','Varias condiciones'],['sbuf','Stream buffer','Flujo de bytes'],['timer','Timer de software','Retardos y periodos'],['periph','Periférico','Hardware que se usa']];
 function renderSideBlocks(){const open=(()=>{try{const v=localStorage.getItem('rtos-pats');return v==null?innerHeight>=740:v!=='0';}catch(_){return true;}})();
   $('#side-blocks').innerHTML='<div class="sh">Bloques</div>'+BL.map(b=>'<button class="blk" data-add="'+b[0]+'" title="'+esc(b[1]+': '+b[2])+'">'+tileHTML(b[0])+'<span>'+b[1]+'</span></button>').join('')+
+  '<details class="sec" id="hwSec"><summary class="sh" title="Periféricos por tipo, con sus parámetros e interrupciones">Hardware<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></summary><div class="hwgrid">'+Object.keys(RTOS.HW).filter(k=>k!=='other').map(k=>'<button class="blk pat" data-hw="'+k+'" title="'+esc(RTOS.HW[k].desc+(RTOS.HW[k].irqs.length?' Interrupciones: '+RTOS.HW[k].irqs.map(q=>q.short).join(', ')+'.':''))+'"><span class="dot">'+icoSVG('periph')+'</span><span>'+esc(RTOS.HW[k].label.split(' (')[0].replace(' de hardware',''))+'</span></button>').join('')+'</div></details>'+
   '<details class="sec" id="patSec"'+(open?' open':'')+'><summary class="sh">Patrones<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></summary>'+Object.keys(PAT).map(k=>'<button class="blk pat" data-pat="'+k+'" title="'+esc(PAT[k].desc)+'"><span class="dot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span>'+esc(PAT[k].label)+'</span></button>').join('')+'</details>';
-  $('#patSec').addEventListener('toggle',e=>{try{localStorage.setItem('rtos-pats',e.currentTarget.open?'1':'0');}catch(_){}});}
+  $('#patSec').addEventListener('toggle',e=>{try{localStorage.setItem('rtos-pats',e.currentTarget.open?'1':'0');}catch(_){}if(e.currentTarget.open)$('#hwSec').open=false;});
+  $('#hwSec').addEventListener('toggle',e=>{if(e.currentTarget.open)$('#patSec').open=false;});}
 function renderOutline(){const box=$('#side-outline');if(!box.classList.contains('active'))return;
   const g=Object.keys(KIND).map(k=>{const ns=S.nodes.filter(n=>n.kind===k);if(!ns.length)return '';
     return '<div class="sh">'+KIND[k].label+'<span class="grow"></span>'+ns.length+'</div>'+ns.map(n=>'<button class="blk" data-goto="'+n.id+'" aria-current="'+!!(S.sel&&S.sel.id===n.id)+'">'+tileHTML(k)+'<span>'+esc(n.name)+(A.bad.has(n.id)?' <span class="bad">●</span>':A.warn.has(n.id)?' <span class="warn">●</span>':'')+'<small>'+esc(sub(n))+'</small></span></button>').join('');}).join('');
@@ -555,8 +592,8 @@ function renderCfg(){const f=(l,k,v,help)=>'<div class="field" style="grid-templ
   const zp=ZEPU();$('#side-cfg').innerHTML='<div class="sh">Configuración del RTOS</div><div style="display:flex;flex-direction:column;gap:10px;padding:0 6px"><div class="field" style="grid-template-columns:1fr"><label for="cfg-rtos">RTOS</label><select id="cfg-rtos" data-cfgsel="rtos"><option value="freertos"'+(zp?'':' selected')+'>FreeRTOS</option><option value="zephyr"'+(zp?' selected':'')+'>Zephyr</option></select></div>'+
     (zp?'<p class="note">Zephyr: sin tarea daemon (k_timer y k_event actúan desde la ISR), re-planifica siempre al salir de una ISR, k_mutex es recursivo y en las prioridades un número menor es más urgente.</p>':'')+
     f(zp?'Tick (ms) · CONFIG_SYS_CLOCK_TICKS_PER_SEC':'Tick (ms)','tick',S.cfg.tick)+(zp?'<p class="note">Las ISR que no pueden usar el kernel se marcan una por una como latencia cero (IRQ_ZERO_LATENCY) en el inspector.</p>':f('configMAX_SYSCALL_INTERRUPT_PRIORITY','maxSys',S.cfg.maxSys,'En Cortex-M un número NVIC menor es más urgente. Solo las ISR con prioridad ≥ este valor pueden llamar funciones FromISR.'))+f('Sección crítica máx. (ms)','crit',S.cfg.crit,zp?'Las secciones con irq_lock retrasan a todas las ISR.':'Las secciones críticas (taskENTER_CRITICAL) retrasan a las ISR que usan el RTOS.')+'</div>';lockFields($('#side-cfg'),'cfg');}
-$('#side').addEventListener('click',e=>{const a=e.target.closest('[data-add]'),p=e.target.closest('[data-pat]'),g=e.target.closest('[data-goto]');
-  if(a)addNode(a.dataset.add);else if(p)insertPattern(p.dataset.pat,null,centerWorld());else if(g)gotoNode(g.dataset.goto);});
+$('#side').addEventListener('click',e=>{const a=e.target.closest('[data-add]'),p=e.target.closest('[data-pat]'),g=e.target.closest('[data-goto]'),hw=e.target.closest('[data-hw]');
+  if(hw)addNode('periph',hw.dataset.hw);else if(a)addNode(a.dataset.add);else if(p)insertPattern(p.dataset.pat,null,centerWorld());else if(g)gotoNode(g.dataset.goto);});
 $('#side').addEventListener('input',e=>{const i=e.target.closest('[data-cfg]');if(!i)return;S.cfg[i.dataset.cfg]=+i.value;refresh(true);});
 $('#side').addEventListener('change',e=>{const i=e.target.closest('[data-cfgsel]');if(i)setRtos(i.value);});
 function setRtos(v){if((S.cfg.rtos||'freertos')===v)return;if(!guard('cfg.rtos','cambiar el RTOS')){$('#rtosSel').value=S.cfg.rtos||'freertos';return;}S.cfg.rtos=v;refresh();renderCfg();renderRules();if(S.trace)runSim(false);toast(v==='zephyr'?'Perfil Zephyr: sin tarea daemon, k_mutex recursivo, prioridades invertidas en el código':'Perfil FreeRTOS');}
@@ -777,7 +814,7 @@ function refresh(keepFocus){const ae=document.activeElement,inTask=ae&&ae.closes
   ensureDaemon();A=analyze();draw();renderProps();renderTaskDlg();
   if(keepFocus&&k){const i=$((inTask?'#taskBody ':'#tab-props ')+k);if(i){i.focus();try{if(pos!=null&&i.setSelectionRange)i.setSelectionRange(pos,pos);}catch(_){}}}
   if(S.traceSim)S.traceStale=true;
-  $('#rtosSel').value=S.cfg.rtos||'freertos';$('#codeSub').textContent='generado · '+RTN();renderAna();renderProblems();renderOutline();if(typeof RT!=='undefined'&&RT)renderRetoTests();if($('#side-cfg').classList.contains('active')&&!(ae&&ae.closest&&ae.closest('#side-cfg')))renderCfg();renderStatus();renderQ();$('#code').textContent=genCode();syncEditors();document.title=projName()+' · RTOS Lab';{const o=document.querySelector('#tpl option[value=custom]');if(o)o.textContent=projName();}renderCmp();save();pushHist();}
+  $('#rtosSel').value=S.cfg.rtos||'freertos';renderAna();renderProblems();renderOutline();if(typeof RT!=='undefined'&&RT)renderRetoTests();if($('#side-cfg').classList.contains('active')&&!(ae&&ae.closest&&ae.closest('#side-cfg')))renderCfg();renderStatus();renderQ();$('#code').textContent=genCode();syncEditors();document.title=projName()+' · RTOS Lab';{const o=document.querySelector('#tpl option[value=custom]');if(o)o.textContent=projName();}renderCmp();save();pushHist();}
 $('#bConnect').addEventListener('click',e=>{S.connect=!S.connect;S.pendingFrom=null;e.currentTarget.classList.toggle('on',S.connect);toast(S.connect?'Toca el nodo origen':'Modo conectar desactivado');draw();});
 $('#bDel').addEventListener('click',()=>{if(!S.sel)return toast('Nada seleccionado');if(!guard('struct','borrar bloques ni conexiones'))return;let msg='Conexión borrada';if(S.sel.type==='node'){const ids=new Set(S.grp.size>1&&S.grp.has(S.sel.id)?[...S.grp]:[S.sel.id]);[...ids].forEach(i=>{const n=byId(i);if(!n||n.p.daemon)ids.delete(i);});if(!ids.size)return toast('La daemon desaparece sola cuando no hay timers ni eventos desde ISR');S.nodes=S.nodes.filter(n=>!ids.has(n.id));S.edges=S.edges.filter(e=>!ids.has(e.from)&&!ids.has(e.to));msg=ids.size>1?ids.size+' bloques borrados':'Bloque borrado';}else S.edges=S.edges.filter(e=>e.id!==S.sel.id);S.sel=null;S.grp=new Set();refresh();toast(msg,UNDO);});
 $('#bLayout').addEventListener('click',()=>{layout(S.nodes,S.edges,{colW:350,boxW:NW,boxH:NH});fitView();refresh(true);toast('Ordenado por flujo de la señal');});

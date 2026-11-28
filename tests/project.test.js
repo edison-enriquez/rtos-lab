@@ -78,3 +78,26 @@ test('zip: cabeceras, CRC y directorio central válidos',()=>{
   const crc=require('node:zlib').crc32?require('node:zlib').crc32(Buffer.from(files[0].text)):null;if(crc!=null)assert.strictEqual(dv.getUint32(14,true),crc>>>0);
   assert.strictEqual(Buffer.from(z.slice(30,36)).toString(),'main.c');
 });
+
+test('hardware: tipo deducido de diseños anteriores y resumen del periférico',()=>{
+  assert.strictEqual(R.hwType({name:'EEPROM I2C',p:{bus:'I2C'}}),'i2c');
+  assert.strictEqual(R.hwType({name:'IWDG',p:{bus:'IWDG'}}),'wdt');
+  assert.strictEqual(R.hwType({name:'X',p:{type:'adc',bus:'SPI'}}),'adc','el tipo elegido manda sobre el texto antiguo');
+  assert.strictEqual(R.hwType({name:'Cosa',p:{bus:'???'}}),'other');
+  assert.strictEqual(R.hwSummary({name:'UART1',p:{type:'uart',baud:9600}}),'UART · 9600 Bd');
+});
+test('hardware: periodo típico de cada interrupción',()=>{
+  const ev=(t,id)=>R.HW[t].irqs.find(q=>q.id===id);
+  assert.ok(Math.abs(ev('uart','rxne').per({baud:115200})-0.0868)<0.0001,'10 bits por byte');
+  assert.strictEqual(ev('adc','eoc').per({fs:2000}),0.5);
+  assert.strictEqual(ev('adc','half').per({fs:1000,buf:256}),256);
+  assert.strictEqual(ev('adc','half').per({fs:1000,buf:0}),0,'sin DMA no hay periodo');
+  assert.strictEqual(ev('timer','upd').per({hz:100}),10);
+  for(const k of Object.keys(R.HW))for(const q of R.HW[k].irqs){assert.ok(q.id&&q.short&&q.label&&q.desc,k+'.'+q.id);if(q.per)assert.ok(typeof q.why({})==='string');}
+});
+test('hardware: el origen de la ISR aparece en el código y no rompe el linter',()=>{
+  const {S,C}=load('fixture_nodo_mqtt.json');const i=S.nodes.find(n=>n.name==='UART_IDLE');i.p.hw='uart';i.p.ev='idle';
+  assert.strictEqual(R.isrEvent(i).ev.short,'IDLE');
+  for(const rtos of ['freertos','zephyr']){S.cfg.rtos=rtos;const code=C.genCode();assert.match(code,/limpiar la bandera de la interrupción \(UART: Línea inactiva \(IDLE\)\)/);assert.deepStrictEqual(R.lintC(code),[]);}
+  i.p.ev='noexiste';assert.strictEqual(R.isrEvent(i),null);
+});
