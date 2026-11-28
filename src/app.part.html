@@ -36,6 +36,23 @@ const ICON={
  sbuf:'<rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7.5 7v10M12 7v10M16.5 7v10"/>',
  timer:'<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.8 1.8M9.5 2.5h5"/>',
  periph:'<rect x="6" y="6" width="12" height="12" rx="2.5"/><path d="M9.5 2.5V6M14.5 2.5V6M9.5 18v3.5M14.5 18v3.5M2.5 9.5H6M2.5 14.5H6M18 9.5h3.5M18 14.5h3.5"/>'};
+/* un icono por tipo de hardware */
+const HWICON={
+  gpio:'<circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6M5 12h1M18 12h1"/>',
+  uart:'<path d="M4 9h14l-3-3M20 15H6l3 3"/>',
+  spi:'<rect x="3" y="6" width="6" height="12" rx="1.5"/><rect x="15" y="6" width="6" height="12" rx="1.5"/><path d="M9 9h6M9 12h6M9 15h6"/>',
+  i2c:'<path d="M3 8h18M3 16h18M8 8v4M16 16v-4"/><circle cx="8" cy="13.2" r="1.2"/><circle cx="16" cy="10.8" r="1.2"/>',
+  adc:'<path d="M2 12c2-7 4-7 6 0s4 7 6 0"/><path d="M17 17V9M21 17v-5"/>',
+  dac:'<path d="M3 18h4v-4h4v-4h4V6h6"/>',
+  timer:'<circle cx="12" cy="13" r="7"/><path d="M12 9v4l2.5 2M9 3h6"/>',
+  pwm:'<path d="M3 16h4V8h4v8h5V8h2v8h3"/>',
+  can:'<path d="M3 12h18M7 12V6M12 12v6M17 12V6"/><circle cx="7" cy="5" r="1"/><circle cx="12" cy="19" r="1"/><circle cx="17" cy="5" r="1"/>',
+  usb:'<path d="M12 4v13M12 4l-2 3M12 4l2 3M7 9v3l5 3M17 8v3l-5 3"/><circle cx="12" cy="19" r="2"/>',
+  radio:'<path d="M4.5 9.5a11 11 0 0 1 15 0M7.5 13a6.5 6.5 0 0 1 9 0"/><circle cx="12" cy="17" r="1.4"/>',
+  rtc:'<rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M9 3v4M15 3v4M12 13v3l2 1"/>',
+  wdt:'<path d="M12 3l8 3v6c0 5-3.4 8-8 9-4.6-1-8-4-8-9V6z"/><path d="M12 9v4l2.5 1.5"/>',
+  mem:'<path d="M7 4h8l3 3v13H7z"/><path d="M10 4v4M13 4v4M10 15h5"/>'};
+const hwIco=n=>HWICON[RTOS.hwType(n)]||ICON.periph;
 const icoSVG=k=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+ICON[k]+'</svg>';
 const tileHTML=k=>'<span class="tile" style="background:color-mix(in srgb,var(--k-'+k+') 16%,transparent);color:var(--k-'+k+')">'+icoSVG(k)+'</span>';
 const trunc=(s,n)=>s.length>n?s.slice(0,n-1)+'…':s;
@@ -72,7 +89,7 @@ function draw(){
     if(sel||pend||hl||valid)el('rect',{x:-4,y:-4,width:NW+8,height:NH+8,rx:20,fill:'none',stroke:valid?'var(--ok)':'var(--accent)','stroke-width':2,'stroke-opacity':sel||pend||valid?1:.55},ng);
     el('rect',{width:NW,height:NH,rx:16,fill:'var(--node)',stroke:n.p.daemon?'var(--faint)':'var(--line)','stroke-dasharray':n.p.daemon?'4 3':'',filter:'url(#nsh)'},ng);
     el('rect',{x:12,y:14,width:36,height:36,rx:11,fill:kc,'fill-opacity':.16},ng);
-    const ig=el('g',{transform:'translate(20,22) scale(.8333)',fill:'none',stroke:kc,'stroke-width':2.2,'stroke-linecap':'round','stroke-linejoin':'round',style:'color:'+kc},ng);ig.innerHTML=ICON[tick?'timer':n.kind];
+    const ig=el('g',{transform:'translate(20,22) scale(.8333)',fill:'none',stroke:kc,'stroke-width':2.2,'stroke-linecap':'round','stroke-linejoin':'round',style:'color:'+kc},ng);ig.innerHTML=n.kind==='periph'?hwIco(n):ICON[tick?'timer':n.kind];
     el('text',{x:58,y:21,class:'ntype',style:'fill:'+kc},ng).textContent=typeLine(n);
     el('text',{x:58,y:38,class:'nlabel'},ng).textContent=trunc(n.name,18);
     el('text',{x:58,y:53,class:'nsub'},ng).textContent=trunc(sub(n),21);
@@ -389,7 +406,7 @@ function renderProps(){
     box.innerHTML='<div class="ihead">'+tileHTML(a.kind)+'<div><b>'+esc(a.name)+' → '+esc(b.name)+'</b><small>Conexión · '+EK[k].label+'</small></div></div><p class="note">'+esc(api)+'</p>'+(k==='lock'?(a.p.steps?'<div class="field"><label>Sección crítica</label><div class="derived">'+fms(+e.cs||0)+' · sale de los pasos de '+esc(a.name)+'</div></div>':field('Sección crítica (ms)','cs',e.cs)):'')+(k==='notify'?field('Modo en la tarea','mode',e.mode||'binary','select',[['binary','Binario: ulTaskNotifyTake(pdTRUE)'],['count','Contador: ulTaskNotifyTake(pdFALSE)']]):'')+(k==='setbits'?field('Bits','bits',e.bits||'0x01','text'):'');
     box.querySelectorAll('[data-k]').forEach(i=>i.addEventListener('input',()=>{e[i.dataset.k]=parseVal(i);refresh(true);}));lockFields(box,'edge');return;}
   const n=byId(S.sel.id);if(!n){S.sel=null;return renderProps();}
-  let h='<div class="ihead">'+(isTick(n)?tileHTML('isr').replace(ICON.isr,ICON.timer):tileHTML(n.kind))+'<div><b>'+esc(n.name)+'</b><small>'+esc(isTick(n)?(ZEPU()?'Reloj del sistema (ISR)':'Tick del RTOS (ISR)'):typeLabel(n))+(n.p.daemon?' · daemon de timers':'')+'</small></div></div>'+field('Nombre','name',n.name,'text');
+  let h='<div class="ihead">'+(isTick(n)?tileHTML('isr').replace(ICON.isr,ICON.timer):n.kind==='periph'?tileHTML('periph').replace(ICON.periph,hwIco(n)):tileHTML(n.kind))+'<div><b>'+esc(n.name)+'</b><small>'+esc(isTick(n)?(ZEPU()?'Reloj del sistema (ISR)':'Tick del RTOS (ISR)'):typeLabel(n))+(n.p.daemon?' · daemon de timers':'')+'</small></div></div>'+field('Nombre','name',n.name,'text');
   if(n.kind==='task'){h+=field('Prioridad'+(n.p.daemon?' (configTIMER_TASK_PRIORITY)':''),'prio',n.p.prio);if(ZEPU()){const pm=S.nodes.filter(x=>x.kind==='task').reduce((m,x)=>Math.max(m,+x.p.prio),0);h+='<div class="derived">En Zephyr: K_PRIO_PREEMPT('+(pm-(+n.p.prio))+') · ahí un número menor es más urgente</div>';}
     if(!n.p.daemon)h+=field('Activación','act',n.p.act||'auto','select',[['auto','Según conexiones'],['periodic','Periódica (vTaskDelayUntil)']]);
     const periodic=!n.p.daemon&&actLabel(n)==='periodic';
@@ -580,13 +597,13 @@ function gotoNode(id){const n=byId(id);if(!n)return;S.sel={type:'node',id};S.hl=
 const BL=[['task','Tarea','Hace el trabajo'],['isr','ISR','Responde al hardware'],['queue','Cola','Pasa datos copiados'],['sem','Semáforo','Señal sin datos'],['mutex','Mutex','Recurso compartido'],['evgroup','Grupo de eventos','Varias condiciones'],['sbuf','Stream buffer','Flujo de bytes'],['timer','Timer de software','Retardos y periodos'],['periph','Periférico','Hardware que se usa']];
 function renderSideBlocks(){const open=(()=>{try{const v=localStorage.getItem('rtos-pats');return v==null?innerHeight>=740:v!=='0';}catch(_){return true;}})();
   $('#side-blocks').innerHTML='<div class="sh">Bloques</div>'+BL.map(b=>'<button class="blk" data-add="'+b[0]+'" title="'+esc(b[1]+': '+b[2])+'">'+tileHTML(b[0])+'<span>'+b[1]+'</span></button>').join('')+
-  '<details class="sec" id="hwSec"><summary class="sh" title="Periféricos por tipo, con sus parámetros e interrupciones">Hardware<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></summary><div class="hwgrid">'+Object.keys(RTOS.HW).filter(k=>k!=='other').map(k=>'<button class="blk pat" data-hw="'+k+'" title="'+esc(RTOS.HW[k].desc+(RTOS.HW[k].irqs.length?' Interrupciones: '+RTOS.HW[k].irqs.map(q=>q.short).join(', ')+'.':''))+'"><span class="dot">'+icoSVG('periph')+'</span><span>'+esc(RTOS.HW[k].label.split(' (')[0].replace(' de hardware',''))+'</span></button>').join('')+'</div></details>'+
+  '<details class="sec" id="hwSec"><summary class="sh" title="Periféricos por tipo, con sus parámetros e interrupciones">Hardware<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></summary><div class="hwgrid">'+Object.keys(RTOS.HW).filter(k=>k!=='other').map(k=>'<button class="blk pat" data-hw="'+k+'" title="'+esc(RTOS.HW[k].desc+(RTOS.HW[k].irqs.length?' Interrupciones: '+RTOS.HW[k].irqs.map(q=>q.short).join(', ')+'.':''))+'"><span class="dot">'+icoSVG('periph').replace(ICON.periph,HWICON[k]||ICON.periph)+'</span><span>'+esc(RTOS.HW[k].label.split(' (')[0].replace(' de hardware',''))+'</span></button>').join('')+'</div></details>'+
   '<details class="sec" id="patSec"'+(open?' open':'')+'><summary class="sh">Patrones<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></summary>'+Object.keys(PAT).map(k=>'<button class="blk pat" data-pat="'+k+'" title="'+esc(PAT[k].desc)+'"><span class="dot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span>'+esc(PAT[k].label)+'</span></button>').join('')+'</details>';
   $('#patSec').addEventListener('toggle',e=>{try{localStorage.setItem('rtos-pats',e.currentTarget.open?'1':'0');}catch(_){}if(e.currentTarget.open)$('#hwSec').open=false;});
   $('#hwSec').addEventListener('toggle',e=>{if(e.currentTarget.open)$('#patSec').open=false;});}
 function renderOutline(){const box=$('#side-outline');if(!box.classList.contains('active'))return;
   const g=Object.keys(KIND).map(k=>{const ns=S.nodes.filter(n=>n.kind===k);if(!ns.length)return '';
-    return '<div class="sh">'+KIND[k].label+'<span class="grow"></span>'+ns.length+'</div>'+ns.map(n=>'<button class="blk" data-goto="'+n.id+'" aria-current="'+!!(S.sel&&S.sel.id===n.id)+'">'+tileHTML(k)+'<span>'+esc(n.name)+(A.bad.has(n.id)?' <span class="bad">●</span>':A.warn.has(n.id)?' <span class="warn">●</span>':'')+'<small>'+esc(sub(n))+'</small></span></button>').join('');}).join('');
+    return '<div class="sh">'+KIND[k].label+'<span class="grow"></span>'+ns.length+'</div>'+ns.map(n=>'<button class="blk" data-goto="'+n.id+'" aria-current="'+!!(S.sel&&S.sel.id===n.id)+'">'+(k==='periph'?tileHTML('periph').replace(ICON.periph,hwIco(n)):tileHTML(k))+'<span>'+esc(n.name)+(A.bad.has(n.id)?' <span class="bad">●</span>':A.warn.has(n.id)?' <span class="warn">●</span>':'')+'<small>'+esc(sub(n))+'</small></span></button>').join('');}).join('');
   box.innerHTML=g||'<p class="note" style="padding:8px">Diseño vacío.</p>';}
 function renderCfg(){const f=(l,k,v,help)=>'<div class="field" style="grid-template-columns:1fr"><label for="cfg-'+k+'">'+l+'</label><input id="cfg-'+k+'" data-cfg="'+k+'" type="number" step="any" value="'+esc(v)+'"></div>'+(help?'<p class="note">'+help+'</p>':'');
   const zp=ZEPU();$('#side-cfg').innerHTML='<div class="sh">Configuración del RTOS</div><div style="display:flex;flex-direction:column;gap:10px;padding:0 6px"><div class="field" style="grid-template-columns:1fr"><label for="cfg-rtos">RTOS</label><select id="cfg-rtos" data-cfgsel="rtos"><option value="freertos"'+(zp?'':' selected')+'>FreeRTOS</option><option value="zephyr"'+(zp?' selected':'')+'>Zephyr</option></select></div>'+

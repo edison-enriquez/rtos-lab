@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RTOS Lab · Diseño de firmware</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Crect width=%2264%22 height=%2264%22 rx=%2215%22 fill=%22%231A73E8%22/%3E%3Cg fill=%22none%22 stroke=%22%23fff%22 stroke-width=%224.5%22 stroke-linecap=%22round%22%3E%3Crect x=%2220%22 y=%2220%22 width=%2224%22 height=%2224%22 rx=%226%22/%3E%3Cpath d=%22M26 10v8M38 10v8M26 46v8M38 46v8M10 26h8M10 38h8M46 26h8M46 38h8%22/%3E%3C/g%3E%3Ccircle cx=%2232%22 cy=%2232%22 r=%224%22 fill=%22%23fff%22/%3E%3C/svg%3E">
+<meta name="theme-color" content="#1A73E8">
 <script>try{const t=localStorage.getItem('rtos-theme');document.documentElement.dataset.theme=t||(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');}catch(_){document.documentElement.dataset.theme='dark';}</script>
 <style>
 /* VOICE: herramienta de ingeniería tranquila; nada grita salvo los problemas.
@@ -100,7 +102,7 @@ header>*{flex:none}
 .blk>span:last-child{overflow:hidden;text-overflow:ellipsis}
 .hwgrid{display:grid;grid-template-columns:1fr 1fr;gap:1px}.hwgrid .blk{gap:4px;padding:0 4px}.hwgrid .dot{width:22px}
 .blk.pat{height:28px;font-weight:400;color:var(--muted)}.blk.pat:hover{color:var(--ink)}
-.blk .dot{width:26px;display:grid;place-items:center;flex:none;color:var(--faint)}.blk .dot svg{width:14px;height:14px}
+.blk .dot{width:26px;display:grid;place-items:center;flex:none;color:var(--faint)}.blk .dot svg{width:14px;height:14px}.hwgrid .dot{color:var(--k-periph)}.hwgrid .dot svg{width:16px;height:16px}
 details.sec>summary{list-style:none;cursor:pointer;user-select:none}details.sec>summary::-webkit-details-marker{display:none}
 .chev{width:14px;height:14px;margin-left:auto;transition:transform .15s;flex:none}details[open]>summary .chev{transform:rotate(90deg)}
 details.sec{display:flex;flex-direction:column;gap:1px}
