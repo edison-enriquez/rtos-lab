@@ -6,7 +6,7 @@ const NS='http://www.w3.org/2000/svg';
 const NW=200,NH=64;
 const {KIND,PRIOC,r2,fms,SRC,OBJ,EK,edgeKind,whyNot,CFG0,TPL,clone,DEF,cid,SAMPLE,SAMPLE2,measure,stat,traceDerive,traceAnalyze,fmt}=RTOS;
 /* ---------- estado ---------- */
-const S={nodes:[],edges:[],cfg:clone(CFG0),sel:null,connect:false,pendingFrom:null,view:{x:0,y:0,k:1},trace:null,traceName:'',hl:new Set()};
+const S={nodes:[],edges:[],cfg:clone(CFG0),sel:null,connect:false,pendingFrom:null,view:{x:0,y:0,k:1},trace:null,traceName:'',hl:new Set(),grp:new Set()};
 const CORE=RTOS.createCore(S);
 const {isTick,nid,byId,kindOf,outs,ins,daemonNeeded,daemon,rate,TM,TSRC,Tof,actLabel,analyze,genCode,parseC,layout,derivedSteps,stepsOf,modelOf,syncSteps,stepLabel,lockEdges,outEdges,simulateDesign}=CORE;
 function save(){if(typeof RT!=='undefined'&&RT)return;try{localStorage.setItem('rtos-design-v2',JSON.stringify({nodes:S.nodes,edges:S.edges,cfg:S.cfg}));}catch(_){}}
@@ -67,7 +67,7 @@ function draw(){
   const selN=S.sel&&S.sel.type==='node'?byId(S.sel.id):null,driven=isTick(selN)?new Set(S.nodes.filter(x=>(x.kind==='task'&&(x.p.daemon||actLabel(x)==='periodic'))||x.kind==='timer').map(x=>x.id)):null;
   if(driven)driven.forEach(id=>{const o=byId(id),p={x:selN.x+NW,y:selN.y+NH/2},q={x:o.x,y:o.y+NH/2};el('path',{d:curve(p,q),fill:'none',stroke:'var(--k-isr)','stroke-opacity':.55,'stroke-width':1.3,'stroke-dasharray':'2 4','pointer-events':'none'},g);});
   S.nodes.forEach(n=>{const valid=lsrc&&n!==lsrc&&edgeKind(lsrc,n);const ng=el('g',{transform:'translate('+n.x+','+n.y+')','data-node':n.id,style:'cursor:grab',opacity:lsrc&&n!==lsrc&&!valid?0.3:1},g);
-    const sel=S.sel&&S.sel.type==='node'&&S.sel.id===n.id,pend=S.pendingFrom===n.id,hl=S.hl.has(n.id)||!!(driven&&driven.has(n.id)),bad=A.bad.has(n.id),warn=A.warn.has(n.id);
+    const sel=S.sel&&S.sel.type==='node'&&S.sel.id===n.id,pend=S.pendingFrom===n.id,hl=S.hl.has(n.id)||S.grp.has(n.id)||!!(driven&&driven.has(n.id)),bad=A.bad.has(n.id),warn=A.warn.has(n.id);
     const tick=isTick(n),kc='var(--k-'+n.kind+')';
     if(sel||pend||hl||valid)el('rect',{x:-4,y:-4,width:NW+8,height:NH+8,rx:20,fill:'none',stroke:valid?'var(--ok)':'var(--accent)','stroke-width':2,'stroke-opacity':sel||pend||valid?1:.55},ng);
     el('rect',{width:NW,height:NH,rx:16,fill:'var(--node)',stroke:n.p.daemon?'var(--faint)':'var(--line)','stroke-dasharray':n.p.daemon?'4 3':'',filter:'url(#nsh)'},ng);
@@ -99,29 +99,32 @@ function sub(n){const p=n.p,T=TM[n.id];
 /* ---------- interacción ---------- */
 function toWorld(cx,cy){const r=svg.getBoundingClientRect();return {x:(cx-r.left-S.view.x)/S.view.k,y:(cy-r.top-S.view.y)/S.view.k};}
 let drag=null,lastTap=null;
-function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display='none',3200);}
+function toast(m,act){const t=$('#toast');t.textContent=m;if(act){const b=document.createElement('button');b.className='tact';b.textContent=act.label;b.addEventListener('click',ev=>{ev.stopPropagation();t.style.display='none';act.fn();});b.addEventListener('pointerdown',ev=>ev.stopPropagation());t.appendChild(b);}t.style.display=act?'flex':'block';clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display='none',act?7000:3200);}
+const UNDO={label:'Deshacer',fn:()=>undo()};
 function tryConnect(fromId,toId){if(fromId===toId)return;if(!guard('struct','cambiar las conexiones'))return;const a=byId(fromId),b=byId(toId),k=edgeKind(a,b);
   if(!k){toast(whyNot(a,b));return;}
   if(S.edges.some(e=>e.from===fromId&&e.to===toId)){toast('Esa conexión ya existe');return;}
   const e={id:nid('e'),from:fromId,to:toId};if(k==='lock')e.cs=1;if(k==='notify')e.mode='binary';if(k==='setbits')e.bits='0x01';S.edges.push(e);S.sel={type:'edge',id:e.id};refresh();}
 svg.addEventListener('pointerdown',ev=>{
   const portEl=ev.target.closest('[data-port]'),nodeEl=ev.target.closest('[data-node]'),edgeEl=ev.target.closest('[data-edge]');
-  svg.setPointerCapture(ev.pointerId);S.hl=new Set();
+  svg.setPointerCapture(ev.pointerId);S.hl=new Set();if(!ev.shiftKey&&!(nodeEl&&S.grp.has(nodeEl.dataset.node)))S.grp=new Set();
   if(portEl&&!S.connect){const n=byId(portEl.dataset.port),p=port(n,'out');drag={mode:'link',from:n.id};S.linkFrom=n.id;S.tmpLine={x1:p.x,y1:p.y,x2:p.x,y2:p.y};return;}
   if(nodeEl){const id=nodeEl.dataset.node;
     if(S.connect){if(!S.pendingFrom){S.pendingFrom=id;draw();toast('Ahora toca el destino');}else{const f=S.pendingFrom;S.pendingFrom=null;tryConnect(f,id);draw();}return;}
     const n=byId(id),w=toWorld(ev.clientX,ev.clientY);drag={mode:'node',id,dx:w.x-n.x,dy:w.y-n.y,moved:false,sx:ev.clientX,sy:ev.clientY};
+    if(ev.shiftKey){if(!S.grp.size&&S.sel&&S.sel.type==='node'&&S.sel.id!==id)S.grp.add(S.sel.id);if(S.grp.has(id)&&S.grp.size>1)S.grp.delete(id);else S.grp.add(id);drag.shift=true;}
+    if(S.grp.has(id)&&S.grp.size>1)drag.grp=[...S.grp].filter(i=>i!==id).map(i=>byId(i)).filter(Boolean).map(m=>({m,x:m.x,y:m.y,ox:n.x,oy:n.y}));
     if(ev.pointerType!=='mouse'){const cx=ev.clientX,cy=ev.clientY;clearTimeout(S.lp);S.lp=setTimeout(()=>{if(drag&&drag.mode==='node'&&!drag.moved){drag=null;openMenu(n,cx,cy);}},550);}S.sel={type:'node',id};renderProps();draw();revealSel(true);return;}
   if(edgeEl){S.sel={type:'edge',id:edgeEl.dataset.edge};renderProps();draw();revealSel(true);return;}
   drag={mode:'pan',sx:ev.clientX,sy:ev.clientY,vx:S.view.x,vy:S.view.y,moved:false};});
 svg.addEventListener('pointermove',ev=>{if(!drag)return;
-  if(drag.mode==='node'){if(Math.abs(ev.clientX-drag.sx)+Math.abs(ev.clientY-drag.sy)<6&&!drag.moved)return;clearTimeout(S.lp);const n=byId(drag.id),w=toWorld(ev.clientX,ev.clientY);S.edges.forEach(e=>{if(e.via&&(e.from===n.id||e.to===n.id))delete e.via;});n.x=Math.round((w.x-drag.dx)/6)*6;n.y=Math.round((w.y-drag.dy)/6)*6;drag.moved=true;draw();}
+  if(drag.mode==='node'){if(Math.abs(ev.clientX-drag.sx)+Math.abs(ev.clientY-drag.sy)<6&&!drag.moved)return;clearTimeout(S.lp);const n=byId(drag.id),w=toWorld(ev.clientX,ev.clientY);S.edges.forEach(e=>{if(e.via&&(e.from===n.id||e.to===n.id))delete e.via;});n.x=Math.round((w.x-drag.dx)/6)*6;n.y=Math.round((w.y-drag.dy)/6)*6;if(drag.grp)drag.grp.forEach(g=>{g.m.x=g.x+n.x-g.ox;g.m.y=g.y+n.y-g.oy;S.edges.forEach(e=>{if(e.via&&(e.from===g.m.id||e.to===g.m.id))delete e.via;});});drag.moved=true;draw();}
   else if(drag.mode==='pan'){S.view.x=drag.vx+ev.clientX-drag.sx;S.view.y=drag.vy+ev.clientY-drag.sy;if(Math.abs(ev.clientX-drag.sx)+Math.abs(ev.clientY-drag.sy)>3)drag.moved=true;draw();}
   else if(drag.mode==='link'){const w=toWorld(ev.clientX,ev.clientY);S.tmpLine.x2=w.x;S.tmpLine.y2=w.y;draw();}});
 svg.addEventListener('pointerup',ev=>{clearTimeout(S.lp);if(!drag)return;
   if(drag.mode==='link'){const w=toWorld(ev.clientX,ev.clientY);if(Math.hypot(S.tmpLine.x2-S.tmpLine.x1,S.tmpLine.y2-S.tmpLine.y1)<6){const f=drag.from;S.tmpLine=null;S.linkFrom=null;drag=null;draw();openMenu(byId(f),ev.clientX,ev.clientY);return;}const tgt=S.nodes.find(n=>w.x>=n.x&&w.x<=n.x+NW&&w.y>=n.y&&w.y<=n.y+NH);S.tmpLine=null;S.linkFrom=null;if(tgt)tryConnect(drag.from,tgt.id);else draw();}
   else if(drag.mode==='node'&&drag.moved){save();pushHist();renderOutline();}
-  else if(drag.mode==='node'){const now=performance.now();if(lastTap&&lastTap.id===drag.id&&now-lastTap.t<400){lastTap=null;const id=drag.id;drag=null;if(byId(id).kind!=='task')setPanel('right',true);openTask(byId(id));return;}lastTap={id:drag.id,t:now};}
+  else if(drag.mode==='node'){if(!drag.shift&&S.grp.size){S.grp=new Set();draw();renderProps();}const now=performance.now();if(lastTap&&lastTap.id===drag.id&&now-lastTap.t<400){lastTap=null;const id=drag.id;drag=null;if(byId(id).kind!=='task')setPanel('right',true);openTask(byId(id));return;}lastTap={id:drag.id,t:now};}
   else if(drag.mode==='pan'&&!drag.moved){S.sel=null;renderProps();draw();revealSel(false);}
   drag=null;});
 svg.addEventListener('wheel',ev=>{ev.preventDefault();const r=svg.getBoundingClientRect(),cx=ev.clientX-r.left,cy=ev.clientY-r.top,k=Math.max(0.2,Math.min(2.5,S.view.k*(ev.deltaY>0?0.9:1.1)));
@@ -152,7 +155,7 @@ function insertPattern(key,anchor,at){if(!guard('struct','insertar patrones'))re
   const base=anchor?{x:anchor.x,y:anchor.y}:at;if(idx<0)idx=0;const made=ch.map((c,i)=>i===idx&&anchor?anchor:mk(c[0],c[1],base.x+(i-idx)*350,base.y,c[2]));
   for(let i=0;i+1<made.length;i++)link(made[i],made[i+1]);
   if(P.extra==='second'){const t2=mk('task','TaskB',made[0].x,made[0].y+NH+40,{prio:1,act:'periodic',T:100});link(t2,made[1]);made.push(t2);}
-  S.sel={type:'node',id:made[made.length-1].id};S.hl=new Set(made.map(m=>m.id));refresh();toast('Patrón insertado: '+P.label);}
+  const nu=made.filter(m=>m!==anchor);S.sel={type:'node',id:made[made.length-1].id};S.hl=new Set(made.map(m=>m.id));S.grp=new Set(nu.map(m=>m.id));{const r=svg.getBoundingClientRect(),v=S.view;if(!made.every(m=>m.x*v.k+v.x>=0&&m.y*v.k+v.y>=0&&(m.x+NW)*v.k+v.x<=r.width&&(m.y+NH)*v.k+v.y<=r.height))fitView();}refresh();toast('Patrón insertado: '+nu.length+' bloque'+(nu.length>1?'s':''),UNDO);}
 /* qué le compete a cada bloque en el clic derecho */
 const ACTF=k=>k==='notify'||k==='callback'?'notif':k;   // familia de activación: notificaciones se combinan; cola, semáforo, buffer o eventos no
 function actFams(t){return new Set(ins(t).map(x=>kindOf(x.e)).filter(k=>['notify','callback','recv','take','read','waitbits'].includes(k)).map(ACTF));}
@@ -354,7 +357,7 @@ function renderProps(){
   if(!S.sel){box.innerHTML='<div class="ihead"><span class="tile" style="background:var(--accentTint);color:var(--accentInk)">'+icoSVG('periph')+'</span><div><b>'+esc(projName())+'</b><small>Proyecto · '+RTN()+' · U '+(A?(A.U*100).toFixed(1):'0')+' %</small></div></div>'+
     '<div class="field"><label for="pName">Nombre</label><input id="pName" type="text" value="'+esc(projName())+'" maxlength="40" spellcheck="false"></div>'+
     '<p class="note">Selecciona un bloque o una conexión para editar sus propiedades.</p>'+summary()+
-    '<h2>Gestos</h2><div class="keys"><kbd>Clic derecho</kbd><span>opciones explicadas del bloque o del lienzo</span><kbd>Doble clic</kbd><span>detalle de la tarea</span><kbd>Arrastrar el punto</kbd><span>conectar dos bloques</span><kbd>Ctrl K</kbd><span>buscar bloque o problema</span><kbd>Ctrl B · J · I</kbd><span>ocultar lateral, inferior, propiedades</span></div>'+legend();return;}
+    '<h2>Gestos</h2><div class="keys"><kbd>Clic derecho</kbd><span>opciones explicadas del bloque o del lienzo</span><kbd>Doble clic</kbd><span>detalle de la tarea</span><kbd>Arrastrar el punto</kbd><span>conectar dos bloques</span><kbd>Shift + clic</kbd><span>seleccionar varios bloques</span><kbd>Ctrl Z</kbd><span>deshacer · Ctrl Shift Z rehace</span><kbd>Ctrl K</kbd><span>buscar bloque o problema</span><kbd>Ctrl B · J · I</kbd><span>ocultar lateral, inferior, propiedades</span></div>'+legend();return;}
   if(S.sel.type==='edge'){const e=S.edges.find(x=>x.id===S.sel.id);if(!e){S.sel=null;return renderProps();}const a=byId(e.from),b=byId(e.to),k=edgeKind(a,b),isr=a.kind==='isr';
     const api=ZEPU()?{notify:'k_sem_give(&notif_'+b.name+') → k_sem_take (límite '+(e.mode==='count'?'K_SEM_MAX_LIMIT':'1')+')',send:isr?'k_msgq_put(…, K_NO_WAIT): si está llena, el dato se pierde':'k_msgq_put(…, K_FOREVER)',recv:'k_msgq_get (bloquea hasta que llega un elemento: activa la tarea)',give:'k_sem_give',take:'k_sem_take (bloquea hasta la señal: activa la tarea)',lock:(b.p.type==='mutex'?'k_mutex_lock / k_mutex_unlock (herencia de prioridad)':'k_sem_take / k_sem_give como candado: SIN herencia'),setbits:'k_event_post: se aplica ahí mismo, también desde ISR',waitbits:'k_event_wait + k_event_clear (activa la tarea)',write:isr?'k_pipe_write(…, K_NO_WAIT)':'k_pipe_write(…, K_FOREVER)',read:'k_pipe_read(…, nivel, K_FOREVER): espera todos los bytes pedidos',start:'k_timer_start',callback:'El expiry de k_timer corre en contexto de ISR y da el k_sem de la tarea',use:'Acceso al periférico (documental)'}[k]:{notify:isr?'vTaskNotifyGiveFromISR → ulTaskNotifyTake':'xTaskNotifyGive → ulTaskNotifyTake',send:isr?'xQueueSendFromISR (nunca espera; si está llena descarta)':'xQueueSend',recv:'xQueueReceive (bloquea hasta que llega un elemento: activa la tarea)',give:isr?'xSemaphoreGiveFromISR':'xSemaphoreGive',take:'xSemaphoreTake (bloquea hasta la señal: activa la tarea)',lock:'xSemaphoreTake / xSemaphoreGive alrededor de la sección crítica',setbits:isr?'xEventGroupSetBitsFromISR: la aplica la tarea daemon de timers, con su latencia':'xEventGroupSetBits',waitbits:'xEventGroupWaitBits (activa la tarea)',write:isr?'xStreamBufferSendFromISR':'xStreamBufferSend',read:'xStreamBufferReceive (despierta al alcanzar el nivel de disparo)',start:isr?'xTimerStartFromISR':'xTimerStart',callback:'El callback corre en la daemon de timers y notifica a la tarea',use:'Acceso al periférico (documental)'}[k];
     box.innerHTML='<div class="ihead">'+tileHTML(a.kind)+'<div><b>'+esc(a.name)+' → '+esc(b.name)+'</b><small>Conexión · '+EK[k].label+'</small></div></div><p class="note">'+esc(api)+'</p>'+(k==='lock'?(a.p.steps?'<div class="field"><label>Sección crítica</label><div class="derived">'+fms(+e.cs||0)+' · sale de los pasos de '+esc(a.name)+'</div></div>':field('Sección crítica (ms)','cs',e.cs)):'')+(k==='notify'?field('Modo en la tarea','mode',e.mode||'binary','select',[['binary','Binario: ulTaskNotifyTake(pdTRUE)'],['count','Contador: ulTaskNotifyTake(pdFALSE)']]):'')+(k==='setbits'?field('Bits','bits',e.bits||'0x01','text'):'');
@@ -565,7 +568,8 @@ function applyPanels(){$('#body').classList.toggle('no-side',!PAN.side);$('#body
   const m=$('#bMin');m.setAttribute('aria-expanded',PAN.bottom);m.style.transform=PAN.bottom?'':'rotate(180deg)';m.setAttribute('aria-label',PAN.bottom?'Minimizar panel':'Abrir panel');
   if(!PAN.side)document.querySelectorAll('#rail [data-side]').forEach(b=>b.setAttribute('aria-pressed','false'));else{const act=document.querySelector('.side-view.active');if(act)document.querySelectorAll('#rail [data-side]').forEach(b=>b.setAttribute('aria-pressed','side-'+b.dataset.side===act.id));}
   updChip();}
-function updChip(){const c=$('#propChip');if(c)c.classList.toggle('show',!!S.sel);}
+function updChip(){const c=$('#propChip');if(c)c.classList.toggle('show',!!S.sel);queueMicrotask(grpBanner);}
+function grpBanner(){const o=$('#grpBan');if(o)o.remove();if(S.grp.size<2)return;const d=document.createElement('div');d.id='grpBan';d.className='note grp';d.innerHTML='<b>'+S.grp.size+' bloques seleccionados.</b> <kbd>Supr</kbd> los borra todos y arrastrar uno los mueve juntos. <kbd>Shift</kbd> + clic agrega o quita bloques.';$('#tab-props').prepend(d);}
 function showSide(v){const act=document.querySelector('.side-view.active');if(PAN.side&&act&&act.id==='side-'+v&&showSide.user){setPanel('side',false);return;}if(!PAN.side)setPanel('side',true);$('#side').classList.toggle('wide',v==='ruta');if(v==='ruta')renderRuta();document.querySelectorAll('#rail [data-side]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.side===v));document.querySelectorAll('.side-view').forEach(s=>s.classList.toggle('active',s.id==='side-'+v));if(v==='outline')renderOutline();if(v==='cfg')renderCfg();}
 document.querySelectorAll('#rail [data-side]').forEach(b=>b.addEventListener('click',()=>{showSide.user=true;showSide(b.dataset.side);showSide.user=false;}));
 $('#pSide').addEventListener('click',()=>setPanel('side'));$('#pRight').addEventListener('click',()=>setPanel('right'));$('#pBottom').addEventListener('click',()=>setPanel('bottom'));
@@ -628,7 +632,7 @@ function updUndo(){$('#bUndo').disabled=hi<=0;$('#bRedo').disabled=hi>=H.length-
 function commitHist(){const s=snap();if(H[hi]===s)return;H=H.slice(0,hi+1);H.push(s);if(H.length>100)H.shift();hi=H.length-1;updUndo();}
 function pushHist(){if(restoring)return;clearTimeout(histT);histT=setTimeout(commitHist,300);}
 function restore(s){const d=JSON.parse(s);restoring=true;S.nodes=d.nodes;S.edges=d.edges;S.cfg=d.cfg;
-  if(S.sel&&!(S.sel.type==='node'?byId(S.sel.id):S.edges.find(e=>e.id===S.sel.id)))S.sel=null;refresh();if($('#side-cfg').classList.contains('active'))renderCfg();restoring=false;updUndo();}
+  S.grp=new Set();if(S.sel&&!(S.sel.type==='node'?byId(S.sel.id):S.edges.find(e=>e.id===S.sel.id)))S.sel=null;refresh();if($('#side-cfg').classList.contains('active'))renderCfg();restoring=false;updUndo();}
 function undo(){clearTimeout(histT);commitHist();if(hi>0){hi--;restore(H[hi]);toast('Deshecho');}}
 function redo(){clearTimeout(histT);if(hi<H.length-1){hi++;restore(H[hi]);toast('Rehecho');}}
 $('#bUndo').addEventListener('click',undo);$('#bRedo').addEventListener('click',redo);
@@ -644,7 +648,10 @@ document.addEventListener('keydown',e=>{const t=e.target,typing=t.closest&&(t.cl
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();$('#q').focus();return;}
   if(e.altKey&&e.key.toLowerCase()==='z'){e.preventDefault();setWrap(!WRAP());return;}
   if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey){const k={b:'side',j:'bottom',i:'right'}[e.key.toLowerCase()];if(k&&!(typing&&k==='right')){e.preventDefault();setPanel(k);return;}}
-  if(typing)return;
+  if(typing){const zy=(e.ctrlKey||e.metaKey)&&!e.altKey&&(e.key.toLowerCase()==='z'||e.key.toLowerCase()==='y');
+    // en un campo sin cambios pendientes (o una lista), Ctrl+Z deshace el diseño en vez de no hacer nada
+    const free=zy&&!t.closest('textarea,[contenteditable],.monaco-editor')&&!document.querySelector('.scrim[style*="flex"]')&&(t.tagName==='SELECT'||(t.tagName==='INPUT'&&t.value===t.defaultValue));
+    if(!free)return;t.blur();}
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo();return;}
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault();redo();return;}
   if((e.key==='Delete'||e.key==='Backspace')&&S.sel&&!document.querySelector('.scrim[style*="flex"]')){e.preventDefault();$('#bDel').click();}});
@@ -772,7 +779,7 @@ function refresh(keepFocus){const ae=document.activeElement,inTask=ae&&ae.closes
   if(S.traceSim)S.traceStale=true;
   $('#rtosSel').value=S.cfg.rtos||'freertos';$('#codeSub').textContent='generado · '+RTN();renderAna();renderProblems();renderOutline();if(typeof RT!=='undefined'&&RT)renderRetoTests();if($('#side-cfg').classList.contains('active')&&!(ae&&ae.closest&&ae.closest('#side-cfg')))renderCfg();renderStatus();renderQ();$('#code').textContent=genCode();syncEditors();document.title=projName()+' · RTOS Lab';{const o=document.querySelector('#tpl option[value=custom]');if(o)o.textContent=projName();}renderCmp();save();pushHist();}
 $('#bConnect').addEventListener('click',e=>{S.connect=!S.connect;S.pendingFrom=null;e.currentTarget.classList.toggle('on',S.connect);toast(S.connect?'Toca el nodo origen':'Modo conectar desactivado');draw();});
-$('#bDel').addEventListener('click',()=>{if(!S.sel)return toast('Nada seleccionado');if(!guard('struct','borrar bloques ni conexiones'))return;if(S.sel.type==='node'){const n=byId(S.sel.id);if(n&&n.p.daemon)return toast('La daemon desaparece sola cuando no hay timers ni eventos desde ISR');S.nodes=S.nodes.filter(n=>n.id!==S.sel.id);S.edges=S.edges.filter(e=>e.from!==S.sel.id&&e.to!==S.sel.id);}else S.edges=S.edges.filter(e=>e.id!==S.sel.id);S.sel=null;refresh();});
+$('#bDel').addEventListener('click',()=>{if(!S.sel)return toast('Nada seleccionado');if(!guard('struct','borrar bloques ni conexiones'))return;let msg='Conexión borrada';if(S.sel.type==='node'){const ids=new Set(S.grp.size>1&&S.grp.has(S.sel.id)?[...S.grp]:[S.sel.id]);[...ids].forEach(i=>{const n=byId(i);if(!n||n.p.daemon)ids.delete(i);});if(!ids.size)return toast('La daemon desaparece sola cuando no hay timers ni eventos desde ISR');S.nodes=S.nodes.filter(n=>!ids.has(n.id));S.edges=S.edges.filter(e=>!ids.has(e.from)&&!ids.has(e.to));msg=ids.size>1?ids.size+' bloques borrados':'Bloque borrado';}else S.edges=S.edges.filter(e=>e.id!==S.sel.id);S.sel=null;S.grp=new Set();refresh();toast(msg,UNDO);});
 $('#bLayout').addEventListener('click',()=>{layout(S.nodes,S.edges,{colW:350,boxW:NW,boxH:NH});fitView();refresh(true);toast('Ordenado por flujo de la señal');});
 $('#tpl').addEventListener('change',e=>{if(RT){toast('Sal del reto para cambiar de plantilla');e.target.value='custom';return;}setDesign(spread(clone(TPL[e.target.value])));if(S.trace)runSim(false);});
 $('#bExport').addEventListener('click',()=>{saveFile(slug()+'.json',designJSON(),'application/json',()=>showText('Diseño (JSON)',designJSON())).then(ok=>{if(ok)toast('Diseño exportado');});});

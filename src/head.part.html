@@ -130,6 +130,9 @@ details.sec{display:flex;flex-direction:column;gap:1px}
 #propChip{position:absolute;right:12px;top:12px;z-index:3;display:none;background:var(--surface);box-shadow:var(--float);border-radius:12px;height:32px}
 #body.no-right #propChip.show{display:inline-flex}
 #toast{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:var(--surface);box-shadow:var(--float);border-radius:12px;padding:8px 14px;display:none;z-index:5;max-width:90%}
+#toast{align-items:center;gap:10px;white-space:nowrap}
+#toast .tact{height:26px;padding:0 10px;border-radius:8px;background:var(--accentTint);color:var(--accentInk);box-shadow:none;font-weight:600}
+.note.grp{padding:10px 12px;border-radius:12px;background:var(--accentTint);color:var(--ink)}.note.grp kbd{font:11px var(--sans);border-radius:6px;padding:1px 6px;background:var(--surface)}
 #codePane{display:flex;flex-direction:column;border-radius:18px;overflow:hidden;min-height:200px;container-type:inline-size}
 @container (max-width:560px){#codeSub,#lintSum>span:not(.badge){display:none}}
 #bWrap[aria-pressed=true]{color:var(--accentInk);background:var(--accentTint)}
