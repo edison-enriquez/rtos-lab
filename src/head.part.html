@@ -314,6 +314,58 @@ svg text{font-family:var(--sans)}
 .irq>div{flex:1;display:flex;flex-direction:column;gap:3px}.irq b{font-size:13px;font-weight:600}.irq small{font-size:12px;color:var(--muted);line-height:1.4}.irq small.per{color:var(--accentInk)}
 .irq>button{flex:none;height:28px;padding:0 10px;border-radius:9px;font-size:12px}
 .tip button{height:24px;padding:0 9px;border-radius:8px;font-size:12px;margin-left:4px}
+/* proyectos y versiones */
+.badge.info{background:var(--accentTint);color:var(--accentInk)}
+.vin{height:32px;border:0;border-radius:10px;background:var(--raised);box-shadow:var(--hair);color:var(--ink);padding:0 10px;font-size:13px}
+.vin:hover{background:var(--sel)}
+#tab-ver{container-type:inline-size}
+#verRow{flex-wrap:nowrap;flex:none}#verRow>*{flex:none}#verRow>.grow{flex:1}#verRow>#verName{flex:0 1 260px}
+#verRow .lf input{margin:0;accent-color:var(--accent)}
+#verList,#prjList{display:flex;flex-direction:column;gap:6px}
+.vrow{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:7px 10px 7px 6px;border-radius:14px;background:var(--raised);flex:none}
+.vrow.cur{background:var(--accentTint)}
+.vrow .vtog{width:28px;height:28px;color:var(--faint)}.vrow .vtog[aria-pressed=true]{color:var(--accentInk)}.vrow .vtog[aria-pressed=true] svg{fill:currentColor}
+.vmain{display:flex;flex-direction:column;gap:4px}
+.vhead{display:flex;align-items:center;gap:8px}
+.vname{height:22px;padding:0 5px;margin-left:-5px;border-radius:7px;background:none;box-shadow:none;font-size:13px;font-weight:600;flex:0 1 auto;display:block;overflow:hidden;text-overflow:ellipsis;text-align:left}
+span.vname{line-height:22px;white-space:nowrap}button.vname:hover{background:var(--sel)}
+.vren{height:26px;flex:1;background:var(--surface);font-weight:600}
+.vwhy{border-radius:9px;padding:0 7px;font-size:11px;line-height:18px;font-weight:600;white-space:nowrap;flex:none;background:var(--accentTint);color:var(--accentInk)}
+.vwhy.auto{background:var(--surface);color:var(--muted);font-weight:500}
+.vwhen{color:var(--faint);font-size:11px;white-space:nowrap;flex:none}
+.vmeta{display:flex;flex-wrap:wrap;gap:4px;align-items:center}.vmeta .badge{line-height:18px;padding:0 7px;white-space:nowrap}
+.vchip{border-radius:9px;padding:0 7px;font-size:11px;line-height:18px;font-weight:500;background:var(--surface);color:var(--muted);white-space:nowrap}
+.pmeta{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vacts{display:flex;gap:4px;align-items:center}
+.vacts button{height:28px;padding:0 10px;border-radius:9px;font-size:12px;background:var(--surface)}.vacts button:hover{background:var(--sel)}.vacts button.ico{width:28px;padding:0}.vacts button.primary{background:var(--accent)}
+.vacts svg{width:14px;height:14px}
+@container (max-width:780px){.vacts .lbl{display:none}.vacts button.il{width:28px;padding:0;justify-content:center}}
+.vempty{padding:6px 8px 2px}.vempty b{color:var(--ink);font-size:13px;font-weight:600}.vempty p{margin:0;max-width:640px;font-size:12px;line-height:1.5}
+#prjWrap .dlg{height:min(640px,90vh)}
+#prjTools{flex-wrap:nowrap}#prjSearch{display:flex;flex:1;background:var(--raised)}#prjSort{flex:none}
+#prjList{flex:1;min-height:0;overflow:auto;padding:1px}
+#prjMsg{display:none;align-items:center;gap:10px;padding:8px 12px;border-radius:12px;background:var(--accentTint);font-size:13px}#prjMsg.show{display:flex}
+#prjMsg button{height:26px;padding:0 10px;border-radius:8px;background:var(--surface);color:var(--accentInk);font-weight:600;margin-left:auto}
+#cmpWrap .dlg{width:min(1240px,100%);height:min(780px,92vh);padding:0;gap:0;overflow:hidden}
+#cmpWrap .top{padding:12px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+#cmpWith{max-width:300px;text-overflow:ellipsis}
+#cmpBody{display:grid;grid-template-columns:340px minmax(0,1fr);min-height:0;flex:1}
+#cmpSum{overflow:auto;padding:14px 16px 18px;display:flex;flex-direction:column;gap:10px;border-right:1px solid var(--line);min-height:0}#cmpSum>*{flex:none}
+#cmpCode{display:flex;flex-direction:column;min-height:0}
+#cmpCodeHead{display:flex;align-items:center;gap:10px;padding:0 12px 0 16px;min-height:40px;border-bottom:1px solid var(--line);font-size:12px;color:var(--muted);flex:none}
+#cmpCodeHead>span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#cmpCodeHead b{color:var(--ink);font-family:var(--mono);font-weight:500}#cmpCodeHead .cstat{flex:none;display:inline-flex;gap:4px;overflow:visible}
+#cmpDiff{flex:1;min-height:0;overflow:hidden}
+.ldiff{height:100%;min-height:0;border-radius:0;line-height:20px}.ldiff span{display:block;padding:0 6px}.ldiff .la{background:var(--okT)}.ldiff .lr{background:var(--badT)}
+.cft{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:start;padding:10px 12px;border-radius:14px;background:var(--raised)}
+.cft small{display:block;color:var(--faint);font-size:11px;font-weight:600}.cft b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cft i{font-style:normal;color:var(--muted);font-size:11px;line-height:1.35;display:block}.cft>span:nth-child(2){color:var(--faint);align-self:center}
+.dl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.dl li{display:grid;grid-template-columns:16px minmax(0,1fr);gap:2px 8px;align-items:baseline;padding:6px 10px;border-radius:10px;background:var(--raised);font-size:12px}
+.dl li.add{background:var(--okT)}.dl li.del{background:var(--badT)}
+.dl .ds{font-weight:700;text-align:center;color:var(--accentInk)}.dl li.add .ds{color:var(--ok)}.dl li.del .ds{color:var(--bad)}
+.dl b{font-weight:600}.dl small{color:var(--muted);font-size:11px;margin-left:6px}
+.dl .dp{grid-column:2;display:flex;justify-content:space-between;gap:10px;color:var(--muted)}.dl .dp span:last-child{font-family:var(--mono);color:var(--ink);text-align:right;overflow-wrap:anywhere}
+#cmpThumb{display:block;width:100%;max-height:170px;object-fit:contain;border-radius:12px;background:var(--canvas);box-shadow:var(--hair)}
+@media(max-width:900px){#cmpBody{grid-template-columns:1fr;grid-template-rows:minmax(0,42%) minmax(0,1fr)}#cmpSum{border-right:0;border-bottom:1px solid var(--line)}}
 /* simulación */
 #tlWrap{position:relative;border-radius:14px;background:var(--raised);overflow:hidden;flex:none}
 #tl{display:block;width:100%;cursor:grab;touch-action:none}
@@ -342,6 +394,9 @@ svg text{font-family:var(--sans)}
   <span class="grow"></span>
   <details class="menu" id="mFile"><summary>Archivo<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
     <div class="menu-pop" role="menu">
+      <button class="mi" id="bProjects" role="menuitem">Mis proyectos…</button>
+      <button class="mi" id="bNewProj" role="menuitem">Nuevo proyecto</button>
+      <hr>
       <label class="mi" for="fileDesign" role="menuitem" tabindex="0">Abrir diseño…<small>.json</small></label>
       <button class="mi" id="bExport" role="menuitem">Exportar diseño<small>JSON</small></button>
       <button class="mi" id="bImport" role="menuitem" title="Extraer el diseño desde firmware FreeRTOS o Zephyr">Importar desde código C…</button>
@@ -399,11 +454,12 @@ svg text{font-family:var(--sans)}
         <pre id="code"></pre><div id="codeEd" class="ed" aria-label="Código generado"></div>
       </section>
     </div>
-    <section id="bottom" class="card" aria-label="Problemas, análisis y simulación">
+    <section id="bottom" class="card" aria-label="Problemas, análisis, simulación y versiones">
       <div class="tabs" role="tablist">
         <button role="tab" data-tab="prob" aria-selected="true">Problemas <span id="anaBadge"></span></button>
         <button role="tab" data-tab="ana" aria-selected="false">Análisis</button>
         <button role="tab" data-tab="trace" aria-selected="false">Simulación <span id="trBadge"></span></button>
+        <button role="tab" data-tab="ver" aria-selected="false">Versiones <span id="verBadge"></span></button>
         <span class="grow"></span>
         <button id="bMin" class="ico ghost" aria-label="Minimizar panel" aria-expanded="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg></button>
       </div>
@@ -418,6 +474,11 @@ svg text{font-family:var(--sans)}
         <div id="tlWrap"><canvas id="tl" height="160" aria-label="Línea de tiempo de la simulación"></canvas></div>
         <p class="note">Rueda sobre la línea de tiempo: zoom · arrastrar: desplazar · doble clic: ver todo. Barra sólida: corre · tenue: lista · línea fina: bloqueada.</p><div id="cmp"></div>
       </div>
+      <div class="tabpane" id="tab-ver">
+        <div class="row" id="verRow"><input id="verName" class="vin" type="text" maxlength="60" spellcheck="false" placeholder="Nombre de la versión (opcional)" aria-label="Nombre de la versión"><button id="bVerSave" class="primary" title="Guardar una versión del diseño (Ctrl+S)">Guardar versión</button>
+          <span class="grow"></span><label class="lf" title="Guardar una versión sola al simular, al exportar y antes de importar o restaurar"><input id="verAuto" type="checkbox" checked> Versiones automáticas</label><button id="bVerClear" class="ghost" title="Borrar las versiones sin fijar de este proyecto">Borrar historial</button></div>
+        <div id="verList"></div>
+      </div>
     </section>
   </main>
   <aside id="right" class="card" aria-label="Inspector"><div id="tab-props"></div></aside>
@@ -425,6 +486,17 @@ svg text{font-family:var(--sans)}
 <footer id="status" aria-live="polite"></footer>
 </div>
 <div id="ctxWrap"><div id="ctx" role="dialog" aria-modal="true" aria-labelledby="ctxT"></div></div>
+<div id="prjWrap" class="scrim" role="dialog" aria-modal="true" aria-labelledby="prjT"><div class="dlg">
+  <div class="top"><b id="prjT">Mis proyectos</b><span class="note" id="prjCount"></span><span class="grow"></span><button id="bPrjNew" class="primary">Nuevo proyecto</button><label class="btn" for="filePrj" role="button" tabindex="0" title="Importar un proyecto exportado (con su historial) o un diseño .json">Importar…</label><input id="filePrj" type="file" accept=".json" style="display:none"><button data-close aria-label="Cerrar">✕</button></div>
+  <div class="row" id="prjTools"><label class="search" id="prjSearch"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="prjQ" type="search" placeholder="Buscar proyecto" aria-label="Buscar proyecto"></label><select id="prjSort" aria-label="Ordenar proyectos"><option value="recent">Recientes primero</option><option value="name">Por nombre</option></select></div>
+  <div id="prjList"></div>
+  <div id="prjMsg" role="status"></div>
+  <p class="note" id="prjNote"></p>
+</div></div>
+<div id="cmpWrap" class="scrim" role="dialog" aria-modal="true" aria-labelledby="cmpT"><div class="dlg">
+  <div class="top"><b id="cmpT">Comparar versiones</b><span class="grow"></span><label class="lf" for="cmpWith">Comparar con</label><select id="cmpWith" aria-label="Comparar con"></select><button id="cmpRestore" title="Reemplazar el diseño por esta versión (se puede deshacer)">Restaurar esta versión</button><button data-close aria-label="Cerrar">✕</button></div>
+  <div id="cmpBody"><section id="cmpSum" aria-label="Resumen de cambios"></section><section id="cmpCode" aria-label="Diferencias en el código generado"><div id="cmpCodeHead"></div><div id="cmpDiff"></div></section></div>
+</div></div>
 <div id="dlg" class="scrim" role="dialog" aria-modal="true" aria-labelledby="dlgT"><div class="dlg">
   <div class="top"><b id="dlgT">Exportar</b><span class="grow"></span><button id="dlgCopy" class="primary">Copiar</button><button id="dlgClose">Cerrar</button></div>
   <textarea id="dlgText" readonly></textarea>
@@ -447,4 +519,5 @@ svg text{font-family:var(--sans)}
 
 <script src="vs/loader.js"></script>
 <script src="core.js"></script>
+<script src="store.js"></script>
 <script src="ruta.js"></script>

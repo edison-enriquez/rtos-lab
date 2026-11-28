@@ -1139,6 +1139,43 @@ function zipStore(files,date){
   const end=Uint8Array.from([0x50,0x4B,5,6,...u16(0),...u16(0),...u16(files.length),...u16(files.length),...u32(cenLen),...u32(off),...u16(0)]);
   const all=[...parts,...cen,end],res=new Uint8Array(all.reduce((a,b)=>a+b.length,0));let p=0;all.forEach(b=>{res.set(b,p);p+=b.length;});return res;}
 
-const RTOS={HW,hwType,hwVal,hwSummary,isrEvent,lintC,zipStore,fmt,lb,TYPE,GROUP,GLYPH,traceDerive,traceAnalyze,KIND,PRIOC,r2,fms,SRC,OBJ,EK,edgeKind,whyNot,CFG0,TPL,clone,DEF,cid,SAMPLE,SAMPLE2,mulberry32,measure,stat,createCore};
+/* ---------- versiones: firma, diferencias y resumen de un diseño (sin tocar el estado vivo) ---------- */
+const stable=v=>Array.isArray(v)?'['+v.map(stable).join(',')+']':v&&typeof v==='object'?'{'+Object.keys(v).filter(k=>v[k]!==undefined).sort().map(k=>JSON.stringify(k)+':'+stable(v[k])).join(',')+'}':JSON.stringify(v===undefined?null:v);
+const propsOf=n=>Object.assign({},DEF[n.kind],n.p);
+const edgeProps=e=>{const o={};for(const k in e)if(!['id','from','to','via'].includes(k))o[k]=e[k];return o;};
+/* Firma del diseño sin posiciones, vista, selección ni orden: mover bloques no cambia la firma */
+function designSig(d){d=d||{};
+  const N=(d.nodes||[]).map(n=>stable([n.id,n.kind,n.name,propsOf(n)])).sort(),E=(d.edges||[]).map(e=>stable([e.from,e.to,edgeProps(e)])).sort();
+  return stable([N,E,d.cfg||{}]);}
+function diffProps(a,b){const out=[];[...new Set(Object.keys(a).concat(Object.keys(b)))].sort().forEach(k=>{if(stable(a[k])!==stable(b[k]))out.push({k,from:a[k],to:b[k]});});return out;}
+/* Diferencias de a (antes) a b (después): los bloques se emparejan por id; x, y y el trazado de las conexiones no cuentan */
+function designDiff(a,b){a=a||{};b=b||{};const an=a.nodes||[],bn=b.nodes||[],ae=a.edges||[],be=b.edges||[];
+  const A=new Map(an.map(n=>[n.id,n])),B=new Map(bn.map(n=>[n.id,n])),brief=n=>({id:n.id,name:n.name,kind:n.kind});
+  const res={added:bn.filter(n=>!A.has(n.id)).map(brief),removed:an.filter(n=>!B.has(n.id)).map(brief),changed:[],edgesAdded:[],edgesRemoved:[],edgesChanged:[],cfg:diffProps(a.cfg||{},b.cfg||{})};
+  bn.forEach(n=>{const o=A.get(n.id);if(!o)return;const props=[];if(o.kind!==n.kind)props.push({k:'kind',from:o.kind,to:n.kind});if(o.name!==n.name)props.push({k:'name',from:o.name,to:n.name});
+    diffProps(propsOf(o),propsOf(n)).forEach(x=>props.push(x));if(props.length)res.changed.push({id:n.id,name:n.name,kind:n.kind,props});});
+  const key=e=>e.from+'→'+e.to,EA=new Map(ae.map(e=>[key(e),e])),EB=new Map(be.map(e=>[key(e),e]));
+  const ent=(e,M)=>{const x=M.get(e.from),y=M.get(e.to);return {id:e.id,from:e.from,to:e.to,fromName:x?x.name:e.from,toName:y?y.name:e.to,kind:x&&y?edgeKind(x,y):null};};
+  be.forEach(e=>{const o=EA.get(key(e));if(!o){res.edgesAdded.push(ent(e,B));return;}const props=diffProps(edgeProps(o),edgeProps(e));if(props.length)res.edgesChanged.push(Object.assign(ent(e,B),{props}));});
+  ae.forEach(e=>{if(!EB.has(key(e)))res.edgesRemoved.push(ent(e,A));});
+  return res;}
+/* Estado de trabajo aislado a partir de un diseño guardado: sirve para analizar o generar código sin tocar el diseño abierto */
+function designState(d){d=d||{};const S={nodes:clone(d.nodes||[]),edges:clone(d.edges||[]),cfg:Object.assign(clone(CFG0),clone(d.cfg||{}))};S.nodes.forEach(n=>n.p=Object.assign({},DEF[n.kind],n.p));return S;}
+/* Resumen ligero con el mismo análisis de la barra de estado: errores, avisos y utilización */
+function designMetrics(d){const S=designState(d);let A=null;try{A=createCore(S).analyze();}catch(_){}
+  return {rtos:S.cfg.rtos||'freertos',blocks:S.nodes.length,edges:S.edges.length,errors:A?A.issues.filter(i=>i.st==='fail').length:0,warnings:A?A.issues.filter(i=>i.st==='warn').length:0,U:A&&isFinite(A.U)?A.U:0};}
+/* Archivos generados de un diseño guardado (main.c primero), también en un estado aislado */
+function designFiles(d,name){const S=designState(d),C=createCore(S);try{C.analyze();return C.genProject(name||S.cfg.name||'Mi firmware');}catch(_){return [];}}
+
+/* Diferencia por líneas de dos textos (subsecuencia común más larga): [{t:' '|'+'|'-',s}] y cuántas líneas entran y salen */
+function lineDiff(a,b){const A=String(a==null?'':a).split('\n'),B=String(b==null?'':b).split('\n');let s=0,ea=A.length,eb=B.length;
+  while(s<ea&&s<eb&&A[s]===B[s])s++;while(ea>s&&eb>s&&A[ea-1]===B[eb-1]){ea--;eb--;}
+  const X=A.slice(s,ea),Y=B.slice(s,eb),n=X.length,m=Y.length,W=m+1,lines=A.slice(0,s).map(x=>({t:' ',s:x}));let i=0,j=0;
+  if(n*m<=4e6){const L=new Uint32Array((n+1)*W);for(let p=n-1;p>=0;p--)for(let q=m-1;q>=0;q--)L[p*W+q]=X[p]===Y[q]?L[(p+1)*W+q+1]+1:Math.max(L[(p+1)*W+q],L[p*W+q+1]);
+    while(i<n&&j<m){if(X[i]===Y[j]){lines.push({t:' ',s:X[i]});i++;j++;}else if(L[(i+1)*W+j]>=L[i*W+j+1])lines.push({t:'-',s:X[i++]});else lines.push({t:'+',s:Y[j++]});}}
+  while(i<n)lines.push({t:'-',s:X[i++]});while(j<m)lines.push({t:'+',s:Y[j++]});A.slice(ea).forEach(x=>lines.push({t:' ',s:x}));
+  return {lines,added:lines.filter(l=>l.t==='+').length,removed:lines.filter(l=>l.t==='-').length};}
+
+const RTOS={HW,hwType,hwVal,hwSummary,isrEvent,lintC,zipStore,fmt,lb,TYPE,GROUP,GLYPH,traceDerive,traceAnalyze,KIND,PRIOC,r2,fms,SRC,OBJ,EK,edgeKind,whyNot,CFG0,TPL,clone,DEF,cid,SAMPLE,SAMPLE2,mulberry32,measure,stat,createCore,designSig,designDiff,designMetrics,designState,designFiles,lineDiff};
 if(typeof module==='object'&&module.exports)module.exports=RTOS;else root.RTOS=RTOS;
 })(typeof globalThis!=='undefined'?globalThis:this);

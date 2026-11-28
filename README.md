@@ -11,12 +11,26 @@
 
 Todo corre en el navegador: no hay servidor.
 
+## Proyectos y versiones
+
+Cada diseño vive en un **proyecto** guardado en el navegador (IndexedDB). En **Archivo → Mis proyectos** se buscan, abren, renombran, duplican, marcan como favoritos, exportan con su historial, importan y borran; **Archivo → Nuevo proyecto** crea uno vacío. El nombre del proyecto es el mismo que se edita en el inspector.
+
+La pestaña **Versiones** del panel inferior guarda fotos del diseño (bloques, conexiones y configuración):
+
+- **Manuales**: con **Guardar versión** o `Ctrl+S`, con nombre opcional. Quedan fijadas.
+- **Automáticas** (se pueden desactivar): al simular, al exportar el diseño, el proyecto o el código, y antes de importar un diseño, cargar una plantilla o restaurar otra versión. No se repiten si el diseño es igual a una de las últimas 10 versiones; mover bloques no cuenta como cambio. De cada proyecto se conservan las 50 más recientes sin fijar.
+
+De cada versión se ve el motivo, la fecha y un resumen (errores, avisos, utilización y bloques), y se puede renombrar, fijar, exportar como diseño `.json`, borrar, **restaurar** (se deshace con `Ctrl+Z`) y **comparar** con el diseño actual o con otra versión: bloques y conexiones agregados, quitados y cambiados con sus propiedades `antes → después`, cambios de configuración, diferencia de métricas, una miniatura del diagrama y el diff del `main.c` generado.
+
+Durante un reto de la Ruta el historial queda en pausa: el diseño del reto no es el del proyecto y no se registra. Si el navegador no permite IndexedDB, la app sigue funcionando con el historial en memoria y lo avisa. El proyecto exportado es un JSON con formato `rtos-lab-project` (el proyecto y sus versiones); un diseño suelto exportado con **Exportar diseño** se sigue abriendo igual que antes.
+
 ## Estructura
 
 | Carpeta | Contenido |
 | --- | --- |
 | `src/core.js` | Núcleo sin interfaz: modelo, reglas de conexión, análisis, simulador, generadores de código y de archivos de configuración, linter de C, parser e importador, ordenamiento del diagrama |
 | `src/ruta.js` | Niveles, pasos y retos de la Ruta, con sus pruebas y soluciones de referencia |
+| `src/store.js` | Proyectos y versiones: almacén sobre IndexedDB con respaldo en memoria |
 | `src/head.part.html`, `src/app.part.html` | La interfaz (se concatenan en `dist/index.html`) |
 | `tests/` | Pruebas con `node:test` y los diseños de referencia |
 | `examples/` | Diseños listos para abrir en la app (botón **Abrir…**) |
