@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RTOS Lab · Diseño de firmware</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Crect width=%2264%22 height=%2264%22 rx=%2215%22 fill=%22%231A73E8%22/%3E%3Cg fill=%22none%22 stroke=%22%23fff%22 stroke-width=%224.5%22 stroke-linecap=%22round%22%3E%3Crect x=%2220%22 y=%2220%22 width=%2224%22 height=%2224%22 rx=%226%22/%3E%3Cpath d=%22M26 10v8M38 10v8M26 46v8M38 46v8M10 26h8M10 38h8M46 26h8M46 38h8%22/%3E%3C/g%3E%3Ccircle cx=%2232%22 cy=%2232%22 r=%224%22 fill=%22%23fff%22/%3E%3C/svg%3E">
+<meta name="theme-color" content="#1A73E8">
 <script>try{const t=localStorage.getItem('rtos-theme');document.documentElement.dataset.theme=t||(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');}catch(_){document.documentElement.dataset.theme='dark';}</script>
 <style>
 /* VOICE: herramienta de ingeniería tranquila; nada grita salvo los problemas.
@@ -98,8 +100,9 @@ header>*{flex:none}
 .blk{display:flex;align-items:center;gap:10px;width:100%;height:32px;flex:none;padding:0 8px;background:none;box-shadow:none;border-radius:12px;text-align:left;font-weight:500}
 .blk:hover{background:var(--raised)}
 .blk>span:last-child{overflow:hidden;text-overflow:ellipsis}
+.hwgrid{display:grid;grid-template-columns:1fr 1fr;gap:1px}.hwgrid .blk{gap:4px;padding:0 4px}.hwgrid .dot{width:22px}
 .blk.pat{height:28px;font-weight:400;color:var(--muted)}.blk.pat:hover{color:var(--ink)}
-.blk .dot{width:26px;display:grid;place-items:center;flex:none;color:var(--faint)}.blk .dot svg{width:14px;height:14px}
+.blk .dot{width:26px;display:grid;place-items:center;flex:none;color:var(--faint)}.blk .dot svg{width:14px;height:14px}.hwgrid .dot{color:var(--k-periph)}.hwgrid .dot svg{width:16px;height:16px}
 details.sec>summary{list-style:none;cursor:pointer;user-select:none}details.sec>summary::-webkit-details-marker{display:none}
 .chev{width:14px;height:14px;margin-left:auto;transition:transform .15s;flex:none}details[open]>summary .chev{transform:rotate(90deg)}
 details.sec{display:flex;flex-direction:column;gap:1px}
@@ -130,8 +133,12 @@ details.sec{display:flex;flex-direction:column;gap:1px}
 #propChip{position:absolute;right:12px;top:12px;z-index:3;display:none;background:var(--surface);box-shadow:var(--float);border-radius:12px;height:32px}
 #body.no-right #propChip.show{display:inline-flex}
 #toast{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:var(--surface);box-shadow:var(--float);border-radius:12px;padding:8px 14px;display:none;z-index:5;max-width:90%}
+#toast{align-items:center;gap:10px;white-space:nowrap}
+#toast .tact{height:26px;padding:0 10px;border-radius:8px;background:var(--accentTint);color:var(--accentInk);box-shadow:none;font-weight:600}
+.note.grp{padding:10px 12px;border-radius:12px;background:var(--accentTint);color:var(--ink)}.note.grp kbd{font:11px var(--sans);border-radius:6px;padding:1px 6px;background:var(--surface)}
 #codePane{display:flex;flex-direction:column;border-radius:18px;overflow:hidden;min-height:200px;container-type:inline-size}
-@container (max-width:560px){#codeSub,#lintSum>span:not(.badge){display:none}}
+@container (max-width:560px){#codeSub:not(.has),#lintSum>span:not(.badge){display:none}.cchip{max-width:150px}}
+#codeSub.has{overflow:visible;flex:0 1 auto}
 #bWrap[aria-pressed=true]{color:var(--accentInk);background:var(--accentTint)}
 #codePane .ph{display:flex;align-items:center;gap:8px;padding:6px 8px 0 8px;border-bottom:1px solid var(--line);min-height:40px}
 #fileTabs{display:flex;gap:2px;align-self:flex-end;overflow-x:auto;scrollbar-width:none;flex:0 1 auto}
@@ -296,9 +303,17 @@ svg text{font-family:var(--sans)}
 .sugg{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:6px}
 .sugg button{height:auto;min-height:42px;flex-direction:column;align-items:flex-start;text-align:left;padding:7px 10px;gap:1px;border-radius:12px}
 .tip{padding:9px 12px;background:var(--accentTint);border-radius:12px;font-size:12px}
-.hlLine{background:rgba(138,180,248,.20)}
-.hlSec{background:rgba(138,180,248,.08)}
-.hlGlyph{background:var(--accent);width:4px!important;margin-left:4px;border-radius:2px}
+.hlLine{background:color-mix(in srgb,var(--accent) 30%,transparent)}
+.hlSec{background:color-mix(in srgb,var(--accent) 15%,transparent)}
+.hlGlyph{background:var(--accent);width:5px!important;margin-left:4px;border-radius:2px}
+.kd{width:3px!important;margin-left:4px;border-radius:2px;opacity:.85}
+.kd-task{background:#58A6FF}.kd-isr{background:#BC8CFF}.kd-queue{background:#3FB950}.kd-sem{background:#F0883E}.kd-mutex{background:#E3B341}.kd-evgroup{background:#DB61A2}.kd-sbuf{background:#1F9E89}.kd-timer{background:#79C0FF}
+.cchip{height:24px;padding:0 9px;border-radius:8px;background:var(--accentTint);color:var(--accentInk);box-shadow:none;font-size:12px;font-weight:500;gap:6px;max-width:260px;overflow:hidden;text-overflow:ellipsis}
+.cchip i{width:8px;height:8px;border-radius:3px;flex:none}
+.irq{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:12px;background:var(--raised)}
+.irq>div{flex:1;display:flex;flex-direction:column;gap:3px}.irq b{font-size:13px;font-weight:600}.irq small{font-size:12px;color:var(--muted);line-height:1.4}.irq small.per{color:var(--accentInk)}
+.irq>button{flex:none;height:28px;padding:0 10px;border-radius:9px;font-size:12px}
+.tip button{height:24px;padding:0 9px;border-radius:8px;font-size:12px;margin-left:4px}
 /* simulación */
 #tlWrap{position:relative;border-radius:14px;background:var(--raised);overflow:hidden;flex:none}
 #tl{display:block;width:100%;cursor:grab;touch-action:none}
