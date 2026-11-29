@@ -36,6 +36,33 @@ test('diferencias: bloques agregados, quitados y cambiados con sus propiedades d
   assert.equal(c.props.find(p=>p.k==='prio').to,5);
   assert.ok(!c.props.some(p=>p.k==='x'||p.k==='y'));
 });
+test('marcas para comparar diagramas: cada bloque y conexión de cada lado queda como agregado, quitado, cambiado o igual',()=>{
+  const a=design(),b=design('inv',d=>{node(d,'TaskHigh').p.prio=5;node(d,'TaskMed').x+=40;
+    const g=node(d,'GPIO2');d.nodes=d.nodes.filter(n=>n!==g);d.edges=d.edges.filter(e=>e.from!==g.id&&e.to!==g.id);
+    d.nodes.push({id:'z1',kind:'queue',name:'colaNueva',x:0,y:0,p:{len:8,size:4}});d.edges.push({id:'ez',from:'n4',to:'z1'});
+    const e3=d.edges.find(e=>e.id==='e3');e3.cs=2;e3.id='otro';});
+  const m=R.diffMarks(a,b);
+  assert.deepEqual(m.a.nodes,{n1:'del',n2:'same',n3:'chg',n4:'same',n5:'same',n6:'same',n7:'same'});
+  assert.deepEqual(m.b.nodes,{n2:'same',n3:'chg',n4:'same',n5:'same',n6:'same',n7:'same',z1:'add'});
+  assert.ok(!('z1' in m.a.nodes)&&!('n1' in m.b.nodes),'cada lado solo marca lo que tiene');
+  assert.deepEqual(m.a.edges,{e1:'del',e2:'same',e3:'chg',e4:'same'});
+  assert.deepEqual(m.b.edges,{e2:'same',otro:'chg',e4:'same',ez:'add'},'la conexión cambiada se empareja por origen y destino aunque cambie su id');
+  assert.deepEqual(m.counts,{added:1,removed:1,changed:1,edgesAdded:1,edgesRemoved:1,edgesChanged:1,cfg:0});
+  assert.equal(m.moved,1);assert.equal(m.same,false);
+  const d=R.designDiff(a,b);assert.deepEqual(R.diffMarks(a,b,d),m,'acepta las diferencias ya calculadas');
+  const cnt=(o,st)=>Object.values(o).filter(v=>v===st).length;
+  assert.equal(cnt(m.b.nodes,'add'),d.added.length);assert.equal(cnt(m.a.nodes,'del'),d.removed.length);assert.equal(cnt(m.a.nodes,'chg'),d.changed.length);assert.equal(cnt(m.b.nodes,'chg'),d.changed.length);
+});
+test('marcas para comparar diagramas: misma estructura si solo cambian posiciones o la configuración',()=>{
+  const a=design(),m0=R.diffMarks(a,design());
+  assert.equal(m0.same,true);assert.equal(m0.moved,0);assert.ok(Object.values(m0.a.nodes).concat(Object.values(m0.b.edges)).every(v=>v==='same'));
+  const m1=R.diffMarks(a,design('inv',d=>{d.nodes[0].x+=10;d.nodes[2].y-=5;d.edges[0].via=[{x:1,y:2}];}));
+  assert.equal(m1.same,true);assert.equal(m1.moved,2);
+  const m2=R.diffMarks(a,design('inv',d=>{d.cfg.tick=10;}));
+  assert.equal(m2.same,true);assert.equal(m2.counts.cfg,1);
+  const m3=R.diffMarks(null,a);
+  assert.equal(m3.same,false);assert.deepEqual(m3.a,{nodes:{},edges:{}});assert.ok(Object.values(m3.b.nodes).every(v=>v==='add')&&Object.values(m3.b.edges).every(v=>v==='add'));
+});
 test('diferencias: conexiones con los nombres de sus extremos y cambios de configuración',()=>{
   const a=design(),lock=a.edges.find(e=>R.edgeKind(a.nodes.find(n=>n.id===e.from),a.nodes.find(n=>n.id===e.to))==='lock');
   const b=design('inv',d=>{const e=d.edges.find(x=>x.id===lock.id);e.cs=+e.cs+2;const gone=d.edges.find(x=>x!==e);d.edges=d.edges.filter(x=>x!==gone);

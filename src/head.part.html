@@ -386,12 +386,51 @@ body[data-pmode=guiado]:not(.in-reto) #gHome{display:grid}
 #prjList{flex:1;min-height:0;overflow:auto;padding:1px}
 #prjMsg{display:none;align-items:center;gap:10px;padding:8px 12px;border-radius:12px;background:var(--accentTint);font-size:13px}#prjMsg.show{display:flex}
 #prjMsg button{height:26px;padding:0 10px;border-radius:8px;background:var(--surface);color:var(--accentInk);font-weight:600;margin-left:auto}
-#cmpWrap .dlg{width:min(1240px,100%);height:min(780px,92vh);padding:0;gap:0;overflow:hidden}
+#cmpWrap .dlg{width:min(1480px,100%);height:min(900px,100%);max-height:none;padding:0;gap:0;overflow:hidden}
 #cmpWrap .top{padding:12px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
 #cmpWith{max-width:300px;text-overflow:ellipsis}
-#cmpBody{display:grid;grid-template-columns:340px minmax(0,1fr);min-height:0;flex:1}
-#cmpSum{overflow:auto;padding:14px 16px 18px;display:flex;flex-direction:column;gap:10px;border-right:1px solid var(--line);min-height:0}#cmpSum>*{flex:none}
-#cmpCode{display:flex;flex-direction:column;min-height:0}
+#cmpBody{display:grid;grid-template-columns:304px minmax(0,1fr);min-height:0;flex:1}
+#cmpSum{overflow:auto;padding:12px 12px 16px;display:flex;flex-direction:column;gap:10px;border-right:1px solid var(--line);min-height:0}#cmpSum>*{flex:none}
+#cmpMain{display:flex;flex-direction:column;min-height:0;container-type:inline-size}
+@container (max-width:880px){#cmpBar .lng,#cmpZoom{display:none}}
+#cmpBar{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--line);flex:none}
+.tg.sw{background:var(--raised);box-shadow:none}.tg.sw button[aria-pressed=true]{background:var(--sel);color:var(--ink)}
+:root[data-theme=light] .tg.sw button[aria-pressed=true]{background:var(--surface);box-shadow:var(--hair)}
+#cmpMain[data-view=code] .conly,#cmpMain[data-view=code] #cmpDia,#cmpMain[data-view=diagram] #cmpCode{display:none}
+#cmpLegend{display:flex;gap:6px;flex-wrap:wrap}
+.clg{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px 0 4px;border-radius:13px;background:var(--raised);font-size:12px;color:var(--muted);white-space:nowrap}
+.clg i{width:18px;height:18px;border-radius:9px;display:grid;place-items:center;font-style:normal;font-weight:700;font-size:13px;line-height:1;color:var(--surface)}
+.clg b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}.clg.zero{opacity:.55}
+.clg.m-add i{background:var(--ok)}.clg.m-del i{background:var(--bad)}.clg.m-chg i{background:var(--warn)}
+#cmpBar .lf input{margin:0;accent-color:var(--accent)}
+#cmpZoom{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;min-width:38px;text-align:right}
+#cmpDia{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;padding:10px 12px 12px}
+#cmpSame{flex:none}#cmpSame:empty{display:none}
+#cmpPanes{flex:1;min-height:0;display:grid;gap:10px;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr);border-radius:14px}
+#cmpPanes[data-lay=col]{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,1fr)}
+#cmpPanes:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.cpane{position:relative;margin:0;min-height:0;overflow:hidden;border-radius:14px;background-color:var(--canvas);background-image:radial-gradient(var(--dot) 1.2px,transparent 1.2px);background-size:20px 20px;box-shadow:var(--hair);touch-action:none}
+.cpane svg{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab;user-select:none}#cmpPanes.drag svg{cursor:grabbing}
+.cpane figcaption{position:absolute;left:8px;top:8px;z-index:1;display:flex;align-items:baseline;gap:6px;max-width:calc(100% - 16px);padding:3px 10px;border-radius:9px;background:var(--surface);box-shadow:var(--hair);font-size:12px;pointer-events:none}
+.cpane figcaption small{color:var(--muted);font-size:11px;font-weight:600;flex:none}.cpane figcaption b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#cmpPanes.anim svg>g{transition:transform .28s ease}
+/* marcas de cambio en los diagramas comparados: verde agregado, rojo quitado, ámbar cambiado, siempre con su signo */
+.cn.m-add,.cn.m-del,.cn.m-chg{cursor:pointer}
+.cring{stroke-width:2.5}.ctint{pointer-events:none}.chalo{stroke-opacity:.32}
+.m-add .cring,.chalo.m-add,.ce.m-add rect{stroke:var(--ok)}.m-del .cring,.chalo.m-del,.ce.m-del rect{stroke:var(--bad)}.m-chg .cring,.chalo.m-chg,.ce.m-chg rect{stroke:var(--warn)}
+.m-add .ctint{fill:var(--okT)}.m-del .ctint{fill:var(--badT)}.m-chg .ctint{fill:var(--warnT)}
+.ce.m-add text{fill:var(--ok)}.ce.m-del text{fill:var(--bad)}.ce.m-chg text{fill:var(--warn)}
+.cbadge circle{stroke:var(--canvas);stroke-width:2}.m-add .cbadge circle{fill:var(--ok)}.m-del .cbadge circle{fill:var(--bad)}.m-chg .cbadge circle{fill:var(--warn)}
+.cbadge text{fill:var(--surface);font-size:16px;font-weight:700}
+#cmpPanes.dim .m-same{opacity:.5}
+.cn.pulse .cring{animation:cpulse 1.3s ease-out}.chalo.pulse{animation:chpulse 1.3s ease-out}
+@keyframes cpulse{0%,100%{stroke-width:2.5;stroke-opacity:1}25%{stroke-width:12;stroke-opacity:.45}60%{stroke-width:5;stroke-opacity:.8}}
+@keyframes chpulse{0%,100%{stroke-width:8;stroke-opacity:.32}25%{stroke-width:20;stroke-opacity:.5}60%{stroke-width:12;stroke-opacity:.4}}
+@media(prefers-reduced-motion:reduce){#cmpPanes.anim svg>g{transition:none}.cn.pulse .cring,.chalo.pulse{animation-duration:.01s}.cn.pulse .cring{stroke-width:5}}
+#cmpPop{position:absolute;z-index:3;display:none;min-width:200px;max-width:330px;padding:9px 12px 10px;border-radius:12px;background:var(--surface);box-shadow:var(--float);font-size:12px;pointer-events:none}
+#cmpPop.show{display:block}#cmpPop b{font-weight:600}#cmpPop small{color:var(--muted);font-size:11px;margin-left:6px}
+#cmpPop .pp{display:flex;gap:8px;margin-top:4px;color:var(--muted)}#cmpPop .pp span:last-child{font-family:var(--mono);color:var(--ink);overflow-wrap:anywhere}
+#cmpCode{display:flex;flex-direction:column;min-height:0;flex:1}
 #cmpCodeHead{display:flex;align-items:center;gap:10px;padding:0 12px 0 16px;min-height:40px;border-bottom:1px solid var(--line);font-size:12px;color:var(--muted);flex:none}
 #cmpCodeHead>span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#cmpCodeHead b{color:var(--ink);font-family:var(--mono);font-weight:500}#cmpCodeHead .cstat{flex:none;display:inline-flex;gap:4px;overflow:visible}
 #cmpDiff{flex:1;min-height:0;overflow:hidden}
@@ -403,9 +442,10 @@ body[data-pmode=guiado]:not(.in-reto) #gHome{display:grid}
 .dl li.add{background:var(--okT)}.dl li.del{background:var(--badT)}
 .dl .ds{font-weight:700;text-align:center;color:var(--accentInk)}.dl li.add .ds{color:var(--ok)}.dl li.del .ds{color:var(--bad)}
 .dl b{font-weight:600}.dl small{color:var(--muted);font-size:11px;margin-left:6px}
+.dl li[data-nid],.dl li[data-ek]{cursor:pointer}.dl li.hit{box-shadow:inset 0 0 0 2px var(--accent)}
+.dl .dgo{display:inline;height:auto;padding:0;border-radius:4px;background:none;box-shadow:none;font-size:12px;text-align:left;white-space:normal;color:inherit}.dl .dgo:hover{background:none;text-decoration:underline}
 .dl .dp{grid-column:2;display:flex;justify-content:space-between;gap:10px;color:var(--muted)}.dl .dp span:last-child{font-family:var(--mono);color:var(--ink);text-align:right;overflow-wrap:anywhere}
-#cmpThumb{display:block;width:100%;max-height:170px;object-fit:contain;border-radius:12px;background:var(--canvas);box-shadow:var(--hair)}
-@media(max-width:900px){#cmpBody{grid-template-columns:1fr;grid-template-rows:minmax(0,42%) minmax(0,1fr)}#cmpSum{border-right:0;border-bottom:1px solid var(--line)}}
+@media(max-width:900px){#cmpBody{grid-template-columns:1fr;grid-template-rows:minmax(0,34%) minmax(0,1fr)}#cmpSum{border-right:0;border-bottom:1px solid var(--line)}}
 /* simulación */
 #tlWrap{position:relative;border-radius:14px;background:var(--raised);overflow:hidden;flex:none}
 #tl{display:block;width:100%;cursor:grab;touch-action:none}
@@ -553,7 +593,26 @@ body[data-pmode=guiado]:not(.in-reto) #gHome{display:grid}
 </div></div>
 <div id="cmpWrap" class="scrim" role="dialog" aria-modal="true" aria-labelledby="cmpT"><div class="dlg">
   <div class="top"><b id="cmpT">Comparar versiones</b><span class="grow"></span><label class="lf" for="cmpWith">Comparar con</label><select id="cmpWith" aria-label="Comparar con"></select><button id="cmpRestore" title="Reemplazar el diseño por esta versión (se puede deshacer)">Restaurar esta versión</button><button data-close aria-label="Cerrar">✕</button></div>
-  <div id="cmpBody"><section id="cmpSum" aria-label="Resumen de cambios"></section><section id="cmpCode" aria-label="Diferencias en el código generado"><div id="cmpCodeHead"></div><div id="cmpDiff"></div></section></div>
+  <div id="cmpBody"><section id="cmpSum" aria-label="Resumen de cambios"></section><section id="cmpMain" data-view="diagram" aria-label="Comparación de los dos diseños">
+    <div id="cmpBar">
+      <div class="tg sw" id="cmpSeg" role="group" aria-label="Qué comparar"><button data-cview="diagram" aria-pressed="true">Diagrama</button><button data-cview="code" aria-pressed="false">Código</button></div>
+      <div id="cmpLegend" class="conly" aria-label="Leyenda de cambios"></div>
+      <span class="grow"></span>
+      <label class="lf conly" for="cmpDim" title="Baja la intensidad de los bloques y conexiones que son iguales en los dos diseños"><input type="checkbox" id="cmpDim" aria-label="Atenuar lo que no cambió" checked><span>Atenuar<span class="lng"> lo que no cambió</span></span></label>
+      <span id="cmpZoom" class="conly" title="Zoom de los dos diagramas">100 %</span>
+      <button id="cmpLay" class="ico conly" aria-label="Apilar los diagramas" title="Apilar los diagramas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 4v16"/></svg></button>
+      <button id="cmpFit" class="conly" title="Ajustar los dos diagramas a la vista (doble clic sobre un diagrama)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 9V5a1 1 0 0 1 1-1h4M20 9V5a1 1 0 0 0-1-1h-4M4 15v4a1 1 0 0 0 1 1h4M20 15v4a1 1 0 0 1-1 1h-4"/></svg>Ajustar</button>
+    </div>
+    <div id="cmpDia">
+      <div id="cmpSame" class="tip" role="status"></div>
+      <div id="cmpPanes" class="dim" data-lay="row" tabindex="0" role="group" aria-label="Diagramas de antes y después. Flechas: mover los dos; más y menos: zoom; cero: ajustar.">
+        <figure class="cpane" data-side="a"><figcaption><small>Antes</small><b></b></figcaption><svg id="cmpSvgA" role="img"></svg></figure>
+        <figure class="cpane" data-side="b"><figcaption><small>Después</small><b></b></figcaption><svg id="cmpSvgB" role="img"></svg></figure>
+      </div>
+      <div id="cmpPop" role="tooltip"></div>
+    </div>
+    <div id="cmpCode" aria-label="Diferencias en el código generado"><div id="cmpCodeHead"></div><div id="cmpDiff"></div></div>
+  </section></div>
 </div></div>
 <div id="dlg" class="scrim" role="dialog" aria-modal="true" aria-labelledby="dlgT"><div class="dlg">
   <div class="top"><b id="dlgT">Exportar</b><span class="grow"></span><button id="dlgCopy" class="primary">Copiar</button><button id="dlgClose">Cerrar</button></div>
