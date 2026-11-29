@@ -1159,6 +1159,15 @@ function designDiff(a,b){a=a||{};b=b||{};const an=a.nodes||[],bn=b.nodes||[],ae=
   be.forEach(e=>{const o=EA.get(key(e));if(!o){res.edgesAdded.push(ent(e,B));return;}const props=diffProps(edgeProps(o),edgeProps(e));if(props.length)res.edgesChanged.push(Object.assign(ent(e,B),{props}));});
   ae.forEach(e=>{if(!EB.has(key(e)))res.edgesRemoved.push(ent(e,A));});
   return res;}
+/* Marca de cada bloque y conexión para dibujar la comparación: en a (antes) 'del' | 'chg' | 'same'; en b (después) 'add' | 'chg' | 'same'.
+   Las conexiones se emparejan por origen→destino y se marcan por su id en cada lado. moved: bloques comunes que cambiaron de posición;
+   same: los dos diseños tienen los mismos bloques y conexiones (la configuración va aparte, en counts.cfg). */
+function diffMarks(a,b,D){a=a||{};b=b||{};D=D||designDiff(a,b);
+  const ids=L=>new Set(L.map(x=>x.id)),key=e=>e.from+'→'+e.to,keys=L=>new Set(L.map(key)),add=ids(D.added),del=ids(D.removed),chg=ids(D.changed),ea=keys(D.edgesAdded),er=keys(D.edgesRemoved),ec=keys(D.edgesChanged);
+  const side=(d,only,onlyE,st)=>{const nodes={},edges={};(d.nodes||[]).forEach(n=>{nodes[n.id]=only.has(n.id)?st:chg.has(n.id)?'chg':'same';});(d.edges||[]).forEach(e=>{edges[e.id]=onlyE.has(key(e))?st:ec.has(key(e))?'chg':'same';});return {nodes,edges};};
+  const B=new Map((b.nodes||[]).map(n=>[n.id,n])),moved=(a.nodes||[]).filter(n=>{const o=B.get(n.id);return !!o&&(o.x!==n.x||o.y!==n.y);}).length;
+  const counts={added:D.added.length,removed:D.removed.length,changed:D.changed.length,edgesAdded:D.edgesAdded.length,edgesRemoved:D.edgesRemoved.length,edgesChanged:D.edgesChanged.length,cfg:D.cfg.length};
+  return {a:side(a,del,er,'del'),b:side(b,add,ea,'add'),counts,moved,same:!(counts.added+counts.removed+counts.changed+counts.edgesAdded+counts.edgesRemoved+counts.edgesChanged)};}
 /* Estado de trabajo aislado a partir de un diseño guardado: sirve para analizar o generar código sin tocar el diseño abierto */
 function designState(d){d=d||{};const S={nodes:clone(d.nodes||[]),edges:clone(d.edges||[]),cfg:Object.assign(clone(CFG0),clone(d.cfg||{}))};S.nodes.forEach(n=>n.p=Object.assign({},DEF[n.kind],n.p));return S;}
 /* Resumen ligero con el mismo análisis de la barra de estado: errores, avisos y utilización */
@@ -1176,6 +1185,6 @@ function lineDiff(a,b){const A=String(a==null?'':a).split('\n'),B=String(b==null
   while(i<n)lines.push({t:'-',s:X[i++]});while(j<m)lines.push({t:'+',s:Y[j++]});A.slice(ea).forEach(x=>lines.push({t:' ',s:x}));
   return {lines,added:lines.filter(l=>l.t==='+').length,removed:lines.filter(l=>l.t==='-').length};}
 
-const RTOS={HW,hwType,hwVal,hwSummary,isrEvent,lintC,zipStore,fmt,lb,TYPE,GROUP,GLYPH,traceDerive,traceAnalyze,KIND,PRIOC,r2,fms,SRC,OBJ,EK,edgeKind,whyNot,CFG0,TPL,clone,DEF,cid,SAMPLE,SAMPLE2,mulberry32,measure,stat,createCore,designSig,designDiff,designMetrics,designState,designFiles,lineDiff};
+const RTOS={HW,hwType,hwVal,hwSummary,isrEvent,lintC,zipStore,fmt,lb,TYPE,GROUP,GLYPH,traceDerive,traceAnalyze,KIND,PRIOC,r2,fms,SRC,OBJ,EK,edgeKind,whyNot,CFG0,TPL,clone,DEF,cid,SAMPLE,SAMPLE2,mulberry32,measure,stat,createCore,designSig,designDiff,diffMarks,designMetrics,designState,designFiles,lineDiff};
 if(typeof module==='object'&&module.exports)module.exports=RTOS;else root.RTOS=RTOS;
 })(typeof globalThis!=='undefined'?globalThis:this);
