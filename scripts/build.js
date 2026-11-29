@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* Arma dist/: index.html (cabecera + app), core.js, ruta.js y el subconjunto de Monaco que usa el editor. */
+/* Arma dist/: index.html (cabecera + app), core.js, ruta.js, store.js y el subconjunto de Monaco que usa el editor. */
 'use strict';
 const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..'), SRC = path.join(ROOT, 'src'), DIST = path.join(ROOT, 'dist');
@@ -8,7 +8,7 @@ fs.mkdirSync(DIST, { recursive: true });
 
 const html = fs.readFileSync(path.join(SRC, 'head.part.html'), 'utf8') + fs.readFileSync(path.join(SRC, 'app.part.html'), 'utf8');
 fs.writeFileSync(path.join(DIST, 'index.html'), html);
-for (const f of ['core.js', 'ruta.js']) fs.copyFileSync(path.join(SRC, f), path.join(DIST, f));
+for (const f of ['core.js', 'ruta.js', 'store.js']) fs.copyFileSync(path.join(SRC, f), path.join(DIST, f));
 
 const VS = path.join(ROOT, 'node_modules', 'monaco-editor', 'min', 'vs');
 if (!fs.existsSync(VS)) { console.error('Falta monaco-editor: corre "npm ci" primero.'); process.exit(1); }
@@ -32,4 +32,4 @@ const FONTS = [
 fs.mkdirSync(path.join(DIST, 'fonts'), { recursive: true });
 for (const [from, to] of FONTS) fs.copyFileSync(path.join(ROOT, 'node_modules', from), path.join(DIST, 'fonts', to));
 fs.writeFileSync(path.join(DIST, '.nojekyll'), '');
-console.log('dist/ listo: index.html (' + Math.round(html.length / 1024) + ' KB) + core.js + ruta.js + fonts/ (2) + vs/ (' + files.length + ' archivos)');
+console.log('dist/ listo: index.html (' + Math.round(html.length / 1024) + ' KB) + core.js + ruta.js + store.js + fonts/ (2) + vs/ (' + files.length + ' archivos)');

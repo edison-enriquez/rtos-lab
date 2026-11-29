@@ -9,7 +9,7 @@ const {KIND,PRIOC,r2,fms,SRC,OBJ,EK,edgeKind,whyNot,CFG0,TPL,clone,DEF,cid,SAMPL
 const S={nodes:[],edges:[],cfg:clone(CFG0),sel:null,connect:false,pendingFrom:null,view:{x:0,y:0,k:1},trace:null,traceName:'',hl:new Set(),grp:new Set()};
 const CORE=RTOS.createCore(S);
 const {isTick,nid,byId,kindOf,outs,ins,daemonNeeded,daemon,rate,TM,TSRC,Tof,actLabel,analyze,genCode,parseC,layout,derivedSteps,stepsOf,modelOf,syncSteps,stepLabel,lockEdges,outEdges,simulateDesign}=CORE;
-function save(){if(typeof RT!=='undefined'&&RT)return;try{localStorage.setItem('rtos-design-v2',JSON.stringify({nodes:S.nodes,edges:S.edges,cfg:S.cfg}));}catch(_){}}
+function save(){if(typeof RT!=='undefined'&&RT)return;try{localStorage.setItem('rtos-design-v2',JSON.stringify({nodes:S.nodes,edges:S.edges,cfg:S.cfg}));}catch(_){}queueMirror();}
 function setDesign(d){if(typeof taskOpen!=='undefined'&&taskOpen)closeScrim($('#taskWrap'));S.nodes=d.nodes;S.edges=d.edges;S.cfg=Object.assign(clone(CFG0),d.cfg||{});S.nodes.forEach(n=>n.p=Object.assign({},DEF[n.kind],n.p));S.sel=null;S.hl=new Set();fitView();refresh();}
 function fitView(){const r=svg.getBoundingClientRect();if(!S.nodes.length||!r.width){S.view={x:0,y:0,k:1};return;}const x0=Math.min(...S.nodes.map(n=>n.x))-20,y0=Math.min(...S.nodes.map(n=>n.y))-30,x1=Math.max(...S.nodes.map(n=>n.x+NW))+20,y1=Math.max(...S.nodes.map(n=>n.y+NH))+30;const k=Math.max(0.2,Math.min(1,r.width/(x1-x0),r.height/(y1-y0)));S.view={k,x:(r.width-(x1-x0)*k)/2-x0*k,y:Math.max(0,(r.height-(y1-y0)*k)/2)-y0*k};fitView.last=JSON.stringify(S.view);}
 
@@ -631,7 +631,7 @@ $('#propChip').addEventListener('click',()=>setPanel('right',true));
 applyPanels();
 /* diálogos */
 function openScrim(id){$(id).style.display='flex';const f=$(id+' textarea,'+id+' button');if(f&&id!=='#taskWrap')f.focus();}
-function closeScrim(el){el.style.display='none';if(el.id==='taskWrap')taskOpen=null;}
+function closeScrim(el){el.style.display='none';if(el.id==='taskWrap')taskOpen=null;if(el.id==='cmpWrap')closeCompare();}
 document.querySelectorAll('.scrim').forEach(w=>{w.addEventListener('pointerdown',e=>{if(e.target===w)closeScrim(w);});w.addEventListener('click',e=>{if(e.target.closest('[data-close]'))closeScrim(w);});});
 $('#bRules').addEventListener('click',()=>openScrim('#rulesWrap'));
 $('#bImport').addEventListener('click',()=>openScrim('#impWrap'));
@@ -698,7 +698,8 @@ $('#bZi').addEventListener('click',()=>zoomBy(1.2));$('#bZo').addEventListener('
 $('#bTheme').addEventListener('click',()=>{const t=document.documentElement.dataset.theme==='light'?'dark':'light';document.documentElement.dataset.theme=t;try{localStorage.setItem('rtos-theme',t);}catch(_){}draw();drawTimeline();});
 $('#bMin').addEventListener('click',()=>setPanel('bottom'));
 document.addEventListener('keydown',e=>{const t=e.target,typing=t.closest&&(t.closest('input,textarea,select,[contenteditable],.monaco-editor'));
-  if(e.key==='Escape'){if($('#ctxWrap').style.display==='flex')return;const open=[...document.querySelectorAll('.scrim')].find(w=>w.style.display==='flex');if(open){closeScrim(open);return;}}
+  if(e.key==='Escape'){if($('#ctxWrap').style.display==='flex')return;const open=[...document.querySelectorAll('.scrim')].filter(w=>w.style.display==='flex').pop();if(open){closeScrim(open);return;}}
+  if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==='s'){e.preventDefault();saveVersion($('#verName').value);return;}
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();$('#q').focus();return;}
   if(e.altKey&&e.key.toLowerCase()==='z'){e.preventDefault();setWrap(!WRAP());return;}
   if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey){const k={b:'side',j:'bottom',i:'right'}[e.key.toLowerCase()];if(k&&!(typing&&k==='right')){e.preventDefault();setPanel(k);return;}}
@@ -801,8 +802,8 @@ function renderRetoTests(){if(!RT)return;const el=$('#rtTests');if(el)el.innerHT
 function startReto(id){const s=RU.STEPS.find(x=>x.id===id);if(!s||s.soon)return;if(!unlocked(s)){toast('Aprueba primero los retos anteriores');return;}
   if(!RT)RTfree=JSON.parse(snap());RT=s;RTI=RU.startInfo(s);RTsims=null;
   const d=s.start();layout(d.nodes,d.edges,{colW:350,boxW:NW,boxH:NH});setDesign(d);$('#tpl').value='custom';
-  H=[snap()];hi=0;updUndo();showSide('ruta');renderRuta();toast('Reto '+s.id+': '+s.title);}
-function exitReto(){const f=RTfree;RT=null;RTI=null;RTsims=null;RTfree=null;if(f)setDesign(f);H=[snap()];hi=0;updUndo();renderRuta();refresh();}
+  H=[snap()];hi=0;updUndo();showSide('ruta');renderRuta();renderVersions();toast('Reto '+s.id+': '+s.title);}
+function exitReto(){const f=RTfree;RT=null;RTI=null;RTsims=null;RTfree=null;if(f)setDesign(f);H=[snap()];hi=0;updUndo();renderRuta();refresh();renderVersions();}
 function verifyReto(){if(!RT||RTbusy)return;const s=RT,st=stOf(s.id);
   if(s.pred&&!st.pred){toast('Registra tu predicción antes de verificar');return;}
   RTbusy=true;renderRuta();const sims=[],n=4,sn=snap();
@@ -826,6 +827,174 @@ $('#side').addEventListener('click',e=>{const sb=e.target.closest('[data-step]')
   else if(a==='resetprog'){if(confirm('¿Borrar el progreso de la ruta?')){PROG={st:{}};saveProg();renderRuta();}}});
 $('#side').addEventListener('change',e=>{const t=e.target.closest('[data-rt="teacher"]');if(t){PROG.teacher=t.checked;saveProg();renderRuta();}});
 
+/* ---------- proyectos y versiones ---------- */
+/* Un proyecto es un diseño con nombre guardado en IndexedDB; una versión, una foto de ese diseño.
+   localStorage['rtos-design-v2'] sigue siendo la copia síncrona del diseño abierto y manda al arrancar. */
+const ST=RTOSStore.createStore();
+let PID=null,VERS=[],PRJS=[],mirrorT=null,CMP=null,DIFF=null,warnedMem=false;
+const LSP='rtos-project',LSA='rtos-autover';
+const lsGet=k=>{try{return localStorage.getItem(k);}catch(_){return null;}},lsSet=(k,v)=>{try{localStorage.setItem(k,v);}catch(_){}};
+const autoOn=()=>lsGet(LSA)!=='0';
+const liveDesign=()=>clone(RT&&RTfree?RTfree:{nodes:S.nodes,edges:S.edges,cfg:S.cfg});   // en un reto, el diseño del proyecto es el que quedó guardado al entrar
+const plural=(n,s,p)=>n+' '+(n===1?s:p||s+'s');
+const keepName=d=>{d.cfg=Object.assign({},d.cfg);if(!d.cfg.name&&S.cfg.name)d.cfg.name=S.cfg.name;return d;};
+const PIN_IC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.8l-1.8-.9A2 2 0 0 1 15 10.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>';
+const STAR_IC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-3-5.4 3 1.1-6-4.5-4.2 6.1-.8z"/></svg>';
+const DL_IC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"/></svg>';
+const TRASH_IC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
+const EDIT_IC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9a2.1 2.1 0 0 0-3-3L5 17z"/><path d="m14.5 7.5 3 3"/></svg>';
+const COPY_IC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>';
+function whenTxt(at){const d=new Date(at),now=new Date(),s=Math.max(0,(now-d)/1000);if(s<60)return 'hace un momento';if(s<3600)return 'hace '+Math.floor(s/60)+' min';
+  const day=x=>new Date(x.getFullYear(),x.getMonth(),x.getDate()).getTime(),dd=Math.round((day(now)-day(d))/864e5),hm=d.toLocaleTimeString('es',{hour:'2-digit',minute:'2-digit'});
+  return dd===0?'hace '+Math.floor(s/3600)+' h':dd===1?'ayer '+hm:d.toLocaleDateString('es',{day:'numeric',month:'short'})+' '+hm;}
+const fullDate=at=>new Date(at).toLocaleString('es',{dateStyle:'medium',timeStyle:'short'});
+function setPID(id){PID=id;if(ST.persistent)lsSet(LSP,id);}
+/* copia del diseño abierto en su proyecto, con retardo */
+function queueMirror(){if(!PID||RT)return;clearTimeout(mirrorT);mirrorT=setTimeout(flushMirror,700);}
+function flushMirror(){clearTimeout(mirrorT);mirrorT=null;if(!PID||RT)return Promise.resolve(false);return ST.saveDesign(PID,liveDesign(),projName()).catch(()=>false);}
+function memNotice(){if(ST.persistent||warnedMem)return;warnedMem=true;try{if(sessionStorage.getItem('rtos-memwarn'))return;sessionStorage.setItem('rtos-memwarn','1');}catch(_){}toast('El historial no se conservará en este navegador: durará hasta cerrar la pestaña');}
+async function initProjects(){let p=null;const id=lsGet(LSP);
+  try{if(id)p=await ST.getProject(id);if(!p)p=await ST.createProject({name:projName(),design:liveDesign()});}catch(_){}
+  if(!p)return;setPID(p.id);await flushMirror();await loadVersions();memNotice();}
+async function loadVersions(){const pid=PID;if(!pid)return;let L=[];try{L=await ST.listVersions(pid);}catch(_){}if(pid!==PID)return;VERS=L;renderVersions();if(CMP)renderCompare();}
+ST.onChange(ev=>{if(ev.type==='fallback'){memNotice();renderVersions();}else if(ev.type==='versions'&&ev.projectId===PID)loadVersions();else if(ev.type==='projects'&&$('#prjWrap').style.display==='flex')renderProjects();});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&mirrorT)flushMirror();});
+
+/* ----- versiones ----- */
+function chipsHTML(m){if(!m)return '';return (m.errors?'<span class="badge bad">'+plural(m.errors,'error','errores')+'</span>':'<span class="badge ok">Sin errores</span>')+(m.warnings?'<span class="badge warn">'+plural(m.warnings,'aviso')+'</span>':'<span class="vchip">0 avisos</span>')+'<span class="vchip">U '+(m.U*100).toFixed(1)+' %</span><span class="vchip">'+plural(m.blocks,'bloque')+'</span>';}
+const whyTxt=v=>(v.reason||(v.mode==='manual'?'Manual':'Automática'))+(v.reto?' '+v.reto:'');
+function verRowHTML(v){const dis=RT?' disabled':'';
+  return '<div class="vrow" data-ver="'+v.id+'"><button class="ico ghost vtog" data-vact="pin" aria-pressed="'+!!v.pinned+'" aria-label="'+(v.pinned?'Soltar la versión':'Fijar la versión')+'" title="'+(v.pinned?'Fijada: no se borra con el historial ni al pasar de '+ST.MAX_VERSIONS+' versiones':'Fijar: conservarla aunque se borre el historial')+'">'+PIN_IC+'</button>'+
+    '<div class="vmain"><div class="vhead"><button class="vname" data-vact="rename" title="Cambiar el nombre">'+esc(v.name)+'</button><span class="vwhy'+(v.mode==='manual'?'':' auto')+'">'+esc(whyTxt(v))+'</span><span class="vwhen" title="'+esc(fullDate(v.at))+'">'+whenTxt(v.at)+'</span></div><div class="vmeta">'+chipsHTML(v.metrics)+'</div></div>'+
+    '<div class="vacts"><button data-vact="cmp" title="Ver qué cambió frente al diseño actual o a otra versión">Comparar</button><button data-vact="restore"'+dis+' title="Reemplazar el diseño por esta versión (se puede deshacer)">Restaurar</button><button class="il" data-vact="export" aria-label="Exportar JSON" title="Exportar esta versión como diseño .json">'+DL_IC+'<span class="lbl">Exportar JSON</span></button><button class="il" data-vact="del" aria-label="Borrar" title="Borrar esta versión">'+TRASH_IC+'<span class="lbl">Borrar</span></button></div></div>';}
+function renderVersions(){const box=$('#verList');if(!box)return;$('#verBadge').innerHTML=VERS.length?'<span class="badge info">'+VERS.length+'</span>':'';
+  $('#verAuto').checked=autoOn();$('#bVerSave').disabled=!!RT;$('#verName').disabled=!!RT;$('#bVerClear').disabled=!VERS.some(v=>!v.pinned);
+  let h='';
+  if(!ST.persistent)h+='<div class="tip">Este navegador no permite guardar datos de la app: los proyectos y las versiones durarán hasta cerrar la pestaña. Exporta lo que quieras conservar.</div>';
+  if(RT)h+='<div class="tip">Durante un reto el historial queda en pausa: las versiones son de tu proyecto, no del reto. Sal del reto para guardar o restaurar.</div>';
+  h+=VERS.length?VERS.map(verRowHTML).join(''):'<div class="vempty"><b>Aún no hay versiones de este proyecto</b><p class="note">Una versión es una foto del diseño: bloques, conexiones y configuración. Puedes compararla con el diseño actual, restaurarla o exportarla. Se guarda una sola al simular, al exportar y antes de importar un diseño, cargar una plantilla o restaurar otra versión, siempre que el diseño haya cambiado; mover bloques no cuenta. Con «Guardar versión» o Ctrl+S la guardas tú, con nombre y fijada. De las automáticas se conservan las '+ST.MAX_VERSIONS+' más recientes.</p></div>';
+  box.innerHTML=h;}
+async function saveVersion(name){name=String(name||'').trim();if(RT){toast('Sal del reto para guardar una versión de tu proyecto');return;}if(!PID)return;
+  const id=await ST.record(PID,liveDesign(),{mode:'manual',name,reason:'Manual'}).catch(()=>null);if(!id){toast('No se pudo guardar la versión');return;}
+  $('#verName').value='';const shown=$('#tab-ver').classList.contains('active')&&!$('#bottom').classList.contains('min');
+  toast('Versión guardada'+(name?': '+trunc(name,40):''),shown?null:{label:'Ver',fn:()=>selectTab('ver')});}
+function autoVersion(reason,d){if(RT||!PID||!autoOn())return Promise.resolve(null);return ST.record(PID,d||liveDesign(),{mode:'auto',reason}).catch(()=>null);}
+async function restoreVersion(id){if(RT){toast('Sal del reto para restaurar una versión');return;}const v=VERS.find(x=>x.id===id)||await ST.getVersion(id);if(!v)return;
+  await ST.record(PID,liveDesign(),{mode:'auto',reason:'Antes de restaurar'}).catch(()=>null);
+  const d=clone(v.design);d.cfg=Object.assign({},d.cfg);if(S.cfg.name)d.cfg.name=S.cfg.name;else delete d.cfg.name;   // restaurar no renombra el proyecto
+  clearTimeout(histT);commitHist();setDesign(d);$('#tpl').value='custom';clearTimeout(histT);commitHist();if(S.trace)runSim(false);
+  toast('Versión restaurada: '+trunc(v.name,40),UNDO);}
+const designText=d=>JSON.stringify({format:'rtos-design',version:2,cfg:d.cfg,nodes:d.nodes,edges:d.edges},null,1);
+function exportVersion(id){const v=VERS.find(x=>x.id===id);if(!v)return;const txt=designText(v.design);
+  saveFile(slug()+'_'+slugOf(v.name)+'.json',txt,'application/json',()=>showText('Versión «'+v.name+'» (JSON)',txt)).then(ok=>{if(ok)toast('Versión exportada');});}
+function inlineRename(btn,max,commit){const i=document.createElement('input');i.className='vin vren';i.type='text';i.maxLength=max;i.spellcheck=false;i.value=btn.textContent;i.setAttribute('aria-label','Nombre');let done=false;
+  const end=ok=>{if(done)return;done=true;const v=i.value.trim();if(ok&&v&&v!==btn.textContent)commit(v);else i.replaceWith(btn);};
+  i.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Enter'){e.preventDefault();end(true);}else if(e.key==='Escape'){e.preventDefault();end(false);}});i.addEventListener('blur',()=>end(true));
+  btn.replaceWith(i);i.focus();i.select();}
+$('#tab-ver').addEventListener('click',async e=>{const b=e.target.closest('[data-vact]');if(!b)return;const id=b.closest('[data-ver]').dataset.ver,v=VERS.find(x=>x.id===id),a=b.dataset.vact;if(!v)return;
+  if(a==='pin')ST.updateVersion(id,{pinned:!v.pinned});
+  else if(a==='rename')inlineRename(b,60,name=>ST.updateVersion(id,{name}));
+  else if(a==='cmp')openCompare(id);
+  else if(a==='restore')restoreVersion(id);
+  else if(a==='export')exportVersion(id);
+  else if(a==='del'){const gone=await ST.deleteVersion(id);if(gone)toast('Versión borrada',{label:'Deshacer',fn:()=>ST.putVersions(gone)});}});
+$('#bVerSave').addEventListener('click',()=>saveVersion($('#verName').value));
+$('#verName').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();saveVersion($('#verName').value);}});
+$('#verAuto').addEventListener('change',e=>{lsSet(LSA,e.target.checked?'1':'0');toast(e.target.checked?'Versiones automáticas activadas':'Versiones automáticas desactivadas: solo se guardan las que pidas');});
+$('#bVerClear').addEventListener('click',async()=>{if(!PID)return;const gone=await ST.clearVersions(PID);if(!gone.length)return toast('No hay versiones sin fijar');toast(plural(gone.length,'versión borrada','versiones borradas')+'; las fijadas se conservan',{label:'Deshacer',fn:()=>ST.putVersions(gone)});});
+
+/* ----- comparar ----- */
+const PLBL={name:'Nombre',kind:'Tipo de bloque',prio:'Prioridad',T:'T (ms)',D:'Plazo D (ms)',C:'WCET C (ms)',stack:'Stack (palabras)',act:'Activación',steps:'Pasos',nvic:'Prioridad NVIC',yield:'portYIELD_FROM_ISR',E:'Plazo extremo a extremo (ms)',len:'Longitud',size:'Tamaño (B)',type:'Tipo',max:'Cuenta máxima',bits:'Bits',trigger:'Nivel de disparo',chunk:'Bytes por escritura',auto:'Recarga automática',tick:'Tick del RTOS',zli:'Latencia cero',hw:'Periférico de origen',ev:'Evento de origen',est:'WCET estimado',daemon:'Tarea daemon',cs:'Sección crítica (ms)',mode:'Modo',bus:'Bus',J:'Jitter (%)'};
+const CLBL={tick:'Tick (ms)',maxSys:'configMAX_SYSCALL',crit:'Sección crítica máx. (ms)',rtos:'RTOS',name:'Nombre del proyecto'};
+function pval(k,v,o){if(k==='steps'){if(!Array.isArray(v))return 'automáticos';return plural(v.length,'paso')+(Array.isArray(o)&&o.length===v.length?' (editados)':'');}
+  if(k==='kind'&&KIND[v])return KIND[v].label;if(k==='rtos')return v==='zephyr'?'Zephyr':'FreeRTOS';
+  return v===undefined||v===null||v===''?'—':v===true?'sí':v===false?'no':typeof v==='object'?JSON.stringify(v):String(v);}
+const propRows=(props,L)=>props.map(x=>'<div class="dp"><span>'+esc(L[x.k]||x.k)+'</span><span>'+esc(pval(x.k,x.from,x.to))+' → '+esc(pval(x.k,x.to,x.from))+'</span></div>').join('');
+function diffHTML(D){const kl=n=>'<small>'+esc(KIND[n.kind]?KIND[n.kind].label:n.kind)+'</small>',el=e=>'<b>'+esc(e.fromName)+' → '+esc(e.toName)+'</b>'+(e.kind&&EK[e.kind]?'<small>'+EK[e.kind].label+'</small>':'');
+  const nb=D.added.length+D.removed.length+D.changed.length,ne=D.edgesAdded.length+D.edgesRemoved.length+D.edgesChanged.length;
+  if(!nb&&!ne&&!D.cfg.length)return '<div class="tip">Los dos diseños son iguales: mismos bloques, conexiones y configuración. Como mucho cambió la posición de los bloques.</div>';
+  let h='';
+  if(nb)h+='<h2>Bloques · '+[D.added.length&&plural(D.added.length,'agregado'),D.removed.length&&plural(D.removed.length,'quitado'),D.changed.length&&plural(D.changed.length,'cambiado')].filter(Boolean).join(' · ')+'</h2><ul class="dl">'+
+    D.added.map(n=>'<li class="add"><span class="ds">+</span><span><b>'+esc(n.name)+'</b>'+kl(n)+'</span></li>').join('')+D.removed.map(n=>'<li class="del"><span class="ds">−</span><span><b>'+esc(n.name)+'</b>'+kl(n)+'</span></li>').join('')+
+    D.changed.map(n=>'<li><span class="ds">~</span><span><b>'+esc(n.name)+'</b>'+kl(n)+'</span>'+propRows(n.props,PLBL)+'</li>').join('')+'</ul>';
+  if(ne)h+='<h2>Conexiones · '+[D.edgesAdded.length&&plural(D.edgesAdded.length,'agregada'),D.edgesRemoved.length&&plural(D.edgesRemoved.length,'quitada'),D.edgesChanged.length&&plural(D.edgesChanged.length,'cambiada')].filter(Boolean).join(' · ')+'</h2><ul class="dl">'+
+    D.edgesAdded.map(e=>'<li class="add"><span class="ds">+</span><span>'+el(e)+'</span></li>').join('')+D.edgesRemoved.map(e=>'<li class="del"><span class="ds">−</span><span>'+el(e)+'</span></li>').join('')+
+    D.edgesChanged.map(e=>'<li><span class="ds">~</span><span>'+el(e)+'</span>'+propRows(e.props,PLBL)+'</li>').join('')+'</ul>';
+  if(D.cfg.length)h+='<h2>Configuración</h2><ul class="dl"><li><span class="ds">~</span><span><b>Proyecto y RTOS</b></span>'+propRows(D.cfg,CLBL)+'</li></ul>';
+  return h;}
+function metricsHTML(a,b){const sg=(d,dec)=>Math.abs(d)<1e-9?'=':(d>0?'+':'−')+Math.abs(d).toFixed(dec),cls=(d,bad)=>!bad||Math.abs(d)<1e-9?'':d>0?'bad':'ok';
+  const R=[['Errores',a.errors,b.errors,0,1],['Avisos',a.warnings,b.warnings,0,1],['Utilización (%)',a.U*100,b.U*100,1,0],['Bloques',a.blocks,b.blocks,0,0],['Conexiones',a.edges,b.edges,0,0]];
+  return '<h2>Métricas</h2><table><thead><tr><th></th><th class="r">Antes</th><th class="r">Después</th><th class="r">Cambio</th></tr></thead><tbody>'+R.map(r=>'<tr><th>'+r[0]+'</th><td class="r mono">'+r[1].toFixed(r[3])+'</td><td class="r mono">'+r[2].toFixed(r[3])+'</td><td class="r mono '+cls(r[2]-r[1],r[4])+'">'+sg(r[2]-r[1],r[3])+'</td></tr>').join('')+'</tbody></table>';}
+/* miniatura del diagrama de un diseño guardado: se dibuja un instante con el mismo código del lienzo y se devuelve el diseño abierto */
+function designThumb(d){if(!d||!d.nodes||!d.nodes.length||!svg.getBoundingClientRect().width)return null;const keep={nodes:S.nodes,edges:S.edges,cfg:S.cfg,grp:S.grp,pendingFrom:S.pendingFrom,linkFrom:S.linkFrom,tmpLine:S.tmpLine};let g=null;
+  try{const W=RTOS.designState(d);S.nodes=W.nodes;S.edges=W.edges;S.cfg=W.cfg;S.grp=new Set();S.pendingFrom=null;S.linkFrom=null;S.tmpLine=null;A=analyze();g=diagramSVG();}catch(_){}
+  finally{Object.assign(S,keep);A=analyze();draw();}
+  return g;}
+function openCompare(id){if(!VERS.some(x=>x.id===id))return;CMP={id,vs:'cur'};$('#cmpWrap').style.display='flex';renderCompare();$('#cmpWith').focus();}
+function closeCompare(){CMP=null;if(DIFF){const m=DIFF.getModel();DIFF.setModel(null);if(m){m.original.dispose();m.modified.dispose();}}}
+function renderCompare(){if(!CMP)return;const v=VERS.find(x=>x.id===CMP.id);if(!v){closeScrim($('#cmpWrap'));return;}
+  let o=CMP.vs==='cur'?null:VERS.find(x=>x.id===CMP.vs);if(!o)CMP.vs='cur';
+  const cur={cur:true,name:'Diseño actual',at:Infinity,design:liveDesign()};o=o||cur;const [a,b]=v.at<=o.at?[v,o]:[o,v];
+  const M=x=>x.cur||!x.metrics?RTOS.designMetrics(x.design):x.metrics,sub=x=>x.cur?'sin guardar como versión':whenTxt(x.at)+' · '+whyTxt(x),lab=x=>x.cur?x.name:'«'+x.name+'»';
+  const sel=$('#cmpWith');sel.innerHTML='<option value="cur">Diseño actual</option>'+VERS.filter(x=>x.id!==v.id).map(x=>'<option value="'+x.id+'">'+esc(trunc(x.name,34))+' · '+whenTxt(x.at)+'</option>').join('');sel.value=CMP.vs;
+  $('#cmpT').textContent='Comparar «'+trunc(v.name,40)+'»';$('#cmpRestore').disabled=!!RT;
+  const th=designThumb(v.design);
+  $('#cmpSum').innerHTML='<div class="cft"><span><small>Antes</small><b title="'+esc(a.name)+'">'+esc(a.name)+'</b><i>'+esc(sub(a))+'</i></span><span>→</span><span><small>Después</small><b title="'+esc(b.name)+'">'+esc(b.name)+'</b><i>'+esc(sub(b))+'</i></span></div>'+
+    diffHTML(RTOS.designDiff(a.design,b.design))+metricsHTML(M(a),M(b))+(th?'<h2>Diagrama de '+esc(lab(v))+'</h2><img id="cmpThumb" alt="Diagrama de la versión '+esc(v.name)+'" src="data:image/svg+xml;charset=utf-8,'+encodeURIComponent(th.text)+'">':'');
+  const fa=RTOS.designFiles(a.design)[0]||{name:'main.c',text:''},fb=RTOS.designFiles(b.design)[0]||{name:'main.c',text:''},ld=RTOS.lineDiff(fa.text,fb.text);
+  $('#cmpCodeHead').innerHTML='<span><b>'+esc(fa.name)+'</b> · '+esc(lab(a))+'</span><span><b>'+esc(fb.name)+'</b> · '+esc(lab(b))+'</span><span class="cstat">'+(ld.added||ld.removed?'<span class="badge ok" title="Líneas agregadas">+'+ld.added+'</span><span class="badge bad" title="Líneas quitadas">−'+ld.removed+'</span>':'<span class="badge info">Código idéntico</span>')+'</span>';
+  const box=$('#cmpDiff');let ok=false;
+  if(MON){try{if(!DIFF){box.innerHTML='';DIFF=MON.editor.createDiffEditor(box,{theme:themeName(),readOnly:true,originalEditable:false,renderSideBySide:true,useInlineViewWhenSpaceIsLimited:true,renderSideBySideInlineBreakpoint:720,automaticLayout:true,fontSize:13,lineHeight:20,fontLigatures:false,fontFamily:'"JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace',minimap:{enabled:false},scrollBeyondLastLine:false,renderOverviewRuler:true,lineNumbersMinChars:3,stickyScroll:{enabled:false},padding:{top:8,bottom:12},scrollbar:{verticalScrollbarSize:10,horizontalScrollbarSize:10}});}
+      const old=DIFF.getModel();DIFF.setModel({original:MON.editor.createModel(fa.text,'cpp'),modified:MON.editor.createModel(fb.text,'cpp')});if(old){old.original.dispose();old.modified.dispose();}if(!DIFF._sub)DIFF._sub=DIFF.onDidUpdateDiff(()=>{if(DIFF&&DIFF._first){DIFF._first=false;try{DIFF.revealFirstDiff();}catch(_e){}}});DIFF._first=true;ok=true;}catch(_){if(DIFF){try{DIFF.dispose();}catch(_e){}DIFF=null;}}}
+  if(!ok)box.innerHTML='<pre class="ldiff">'+ld.lines.map(l=>'<span'+(l.t==='+'?' class="la"':l.t==='-'?' class="lr"':'')+'>'+esc(l.t+' '+l.s)+'</span>').join('')+'</pre>';}
+$('#cmpWith').addEventListener('change',e=>{if(CMP){CMP.vs=e.target.value;renderCompare();}});
+$('#cmpRestore').addEventListener('click',()=>{if(!CMP)return;const id=CMP.id;closeScrim($('#cmpWrap'));restoreVersion(id);});
+
+/* ----- mis proyectos ----- */
+const norm=s=>String(s).normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
+function prjMsg(text,act){const m=$('#prjMsg');clearTimeout(prjMsg.h);m.textContent=text;if(act){const b=document.createElement('button');b.textContent=act.label;b.addEventListener('click',()=>{m.classList.remove('show');act.fn();});m.appendChild(b);}m.classList.add('show');prjMsg.h=setTimeout(()=>m.classList.remove('show'),act?9000:4500);}
+function prjRowHTML(p){const cur=p.id===PID,d=p.design||{},n=(d.nodes||[]).length;
+  return '<div class="vrow'+(cur?' cur':'')+'" data-prj="'+p.id+'"><button class="ico ghost vtog" data-pact="fav" aria-pressed="'+!!p.fav+'" aria-label="'+(p.fav?'Quitar de favoritos':'Marcar como favorito')+'" title="'+(p.fav?'Quitar de favoritos':'Favorito: va primero en la lista')+'">'+STAR_IC+'</button>'+
+    '<div class="vmain"><div class="vhead"><span class="vname">'+esc(p.name)+'</span>'+(cur?'<span class="vwhy">Abierto</span>':'')+'</div><div class="pmeta">'+plural(n,'bloque')+' · '+((d.cfg&&d.cfg.rtos)==='zephyr'?'Zephyr':'FreeRTOS')+' · '+plural(p.versions||0,'versión','versiones')+' · modificado '+whenTxt(p.updatedAt)+'</div></div>'+
+    '<div class="vacts">'+(cur?'':'<button class="primary" data-pact="open">Abrir</button>')+'<button class="ico" data-pact="rename" aria-label="Cambiar el nombre" title="Cambiar el nombre">'+EDIT_IC+'</button><button class="ico" data-pact="dup" aria-label="Duplicar" title="Duplicar (sin el historial)">'+COPY_IC+'</button><button class="ico" data-pact="export" aria-label="Exportar" title="Exportar el proyecto con su historial">'+DL_IC+'</button><button class="ico" data-pact="del" aria-label="Borrar" title="Borrar el proyecto y sus versiones">'+TRASH_IC+'</button></div></div>';}
+function drawProjects(){const q=norm($('#prjQ').value.trim()),byName=$('#prjSort').value==='name';
+  const L=PRJS.filter(p=>!q||norm(p.name).includes(q)).sort((a,b)=>(!!b.fav-!!a.fav)||(byName?a.name.localeCompare(b.name,'es',{sensitivity:'base'}):b.updatedAt-a.updatedAt));
+  $('#prjCount').textContent=plural(PRJS.length,'proyecto');
+  $('#prjList').innerHTML=L.length?L.map(prjRowHTML).join(''):'<p class="note" style="padding:8px">'+(PRJS.length?'Ningún proyecto coincide con la búsqueda.':'Aún no hay proyectos.')+'</p>';
+  $('#prjNote').textContent=ST.persistent?'Los proyectos y sus versiones se guardan en este navegador. Exporta los que quieras conservar o llevar a otro equipo.':'Este navegador no permite guardar datos de la app: los proyectos durarán hasta cerrar la pestaña. Exporta los que quieras conservar.';}
+async function renderProjects(){try{PRJS=await ST.listProjects();}catch(_){PRJS=[];}drawProjects();}
+async function openProjects(){$('#prjQ').value='';$('#prjMsg').classList.remove('show');openScrim('#prjWrap');await flushMirror();await renderProjects();}
+async function openProject(id){if(RT){prjMsg('Sal del reto para cambiar de proyecto');return false;}if(id===PID)return true;await flushMirror();const p=await ST.getProject(id);if(!p){prjMsg('Ese proyecto ya no existe');return false;}
+  clearTimeout(mirrorT);mirrorT=null;setPID(p.id);VERS=[];renderVersions();const d=clone(p.design)||{};d.nodes=d.nodes||[];d.edges=d.edges||[];d.cfg=Object.assign({},d.cfg,{name:p.name});
+  setDesign(d);$('#tpl').value='custom';clearTimeout(histT);H=[snap()];hi=0;updUndo();if(S.nodes.length)runSim(false);else loadTrace(null,'',false);
+  await loadVersions();return true;}
+async function newProject(){if(RT){const m='Sal del reto para crear otro proyecto';if($('#prjWrap').style.display==='flex')prjMsg(m);else toast(m);return;}
+  await flushMirror();const p=await ST.createProject({name:'Proyecto nuevo',design:{nodes:[],edges:[],cfg:{}}});if(await openProject(p.id)){closeScrim($('#prjWrap'));toast('Proyecto creado: '+p.name);}}
+async function removeProject(id){const cur=id===PID;if(cur&&RT){prjMsg('Sal del reto para borrar el proyecto abierto');return;}
+  if(cur)await flushMirror();const gone=await ST.deleteProject(id);if(!gone)return;
+  let made=null;if(cur){clearTimeout(mirrorT);mirrorT=null;PID=null;const next=(await ST.listProjects())[0]||(made=await ST.createProject({name:'Proyecto nuevo',design:{nodes:[],edges:[],cfg:{}}}));await openProject(next.id);}
+  await renderProjects();prjMsg('Proyecto borrado: '+trunc(gone.project.name,40),{label:'Deshacer',fn:async()=>{await ST.restoreProject(gone);if(cur)await openProject(id);
+    if(made){const q=await ST.getProject(made.id);if(q&&!(q.design.nodes||[]).length)await ST.deleteProject(made.id);}   // el proyecto vacío que se creó para no quedar sin ninguno
+    await renderProjects();}});}
+async function exportProject(id){if(id===PID)await flushMirror();const b=await ST.exportProject(id);if(!b)return;const txt=JSON.stringify(b);
+  saveFile(slugOf(b.project.name)+'_proyecto.json',txt,'application/json',()=>showText('Proyecto «'+b.project.name+'» con su historial (JSON)',txt)).then(ok=>{if(ok)prjMsg('Proyecto exportado con '+plural(b.versions.length,'versión','versiones'));});}
+/* un archivo .json puede ser un proyecto exportado (con historial) o un diseño suelto: los dos entran como proyecto nuevo */
+async function importProjectData(d,fileName){if(d&&d.format===RTOSStore.FORMAT)return ST.importProject(d);
+  if(!d||!Array.isArray(d.nodes)||!Array.isArray(d.edges))throw new Error('El archivo no es un proyecto ni un diseño de RTOS Lab');
+  return ST.createProject({name:(d.cfg&&d.cfg.name)||String(fileName||'').replace(/\.json$/i,'')||'Diseño importado',design:{nodes:d.nodes,edges:d.edges,cfg:d.cfg||{}}});}
+$('#prjList').addEventListener('click',async e=>{const b=e.target.closest('[data-pact]');if(!b)return;const row=b.closest('[data-prj]'),id=row.dataset.prj,p=PRJS.find(x=>x.id===id),a=b.dataset.pact;if(!p)return;
+  if(a==='open'){if(await openProject(id)){closeScrim($('#prjWrap'));toast('Proyecto abierto: '+trunc(p.name,40));}}
+  else if(a==='fav')ST.setFav(id,!p.fav);
+  else if(a==='dup'){if(id===PID)await flushMirror();const c=await ST.duplicateProject(id);if(c)prjMsg('Copia creada: '+trunc(c.name,40));}
+  else if(a==='export')exportProject(id);
+  else if(a==='del')removeProject(id);
+  else if(a==='rename'){if(id===PID&&RT){prjMsg('Sal del reto para renombrar el proyecto abierto');return;}
+    inlineRename(row.querySelector('.vname'),40,async name=>{if(id===PID){S.cfg.name=name;refresh();await flushMirror();await renderProjects();}else await ST.renameProject(id,name);});}});
+$('#prjQ').addEventListener('input',drawProjects);$('#prjSort').addEventListener('change',drawProjects);
+$('#bPrjNew').addEventListener('click',newProject);$('#bNewProj').addEventListener('click',newProject);$('#bProjects').addEventListener('click',openProjects);
+$('#filePrj').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const p=await importProjectData(JSON.parse(await f.text()),f.name);await renderProjects();prjMsg('Proyecto importado: '+trunc(p.name,40)+(p.versions?' · '+plural(p.versions,'versión','versiones'):''));}catch(err){prjMsg(err instanceof SyntaxError?'El archivo no es un JSON válido':err.message);}e.target.value='';});
+document.querySelectorAll('label[role=button][for]').forEach(l=>l.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();l.click();}}));
+
 /* ---------- refresco y controles ---------- */
 function refresh(keepFocus){const ae=document.activeElement,inTask=ae&&ae.closest&&ae.closest('#taskBody'),k=ae&&ae.dataset?(ae.dataset.k?'[data-k="'+ae.dataset.k+'"]':ae.dataset.sk?'[data-sk="'+ae.dataset.sk+'"][data-si="'+ae.dataset.si+'"]':null):null,pos=ae&&ae.selectionEnd;
   ensureDaemon();A=analyze();draw();renderProps();renderTaskDlg();
@@ -835,14 +1004,14 @@ function refresh(keepFocus){const ae=document.activeElement,inTask=ae&&ae.closes
 $('#bConnect').addEventListener('click',e=>{S.connect=!S.connect;S.pendingFrom=null;e.currentTarget.classList.toggle('on',S.connect);toast(S.connect?'Toca el nodo origen':'Modo conectar desactivado');draw();});
 $('#bDel').addEventListener('click',()=>{if(!S.sel)return toast('Nada seleccionado');if(!guard('struct','borrar bloques ni conexiones'))return;let msg='Conexión borrada';if(S.sel.type==='node'){const ids=new Set(S.grp.size>1&&S.grp.has(S.sel.id)?[...S.grp]:[S.sel.id]);[...ids].forEach(i=>{const n=byId(i);if(!n||n.p.daemon)ids.delete(i);});if(!ids.size)return toast('La daemon desaparece sola cuando no hay timers ni eventos desde ISR');S.nodes=S.nodes.filter(n=>!ids.has(n.id));S.edges=S.edges.filter(e=>!ids.has(e.from)&&!ids.has(e.to));msg=ids.size>1?ids.size+' bloques borrados':'Bloque borrado';}else S.edges=S.edges.filter(e=>e.id!==S.sel.id);S.sel=null;S.grp=new Set();refresh();toast(msg,UNDO);});
 $('#bLayout').addEventListener('click',()=>{layout(S.nodes,S.edges,{colW:350,boxW:NW,boxH:NH});fitView();refresh(true);toast('Ordenado por flujo de la señal');});
-$('#tpl').addEventListener('change',e=>{if(RT){toast('Sal del reto para cambiar de plantilla');e.target.value='custom';return;}setDesign(spread(clone(TPL[e.target.value])));if(S.trace)runSim(false);});
-$('#bExport').addEventListener('click',()=>{saveFile(slug()+'.json',designJSON(),'application/json',()=>showText('Diseño (JSON)',designJSON())).then(ok=>{if(ok)toast('Diseño exportado');});});
+$('#tpl').addEventListener('change',e=>{if(RT){toast('Sal del reto para cambiar de plantilla');e.target.value='custom';return;}if(e.target.value==='custom')return;if(S.nodes.length)autoVersion('Antes de importar');setDesign(keepName(spread(clone(TPL[e.target.value]))));if(S.trace)runSim(false);});
+$('#bExport').addEventListener('click',()=>{autoVersion('Exportación');saveFile(slug()+'.json',designJSON(),'application/json',()=>showText('Diseño (JSON)',designJSON())).then(ok=>{if(ok)toast('Diseño exportado');});});
 $('#dlgClose').addEventListener('click',()=>$('#dlg').style.display='none');
 {const m=$('#mFile');document.addEventListener('click',e=>{if(m.open&&!m.contains(e.target))m.open=false;});m.querySelector('.menu-pop').addEventListener('click',()=>{m.open=false;});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&m.open)m.open=false;});}
 $('#tab-props').addEventListener('change',e=>{if(e.target.id!=='pName')return;const v=e.target.value.trim().slice(0,40);if(v)S.cfg.name=v;else delete S.cfg.name;refresh();});
 /* Exportar: fuera de un marco se descarga; dentro (vista incrustada) las descargas están bloqueadas y se ofrece copiar */
 const FRAMED=(()=>{try{return window.self!==window.top;}catch(_){return true;}})();
-const slug=()=>projName().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^\w-]+/g,'_').replace(/^_+|_+$/g,'')||'firmware';
+const slugOf=s=>String(s).normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^\w-]+/g,'_').replace(/^_+|_+$/g,'')||'firmware',slug=()=>slugOf(projName());
 function download(name,data,type){const u=URL.createObjectURL(data instanceof Blob?data:new Blob([data],{type:type||'application/octet-stream'}));const a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);}
 /* Guardar un archivo: descarga directa; en la vista incrustada, a través del permiso de descargas del visor; si no hay, copiar */
 let DLp=null;const getDL=()=>{try{if(!FRAMED||!window.claude||!window.claude.use)return Promise.resolve(null);if(!DLp)DLp=Promise.resolve(window.claude.use('downloads')).catch(()=>null);return Promise.race([DLp,new Promise(r=>setTimeout(()=>r(null),1500))]);}catch(_){return Promise.resolve(null);}};getDL();
@@ -851,7 +1020,7 @@ async function saveFile(name,data,type,fallback){if(!FRAMED){download(name,data,
   if(fallback)fallback();return false;}
 function showText(title,text){$('#dlgT').textContent=title;$('#dlgImg').style.display='none';$('#dlgText').style.display='';$('#dlgCopy').style.display='';$('#dlgText').value=text;openScrim('#dlg');}
 const designJSON=()=>JSON.stringify({format:'rtos-design',version:2,cfg:S.cfg,nodes:S.nodes,edges:S.edges},null,1);
-$('#bZip').addEventListener('click',()=>{const files=projFiles().concat([{name:'diseno.json',text:designJSON()}]);
+$('#bZip').addEventListener('click',()=>{autoVersion('Exportación');const files=projFiles().concat([{name:'diseno.json',text:designJSON()}]);
   saveFile(slug()+'.zip',RTOS.zipStore(files.map(f=>({name:slug()+'/'+f.name,text:f.text}))),'application/zip',()=>{showText('Archivos del proyecto',files.map(f=>'/* ========== '+f.name+' ========== */\n'+f.text).join('\n\n'));toast('Esta vista no permite descargas: copia los archivos');}).then(ok=>{if(ok)toast('Proyecto guardado: '+files.length+' archivos');});});
 /* Diagrama como SVG autónomo: estilos resueltos, recortado a los bloques */
 function diagramSVG(fontCss){if(!S.nodes.length)return null;const keep={sel:S.sel,hl:S.hl,view:S.view,connect:S.connect};S.sel=null;S.hl=new Set();S.connect=false;S.view={x:0,y:0,k:1};draw();
@@ -873,29 +1042,32 @@ $('#bPng').addEventListener('click',async()=>{const g=diagramSVG(await fontCss()
     c.toBlob(bl=>{if(!bl)return toast('No se pudo generar la imagen');saveFile(slug()+'.png',bl,'image/png',()=>{const im=$('#dlgImg');im.src=URL.createObjectURL(bl);im.style.display='block';$('#dlgText').style.display='none';$('#dlgCopy').style.display='none';$('#dlgT').textContent='Diagrama (PNG '+c.width+' × '+c.height+') · clic derecho: copiar imagen';openScrim('#dlg');}).then(ok=>{if(ok)toast('Diagrama exportado: '+c.width+' × '+c.height+' px');});},'image/png');};
   img.onerror=()=>toast('No se pudo generar la imagen');img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(g.text);});
 $('#dlgCopy').addEventListener('click',async()=>{const b=$('#dlgCopy');try{await navigator.clipboard.writeText($('#dlgText').value);b.textContent='Copiado';}catch(_){$('#dlgText').select();b.textContent='Selecciona y copia';}setTimeout(()=>b.textContent='Copiar',1800);});
-$('#bCopyCode').addEventListener('click',async()=>{try{const f=projFiles()[curFile];await navigator.clipboard.writeText(f.text);toast(f.name+' copiado');}catch(_){toast('No se pudo copiar');}});
-$('#fileDesign').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;if(RT){toast('Sal del reto para abrir otro diseño');e.target.value='';return;}try{const d=JSON.parse(await f.text());if(!d.nodes||!d.edges)throw 0;setDesign(d);$('#tpl').value='custom';}catch(_){toast('Archivo de diseño no válido');}e.target.value='';});
+$('#bCopyCode').addEventListener('click',async()=>{try{const f=projFiles()[curFile];await navigator.clipboard.writeText(f.text);autoVersion('Exportación');toast(f.name+' copiado');}catch(_){toast('No se pudo copiar');}});
+$('#fileDesign').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;if(RT){toast('Sal del reto para abrir otro diseño');e.target.value='';return;}try{const d=JSON.parse(await f.text());
+    if(d&&d.format===RTOSStore.FORMAT){const p=await importProjectData(d,f.name);if(await openProject(p.id))toast('Proyecto importado y abierto: '+trunc(p.name,40));e.target.value='';return;}   // un proyecto exportado entra como proyecto nuevo, con su historial
+    if(!d.nodes||!d.edges)throw 0;if(S.nodes.length)autoVersion('Antes de importar');setDesign(keepName(d));$('#tpl').value='custom';}catch(_){toast('Archivo de diseño no válido');}e.target.value='';});
 setSrc(SAMPLE);
 $('#bSample2').addEventListener('click',()=>{setSrc(SAMPLE2);$('#parseMsg').textContent='';});
 $('#bSampleZ').addEventListener('click',()=>{const keep={nodes:S.nodes,edges:S.edges,cfg:S.cfg};const d=clone(TPL.defer);S.nodes=d.nodes.filter(n=>!n.p.daemon);S.nodes.forEach(n=>n.p=Object.assign({},DEF[n.kind],n.p));S.edges=d.edges;S.cfg=Object.assign(clone(CFG0),d.cfg||{},{rtos:'zephyr'});analyze();const z=genCode();S.nodes=keep.nodes;S.edges=keep.edges;S.cfg=keep.cfg;analyze();setSrc(z);$('#parseMsg').textContent='';});
 $('#bParse').addEventListener('click',()=>{if(RT){toast('Sal del reto para importar código');return;}const r=parseC($('#src').value);if(!r.nodes.length){$('#parseMsg').textContent='No se encontraron tareas ni objetos de FreeRTOS ni de Zephyr.';return;}S.cfg.rtos=r.rtos||'freertos';
-  layout(r.nodes,r.edges,{colW:350,boxW:NW,boxH:NH});setDesign({nodes:r.nodes,edges:r.edges,cfg:S.cfg});$('#tpl').value='custom';closeScrim($('#impWrap'));toast(r.nodes.length+' nodos extraídos: completa WCET e interarribos');$('#parseMsg').textContent=r.nodes.length+' nodos y '+r.edges.length+' conexiones. WCET, interarribos de ISR y secciones críticas quedan estimados: complétalos.'+(r.notes.length?' '+r.notes.join(' '):'');});
-function runSim(show){const bs=[$('#bSim'),$('#bSimTop')];bs.forEach(b=>b.disabled=true);$('#bSim').textContent='Simulando…';setTimeout(()=>{try{const tr=simulateDesign({exec:$('#simExec').value,durMs:+$('#simDur').value||0,seed:+$('#simSeed').value||1,name:'Simulación del diseño'});if(show)selectTab('trace');loadTrace(tr,'simulación del diseño ('+fms(tr.meta.duration/1000)+')',true);if(show)toast('Simulados '+fms(tr.meta.duration/1000));}catch(err){toast('No se pudo simular: '+err.message);}bs.forEach(b=>b.disabled=false);$('#bSim').textContent='▶ Simular este diseño';},20);}
+  if(S.nodes.length)autoVersion('Antes de importar');layout(r.nodes,r.edges,{colW:350,boxW:NW,boxH:NH});setDesign({nodes:r.nodes,edges:r.edges,cfg:S.cfg});$('#tpl').value='custom';closeScrim($('#impWrap'));toast(r.nodes.length+' nodos extraídos: completa WCET e interarribos');$('#parseMsg').textContent=r.nodes.length+' nodos y '+r.edges.length+' conexiones. WCET, interarribos de ISR y secciones críticas quedan estimados: complétalos.'+(r.notes.length?' '+r.notes.join(' '):'');});
+function runSim(show){if(show)autoVersion('Simulación');const bs=[$('#bSim'),$('#bSimTop')];bs.forEach(b=>b.disabled=true);$('#bSim').textContent='Simulando…';setTimeout(()=>{try{const tr=simulateDesign({exec:$('#simExec').value,durMs:+$('#simDur').value||0,seed:+$('#simSeed').value||1,name:'Simulación del diseño'});if(show)selectTab('trace');loadTrace(tr,'simulación del diseño ('+fms(tr.meta.duration/1000)+')',true);if(show)toast('Simulados '+fms(tr.meta.duration/1000));}catch(err){toast('No se pudo simular: '+err.message);}bs.forEach(b=>b.disabled=false);$('#bSim').textContent='▶ Simular este diseño';},20);}
 $('#bSim').addEventListener('click',()=>runSim(true));$('#bSimTop').addEventListener('click',()=>runSim(true));
 onBoth('click',e=>{if(e.target.closest('[data-open-task]'))openTask(byId(S.sel.id));});
 $('#bCopyTr').addEventListener('click',()=>{if(!S.trace)return toast('Primero simula o abre una traza');$('#dlgImg').style.display='none';$('#dlgText').style.display='';$('#dlgCopy').style.display='';$('#dlgT').textContent='Traza (JSON del visor de trazas)';$('#dlgText').value=JSON.stringify(S.trace);openScrim('#dlg');});
 $('#fileTrace').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const tr=JSON.parse(await f.text());if(!tr.contexts||!tr.events)throw 0;loadTrace(tr,f.name,false);}catch(_){toast('La traza debe ser el JSON propio del visor');}e.target.value='';});
-function selectTab(t){if(!document.querySelector('#bottom [data-tab="'+t+'"]'))return;document.querySelectorAll('#bottom [role=tab]').forEach(x=>x.setAttribute('aria-selected',x.dataset.tab===t));document.querySelectorAll('#bottom .tabpane').forEach(p=>p.classList.toggle('active',p.id==='tab-'+t));if($('#bottom').classList.contains('min'))$('#bMin').click();if(t==='trace')requestAnimationFrame(drawTimeline);}
+function selectTab(t){if(!document.querySelector('#bottom [data-tab="'+t+'"]'))return;document.querySelectorAll('#bottom [role=tab]').forEach(x=>x.setAttribute('aria-selected',x.dataset.tab===t));document.querySelectorAll('#bottom .tabpane').forEach(p=>p.classList.toggle('active',p.id==='tab-'+t));if($('#bottom').classList.contains('min'))$('#bMin').click();if(t==='trace')requestAnimationFrame(drawTimeline);if(t==='ver')renderVersions();}
 document.querySelectorAll('#bottom [role=tab]').forEach(b=>b.addEventListener('click',()=>selectTab(b.dataset.tab)));
 const ro=new ResizeObserver(()=>{if(!A)return;if(fitView.last===JSON.stringify(S.view))fitView();draw();});ro.observe($('#stage'));
 
 renderRules();
-let start=null;try{const s=JSON.parse(localStorage.getItem('rtos-design-v2')||'null');if(s&&s.nodes&&s.nodes.length)start=s;}catch(_){}
+let start=null;try{const s=JSON.parse(localStorage.getItem('rtos-design-v2')||'null');if(s&&s.nodes&&(s.nodes.length||(Array.isArray(s.edges)&&lsGet(LSP))))start=s;}catch(_){}   // un proyecto vacío sigue vacío al recargar
 renderSideBlocks();renderCfg();updUndo();if(start)$('#tpl').value='custom';document.querySelectorAll('.mseg [data-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode==='diagram'));
 setDesign(start||spread(clone(TPL.inv)));
 commitHist();
 runSim(false);
 initMonaco();
+renderVersions();initProjects();
 }
 </script>
 </body>
