@@ -459,49 +459,49 @@ body[data-pmode=guiado]:not(.in-reto) #gHome{display:grid}
 #center.maxb #bottom{position:absolute;inset:0;height:auto;z-index:6}
 #center.maxb #toast{position:fixed;top:66px;z-index:40}
 #bMax[aria-pressed=true]{color:var(--accentInk);background:var(--accentTint)}
-/* Latido: simulación real en un Pico emulado */
-.lchip{height:28px;padding:0 10px 0 9px;border-radius:14px;gap:6px;font-size:12px;color:var(--muted);background:var(--surface)}
-.lchip i{width:7px;height:7px;border-radius:50%;background:var(--faint);flex:none}
-.lchip small{font-size:12px;font-weight:400;color:var(--faint)}
-.lchip[data-st=on] i{background:var(--ok)}.lchip[data-st=err] i{background:var(--bad)}.lchip[data-st=busy] i{background:var(--warn)}
-.lchip[data-st=on] small{color:var(--ok)}.lchip[data-st=err] small{color:var(--bad)}
-@media (max-width:1300px){.lchip small{display:none}}
-#simRow[data-eng=latido] .eng-model{display:none}
-#latRun{flex:none;display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:14px;background:var(--raised)}
-#latRun[hidden]{display:none}
-#latRun .lhead{display:flex;align-items:center;gap:10px;min-height:28px}
-#latRun .lhead b{font-weight:600}
-#latRun .lhead button{height:28px;font-size:12px;border-radius:9px;background:var(--surface)}
-.lsteps{display:flex;align-items:center;gap:4px;margin:0;padding:0;list-style:none;font-size:12px;color:var(--faint);flex:none}
-.lsteps li{display:flex;align-items:center;gap:6px;padding:0 9px;height:24px;border-radius:12px;white-space:nowrap}
-.lsteps li::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;opacity:.5}
-.lsteps li.done{color:var(--ok)}.lsteps li.done::before{opacity:1}
-.lsteps li.on{background:var(--accentTint);color:var(--accentInk);font-weight:600}.lsteps li.on::before{opacity:1;animation:lpulse 1s ease-in-out infinite}
-@keyframes lpulse{50%{opacity:.25}}
-@media (prefers-reduced-motion:reduce){.lsteps li.on::before{animation:none}}
-#latMsg{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.lbar{height:4px;border-radius:2px;background:var(--line);overflow:hidden;flex:none}.lbar i{display:block;height:100%;width:0;background:var(--accent);border-radius:2px;transition:width .2s}
-pre.llog{flex:none;min-height:0;max-height:96px;padding:8px 10px;border-radius:10px;font-size:11px;line-height:1.45;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}
-pre.llog:empty{display:none}
-.ldiag{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:8px 10px;border-radius:10px;background:var(--surface);font-size:12px}
-.ldiag code{font-size:11px;color:var(--muted)}.ldiag .lmsg{grid-column:1/-1;color:var(--ink);overflow-wrap:anywhere}.ldiag .lsrc{grid-column:1/-1;font-family:var(--mono);font-size:11px;color:var(--muted);white-space:pre;overflow:hidden;text-overflow:ellipsis}
-.ldiag button{height:26px;font-size:12px;border-radius:8px;background:var(--accentTint);color:var(--accentInk)}
-#latRun details,#cmp details{font-size:12px}#latRun summary,#cmp summary{cursor:pointer;color:var(--muted);font-weight:600;padding:2px 0}
+/* Emulador: simulación real en un Pico emulado */
+.echip{height:28px;padding:0 10px 0 9px;border-radius:14px;gap:6px;font-size:12px;color:var(--muted);background:var(--surface)}
+.echip i{width:7px;height:7px;border-radius:50%;background:var(--faint);flex:none}
+.echip small{font-size:12px;font-weight:400;color:var(--faint)}
+.echip[data-st=on] i{background:var(--ok)}.echip[data-st=err] i{background:var(--bad)}.echip[data-st=busy] i{background:var(--warn)}
+.echip[data-st=on] small{color:var(--ok)}.echip[data-st=err] small{color:var(--bad)}
+@media (max-width:1300px){.echip small{display:none}}
+#simRow[data-eng=emulador] .eng-model{display:none}
+#emuRun{flex:none;display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:14px;background:var(--raised)}
+#emuRun[hidden]{display:none}
+#emuRun .ehead{display:flex;align-items:center;gap:10px;min-height:28px}
+#emuRun .ehead b{font-weight:600}
+#emuRun .ehead button{height:28px;font-size:12px;border-radius:9px;background:var(--surface)}
+.esteps{display:flex;align-items:center;gap:4px;margin:0;padding:0;list-style:none;font-size:12px;color:var(--faint);flex:none}
+.esteps li{display:flex;align-items:center;gap:6px;padding:0 9px;height:24px;border-radius:12px;white-space:nowrap}
+.esteps li::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;opacity:.5}
+.esteps li.done{color:var(--ok)}.esteps li.done::before{opacity:1}
+.esteps li.on{background:var(--accentTint);color:var(--accentInk);font-weight:600}.esteps li.on::before{opacity:1;animation:epulse 1s ease-in-out infinite}
+@keyframes epulse{50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.esteps li.on::before{animation:none}}
+#emuMsg{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.ebar{height:4px;border-radius:2px;background:var(--line);overflow:hidden;flex:none}.ebar i{display:block;height:100%;width:0;background:var(--accent);border-radius:2px;transition:width .2s}
+pre.elog{flex:none;min-height:0;max-height:96px;padding:8px 10px;border-radius:10px;font-size:11px;line-height:1.45;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}
+pre.elog:empty{display:none}
+.ediag{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:8px 10px;border-radius:10px;background:var(--surface);font-size:12px}
+.ediag code{font-size:11px;color:var(--muted)}.ediag .emsg{grid-column:1/-1;color:var(--ink);overflow-wrap:anywhere}.ediag .esrc{grid-column:1/-1;font-family:var(--mono);font-size:11px;color:var(--muted);white-space:pre;overflow:hidden;text-overflow:ellipsis}
+.ediag button{height:26px;font-size:12px;border-radius:8px;background:var(--accentTint);color:var(--accentInk)}
+#emuRun details,#cmp details{font-size:12px}#emuRun summary,#cmp summary{cursor:pointer;color:var(--muted);font-weight:600;padding:2px 0}
 #cmp details{display:flex;flex-direction:column;gap:8px}#cmp details[open]>summary{margin-bottom:8px}#cmp details .icard{margin-bottom:8px}
 #cmp h2 small{font-weight:400;color:var(--faint);margin-left:6px}#cmp .scroll+.note{margin-top:8px}
 table.mvc th{vertical-align:bottom;line-height:1.3}table.mvc tbody tr{cursor:pointer}table.mvc tr:not(.sub) td{border-bottom:0;padding-bottom:2px}table.mvc tr.sub td{white-space:normal;color:var(--muted);padding-top:0;padding-bottom:8px}
-#latRun .icard{background:var(--surface)}
-pre.lserial{flex:none;min-height:0;max-height:140px;padding:8px 10px;border-radius:10px;font-size:11px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
-#cmp .lempty{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:12px;background:var(--raised);font-size:12px;color:var(--muted)}
-#cmp .lempty button{height:28px;font-size:12px;border-radius:9px}
-#latWrap .dlg{width:min(560px,100%)}
-#latForm{display:flex;flex-direction:column;gap:8px}#latForm .field{grid-template-columns:84px minmax(0,1fr)}
-#latRes{display:flex;flex-direction:column;gap:6px}#latRes:empty{display:none}
-#latRes .lres{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:12px;background:var(--raised);font-size:12px}
-#latRes .lres .ic{width:20px;height:20px;border-radius:7px;display:grid;place-items:center;font-size:11px;font-weight:700;flex:none}
-#latRes .lres.ok .ic{background:var(--okT);color:var(--ok)}#latRes .lres.fail .ic{background:var(--badT);color:var(--bad)}#latRes .lres.warn .ic{background:var(--warnT);color:var(--warn)}#latRes .lres.info .ic{background:var(--accentTint);color:var(--accentInk)}
-#latRes .lres b{display:block;font-weight:600}#latRes .lres p{margin:2px 0 0;color:var(--muted)}
-#latRes dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 12px;margin:6px 0 0}#latRes dt{color:var(--faint)}#latRes dd{margin:0;color:var(--ink)}
+#emuRun .icard{background:var(--surface)}
+pre.eserial{flex:none;min-height:0;max-height:140px;padding:8px 10px;border-radius:10px;font-size:11px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+#cmp .eempty{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:12px;background:var(--raised);font-size:12px;color:var(--muted)}
+#cmp .eempty button{height:28px;font-size:12px;border-radius:9px}
+#emuWrap .dlg{width:min(560px,100%)}
+#emuForm{display:flex;flex-direction:column;gap:8px}#emuForm .field{grid-template-columns:84px minmax(0,1fr)}
+#emuRes{display:flex;flex-direction:column;gap:6px}#emuRes:empty{display:none}
+#emuRes .eres{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:12px;background:var(--raised);font-size:12px}
+#emuRes .eres .ic{width:20px;height:20px;border-radius:7px;display:grid;place-items:center;font-size:11px;font-weight:700;flex:none}
+#emuRes .eres.ok .ic{background:var(--okT);color:var(--ok)}#emuRes .eres.fail .ic{background:var(--badT);color:var(--bad)}#emuRes .eres.warn .ic{background:var(--warnT);color:var(--warn)}#emuRes .eres.info .ic{background:var(--accentTint);color:var(--accentInk)}
+#emuRes .eres b{display:block;font-weight:600}#emuRes .eres p{margin:2px 0 0;color:var(--muted)}
+#emuRes dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 12px;margin:6px 0 0}#emuRes dt{color:var(--faint)}#emuRes dd{margin:0;color:var(--ink)}
 </style>
 </head>
 <body data-pmode="libre">
@@ -535,9 +535,9 @@ pre.lserial{flex:none;min-height:0;max-height:140px;padding:8px 10px;border-radi
       <button class="mi" id="bZip" role="menuitem">Descargar proyecto<small>.zip</small></button>
       <button class="mi" id="bSvg" role="menuitem">Exportar diagrama<small>SVG</small></button>
       <button class="mi" id="bPng" role="menuitem">Exportar diagrama<small>PNG</small></button>
-      <button class="mi only-libre" id="bZipLat" role="menuitem" title="Firmware del Pico, platformio.ini y diagram.json, para abrir el proyecto en Latido">Descargar proyecto para Latido<small>.zip</small></button>
+      <button class="mi only-libre" id="bZipEmu" role="menuitem" title="Firmware del Pico, platformio.ini y diagram.json, para abrir el proyecto en el emulador">Descargar proyecto para el emulador<small>.zip</small></button>
       <div class="mh only-libre">Simulación real</div>
-      <button class="mi only-libre" id="bLatCfg" role="menuitem" title="Servidor de Latido: compila el firmware y lo ejecuta en un Pico emulado">Latido…<small id="latMiSt">sin configurar</small></button>
+      <button class="mi only-libre" id="bEmuCfg" role="menuitem" title="Servidor del emulador: compila el firmware y lo ejecuta en un Pico emulado">Emulador…<small id="emuMiSt">sin configurar</small></button>
     </div></details>
   <input id="fileDesign" type="file" accept=".json" style="display:none">
   <div class="pgrp" role="group" aria-label="Mostrar u ocultar paneles">
@@ -546,7 +546,7 @@ pre.lserial{flex:none;min-height:0;max-height:140px;padding:8px 10px;border-radi
     <button id="pRight" aria-pressed="true" aria-label="Propiedades" title="Propiedades (Ctrl+I)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect class="fillp" x="15" y="4" width="6" height="16" rx="1"/><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/></svg></button>
   </div>
   <button id="bTheme" class="ico ghost" aria-label="Cambiar tema claro u oscuro"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button>
-  <button id="bLatido" class="lchip only-libre" data-st="off" title="Latido: simulación real en un Pico emulado. Sin configurar." aria-label="Latido: sin configurar"><i aria-hidden="true"></i><span>Latido</span><small>sin configurar</small></button>
+  <button id="bEmulador" class="echip only-libre" data-st="off" title="Emulador: simulación real en un Pico emulado. Sin configurar." aria-label="Emulador: sin configurar"><i aria-hidden="true"></i><span>Emulador</span><small>sin configurar</small></button>
   <button id="bSimTop" class="pill"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5v14l12-7z"/></svg>Simular</button>
 </header>
 <div id="body">
@@ -603,12 +603,12 @@ pre.lserial{flex:none;min-height:0;max-height:140px;padding:8px 10px;border-radi
       <div class="tabpane" id="tab-ana"></div>
       <div class="tabpane" id="tab-trace">
         <div class="row" id="simRow" data-eng="model"><button id="bSim" class="primary">▶ Simular</button>
-          <div class="tg sw only-libre" id="simEng" role="group" aria-label="Motor de simulación"><button data-eng="model" aria-pressed="true" title="Simulador del modelo: corre en el navegador, sin conexión">Modelo</button><button data-eng="latido" aria-pressed="false" title="Latido: compila el firmware y lo ejecuta en un Raspberry Pi Pico emulado">Latido (real)</button></div>
+          <div class="tg sw only-libre" id="simEng" role="group" aria-label="Motor de simulación"><button data-eng="model" aria-pressed="true" title="Simulador del modelo: corre en el navegador, sin conexión">Modelo</button><button data-eng="emulador" aria-pressed="false" title="Emulador: compila el firmware y lo ejecuta en un Raspberry Pi Pico emulado">Emulador</button></div>
           <select id="simExec" class="eng-model" aria-label="Tiempo de ejecución de cada trabajo" title="Tiempo de ejecución de cada trabajo"><option value="var">C variable (60–100 %)</option><option value="wcet">C = WCET</option></select>
           <label class="lf" title="0 = duración automática">Duración (ms)<input id="simDur" class="num" type="number" min="0" step="100" value="0"></label>
           <label class="lf eng-model">Semilla<input id="simSeed" class="num" type="number" min="1" step="1" value="1"></label>
           <span class="grow"></span><button id="bCopyTr" class="ico ghost" aria-label="Copiar traza" title="Copiar la traza (JSON del visor de trazas)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg></button><label class="btn ico ghost" for="fileTrace" style="background:none;box-shadow:none;color:var(--muted)" aria-label="Abrir traza" title="Abrir una traza (.json)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V6a1 1 0 0 1 1-1h4l2 2h8a1 1 0 0 1 1 1v2"/><path d="M4 19l2.5-7a1 1 0 0 1 1-.7H21l-2.7 7.1a1 1 0 0 1-1 .6z"/></svg></label><input id="fileTrace" type="file" accept=".json" style="display:none"></div>
-        <div id="latRun" hidden></div>
+        <div id="emuRun" hidden></div>
         <div id="tlWrap"><canvas id="tl" height="160" aria-label="Línea de tiempo de la simulación"></canvas></div>
         <p class="note">Rueda sobre la línea de tiempo: zoom · arrastrar: desplazar · doble clic: ver todo. Barra sólida: corre · tenue: lista · línea fina: bloqueada.</p><div id="cmp"></div>
       </div>
@@ -680,16 +680,16 @@ pre.lserial{flex:none;min-height:0;max-height:140px;padding:8px 10px;border-radi
   <textarea id="src" spellcheck="false" aria-label="Código fuente C"></textarea><div id="srcEd" class="ed" style="border-radius:12px" aria-label="Editor de código fuente"></div>
   <div class="row"><button id="bParse" class="primary">Extraer diseño</button><button id="bSample2">Ejemplo con ISR diferidas</button><button id="bSampleZ">Ejemplo Zephyr</button><span class="grow"></span><span id="srcLint" style="display:inline-flex;gap:6px;align-items:center"></span><span id="parseMsg" class="note"></span></div>
 </div></div>
-<div id="latWrap" class="scrim" role="dialog" aria-modal="true" aria-labelledby="latT"><div class="dlg">
-  <div class="top"><b id="latT">Latido</b><span class="grow"></span><button data-close aria-label="Cerrar">✕</button></div>
-  <p class="note">Latido es un simulador que compila el firmware de este diseño (pico-sdk y FreeRTOS) y lo ejecuta en un Raspberry Pi Pico emulado. Sirve para comparar los tiempos que mide el firmware real con los que calcula el análisis. El simulador del modelo sigue funcionando sin conexión.</p>
-  <div id="latForm">
-    <div class="field"><label for="latUrl">Servidor</label><input id="latUrl" type="text" inputmode="url" placeholder="http://127.0.0.1:8080" spellcheck="false" autocomplete="off" aria-describedby="latHelp"></div>
-    <div class="field"><label for="latActor">Actor</label><input id="latActor" type="text" maxlength="64" spellcheck="false" autocomplete="off" aria-describedby="latHelp"></div>
+<div id="emuWrap" class="scrim" role="dialog" aria-modal="true" aria-labelledby="emuT"><div class="dlg">
+  <div class="top"><b id="emuT">Emulador</b><span class="grow"></span><button data-close aria-label="Cerrar">✕</button></div>
+  <p class="note">El emulador es un servidor que compila el firmware de este diseño (pico-sdk y FreeRTOS) y lo ejecuta en un Raspberry Pi Pico emulado. Sirve para comparar los tiempos que mide el firmware real con los que calcula el análisis. El simulador del modelo sigue funcionando sin conexión.</p>
+  <div id="emuForm">
+    <div class="field"><label for="emuUrl">Servidor</label><input id="emuUrl" type="text" inputmode="url" placeholder="http://127.0.0.1:8080" spellcheck="false" autocomplete="off" aria-describedby="emuHelp"></div>
+    <div class="field"><label for="emuActor">Actor</label><input id="emuActor" type="text" maxlength="64" spellcheck="false" autocomplete="off" aria-describedby="emuHelp"></div>
   </div>
-  <p class="note" id="latHelp">El actor identifica tus proyectos en el servidor; se genera uno por navegador. Si esta página se sirve por HTTPS, el servidor debe ser HTTPS o local (http://127.0.0.1), y debe permitir este origen en LATIDO_CORS_ORIGINS.</p>
-  <div id="latRes" role="status" aria-live="polite"></div>
-  <div class="row" id="latFoot"><button id="latForget" class="ghost" title="Olvidar el servidor en este navegador">Quitar servidor</button><span class="grow"></span><button id="latTest">Probar conexión</button><button id="latSave" class="primary">Guardar</button></div>
+  <p class="note" id="emuHelp">El actor identifica tus proyectos en el servidor; se genera uno por navegador. Si esta página se sirve por HTTPS, el servidor debe ser HTTPS o local (http://127.0.0.1), y debe permitir este origen en EMULADOR_CORS_ORIGINS.</p>
+  <div id="emuRes" role="status" aria-live="polite"></div>
+  <div class="row" id="emuFoot"><button id="emuForget" class="ghost" title="Olvidar el servidor en este navegador">Quitar servidor</button><span class="grow"></span><button id="emuTest">Probar conexión</button><button id="emuSave" class="primary">Guardar</button></div>
 </div></div>
 <div id="rulesWrap" class="scrim" role="dialog" aria-modal="true" aria-labelledby="rulesT"><div class="dlg">
   <div class="top"><b id="rulesT">Qué puede conectarse con qué</b><span class="grow"></span><button data-close aria-label="Cerrar">✕</button></div>
@@ -702,6 +702,6 @@ pre.lserial{flex:none;min-height:0;max-height:140px;padding:8px 10px;border-radi
 
 <script src="vs/loader.js"></script>
 <script src="core.js"></script>
-<script src="latido.js"></script>
+<script src="emulador.js"></script>
 <script src="store.js"></script>
 <script src="ruta.js"></script>

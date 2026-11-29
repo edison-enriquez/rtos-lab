@@ -733,7 +733,7 @@ const TLV={t0:0,t1:1};let TLD=null,tlDrag=null;
 function cssv(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim();}
 function drawTimeline(){const cv=$('#tl');if(!cv||!cv.offsetParent)return;const W=cv.clientWidth||600,dpr=window.devicePixelRatio||1,cx=cv.getContext('2d');
   const ink=cssv('--ink'),muted=cssv('--muted'),faint=cssv('--faint'),line=cssv('--line');
-  if(!S.trace){cv.style.height='60px';cv.width=W*dpr;cv.height=60*dpr;cx.scale(dpr,dpr);cx.fillStyle=muted;cx.font='12px Inter,system-ui,sans-serif';cx.fillText(S.traceKind==='real'?'Aún no hay una corrida real: pulsa «Simular en Latido».':'Simula el diseño para ver la línea de tiempo.',16,34);return;}
+  if(!S.trace){cv.style.height='60px';cv.width=W*dpr;cv.height=60*dpr;cx.scale(dpr,dpr);cx.fillStyle=muted;cx.font='12px Inter,system-ui,sans-serif';cx.fillText(S.traceKind==='real'?'Aún no hay una corrida real: pulsa «Simular en el emulador».':'Simula el diseño para ver la línea de tiempo.',16,34);return;}
   if(!TLD||TLD.tr!==S.trace){TLD={tr:S.trace,d:traceDerive(S.trace,null)};const D=S.trace.meta.duration;TLV.t0=0;TLV.t1=Math.min(D,Math.max(20000,D/4));}
   const d=TLD.d,rows=d.rows,RH=22,top=24,H=top+rows.length*RH+8,LW=120;
   cv.style.height=H+'px';cv.width=W*dpr;cv.height=H*dpr;cx.scale(dpr,dpr);
@@ -742,7 +742,7 @@ function drawTimeline(){const cv=$('#tl');if(!cv||!cv.offsetParent)return;const 
   cx.font='10.5px Inter,system-ui,sans-serif';cx.textAlign='center';
   for(let t=Math.ceil(TLV.t0/st)*st;t<=TLV.t1;t+=st){const x=X(t);cx.fillStyle=line;cx.fillRect(x,top-4,1,H-top);cx.fillStyle=faint;cx.fillText((t/1000).toFixed(st<1000?2:st<10000?1:0)+' ms',x,14);}
   cx.textAlign='left';
-  if(!guided()){const real=S.traceKind==='real';cx.font='600 10.5px Inter,system-ui,sans-serif';cx.fillStyle=real?cssv('--accentInk'):faint;cx.fillText(real?'Latido (real)':S.traceKind==='file'?'Traza abierta':'Modelo',12,14);}   // qué traza se está viendo
+  if(!guided()){const real=S.traceKind==='real';cx.font='600 10.5px Inter,system-ui,sans-serif';cx.fillStyle=real?cssv('--accentInk'):faint;cx.fillText(real?'Emulador':S.traceKind==='file'?'Traza abierta':'Modelo',12,14);}   // qué traza se está viendo
   rows.forEach((ci,r)=>{const c=d.C[ci],y=top+r*RH,mid=y+RH/2;cx.fillStyle=muted;cx.font='11.5px Inter,system-ui,sans-serif';cx.fillText(trunc(c.name,15),12,mid+4);
     const clip=(s,e)=>[Math.max(LW,X(s)),Math.min(W-12,X(e))];
     cx.fillStyle=faint;cx.globalAlpha=.35;d.blocked[ci].forEach(([s,e])=>{const [a,b]=clip(s,e);if(b>a)cx.fillRect(a,mid-0.5,b-a,1);});
@@ -914,8 +914,8 @@ function updHead(){const n=$('#prjName'),c=$('#modeChip'),g=guided();n.textConte
 function applyMode(open){const g=guided(),rail=$('#rail'),rb=rail.querySelector('[data-side=ruta]'),v=g?'ruta':'blocks';document.body.dataset.pmode=MODE;document.body.classList.toggle('in-reto',!!RT);
   if(g)rail.prepend(rb);else rail.append(rb);rb.title=g?'Ruta de aprendizaje':'Aprender con la Ruta';rb.setAttribute('aria-label',rb.title);
   if(g&&$('#tab-ver').classList.contains('active')){document.querySelectorAll('#bottom [role=tab]').forEach(x=>x.setAttribute('aria-selected',x.dataset.tab==='prob'));document.querySelectorAll('#bottom .tabpane').forEach(x=>x.classList.toggle('active',x.id==='tab-prob'));}
-  if(g&&(ENG!=='model'||LATJOB)){if(LATJOB)LATJOB.ac.abort();setEng('model');}
-  if(!g&&LATC.configured()&&$('#bLatido').dataset.st==='off')checkLatido();   // el estado de Latido solo se consulta en proyectos de diseño libre y con un servidor guardado
+  if(g&&(ENG!=='model'||EMUJOB)){if(EMUJOB)EMUJOB.ac.abort();setEng('model');}
+  if(!g&&EMUC.configured()&&$('#bEmulador').dataset.st==='off')checkEmulador();   // el estado del emulador solo se consulta en proyectos de diseño libre y con un servidor guardado
   if(open&&g)showSide(v);else setSide(v);updHead();renderRuta();}
 /* copia del diseño abierto en su proyecto, con retardo */
 function queueMirror(){if(!PID||RT)return;clearTimeout(mirrorT);mirrorT=setTimeout(flushMirror,700);}
@@ -1245,98 +1245,98 @@ $('#bSample2').addEventListener('click',()=>{setSrc(SAMPLE2);$('#parseMsg').text
 $('#bSampleZ').addEventListener('click',()=>{const keep={nodes:S.nodes,edges:S.edges,cfg:S.cfg};const d=clone(TPL.defer);S.nodes=d.nodes.filter(n=>!n.p.daemon);S.nodes.forEach(n=>n.p=Object.assign({},DEF[n.kind],n.p));S.edges=d.edges;S.cfg=Object.assign(clone(CFG0),d.cfg||{},{rtos:'zephyr'});analyze();const z=genCode();S.nodes=keep.nodes;S.edges=keep.edges;S.cfg=keep.cfg;analyze();setSrc(z);$('#parseMsg').textContent='';});
 $('#bParse').addEventListener('click',()=>{if(guided()){toast('Importa el código en un proyecto de diseño libre');return;}const r=parseC($('#src').value);if(!r.nodes.length){$('#parseMsg').textContent='No se encontraron tareas ni objetos de FreeRTOS ni de Zephyr.';return;}S.cfg.rtos=r.rtos||'freertos';
   if(S.nodes.length)autoVersion('Antes de importar');layout(r.nodes,r.edges,{colW:350,boxW:NW,boxH:NH});setDesign({nodes:r.nodes,edges:r.edges,cfg:S.cfg});$('#tpl').value='custom';closeScrim($('#impWrap'));toast(r.nodes.length+' nodos extraídos: completa WCET e interarribos');$('#parseMsg').textContent=r.nodes.length+' nodos y '+r.edges.length+' conexiones. WCET, interarribos de ISR y secciones críticas quedan estimados: complétalos.'+(r.notes.length?' '+r.notes.join(' '):'');});
-function runSim(show){if(show&&ENG==='latido'&&!guided()){runLatido();return;}if(LATJOB){if(show)toast('Hay una corrida de Latido en curso');return;}
-  if(show)autoVersion('Simulación');const bs=[$('#bSim'),$('#bSimTop')];bs.forEach(b=>b.disabled=true);if(ENG==='model')$('#bSim').textContent='Simulando…';setTimeout(()=>{try{const tr=simulateDesign({exec:$('#simExec').value,durMs:+$('#simDur').value||0,seed:+$('#simSeed').value||1,name:'Simulación del diseño'});if(show)selectTab('trace');loadTrace(tr,'simulación del diseño ('+fms(tr.meta.duration/1000)+')',true);if(show)toast('Simulados '+fms(tr.meta.duration/1000));}catch(err){toast('No se pudo simular: '+err.message);}bs.forEach(b=>b.disabled=false);$('#bSim').textContent=ENG==='latido'?'▶ Simular en Latido':'▶ Simular este diseño';},20);}
-/* ---------- Latido: simulación real en un Raspberry Pi Pico emulado ----------
-   El motor «Modelo» es el simulador de siempre y no necesita red. «Latido (real)» genera el firmware del diseño, lo compila y
-   lo ejecuta en un servidor de Latido, y trae la traza real a la misma línea de tiempo, con la tabla «Medido contra calculado».
+function runSim(show){if(show&&ENG==='emulador'&&!guided()){runEmulador();return;}if(EMUJOB){if(show)toast('Hay una corrida del emulador en curso');return;}
+  if(show)autoVersion('Simulación');const bs=[$('#bSim'),$('#bSimTop')];bs.forEach(b=>b.disabled=true);if(ENG==='model')$('#bSim').textContent='Simulando…';setTimeout(()=>{try{const tr=simulateDesign({exec:$('#simExec').value,durMs:+$('#simDur').value||0,seed:+$('#simSeed').value||1,name:'Simulación del diseño'});if(show)selectTab('trace');loadTrace(tr,'simulación del diseño ('+fms(tr.meta.duration/1000)+')',true);if(show)toast('Simulados '+fms(tr.meta.duration/1000));}catch(err){toast('No se pudo simular: '+err.message);}bs.forEach(b=>b.disabled=false);$('#bSim').textContent=ENG==='emulador'?'▶ Simular en el emulador':'▶ Simular este diseño';},20);}
+/* ---------- Emulador: simulación real en un Raspberry Pi Pico emulado ----------
+   El motor «Modelo» es el simulador de siempre y no necesita red. «Emulador» genera el firmware del diseño, lo compila y
+   lo ejecuta en el servidor del emulador, y trae la traza real a la misma línea de tiempo, con la tabla «Medido contra calculado».
    Solo en proyectos de diseño libre. Nada llama a la red hasta que hay un servidor configurado. */
-const LATC=RTOSLatido.createLatido();let LATH=null,LATJOB=null,ENG='model';
-const LST={off:'sin configurar',on:'conectado',err:'sin conexión',busy:'comprobando'};
-const LERR={network:'Sin conexión con Latido',cors:'El servidor rechaza este origen (CORS)',mixed_content:'Contenido mixto: página HTTPS y servidor HTTP',timeout:'El servidor tardó demasiado',bad_url:'Dirección no válida',bad_actor:'Actor no válido',http:'Respuesta inesperada del servidor',build_failed:'El firmware no compila',run_failed:'La corrida falló en el servidor',busy:'Servidor ocupado',limit:'Límite de Latido',no_pico:'El servidor no ofrece la corrida del Pico',no_firmware:'El servidor no produjo firmware',not_ready:'Este servidor no puede ejecutar el diseño',not_configured:'Latido sin configurar',forbidden:'El proyecto es de otro actor',not_found:'El servidor ya no tiene ese recurso',rejected:'El servidor rechazó la petición'};
-function setLatState(st,why){const b=$('#bLatido'),t='Latido: '+LST[st];b.dataset.st=st;b.querySelector('small').textContent=LST[st];b.setAttribute('aria-label',t);$('#latMiSt').textContent=LST[st];
+const EMUC=RTOSEmulador.createEmulador();let EMUH=null,EMUJOB=null,ENG='model';
+const EMUST={off:'sin configurar',on:'conectado',err:'sin conexión',busy:'comprobando'};
+const EMUERR={network:'Sin conexión con el emulador',cors:'El servidor rechaza este origen (CORS)',mixed_content:'Contenido mixto: página HTTPS y servidor HTTP',timeout:'El servidor tardó demasiado',bad_url:'Dirección no válida',bad_actor:'Actor no válido',http:'Respuesta inesperada del servidor',build_failed:'El firmware no compila',run_failed:'La corrida falló en el servidor',busy:'Servidor ocupado',limit:'Límite del emulador',no_pico:'El servidor no ofrece la corrida del Pico',no_firmware:'El servidor no produjo firmware',not_ready:'Este servidor no puede ejecutar el diseño',not_configured:'Emulador sin configurar',forbidden:'El proyecto es de otro actor',not_found:'El servidor ya no tiene ese recurso',rejected:'El servidor rechazó la petición'};
+function setEmuState(st,why){const b=$('#bEmulador'),t='Emulador: '+EMUST[st];b.dataset.st=st;b.querySelector('small').textContent=EMUST[st];b.setAttribute('aria-label',t);$('#emuMiSt').textContent=EMUST[st];
   b.title=t+'. '+(why||(st==='on'?'Simulación real en un Pico emulado.':st==='off'?'Indica un servidor para la simulación real en un Pico emulado.':''));}
-async function checkLatido(o){if(!LATC.configured()){LATH=null;setLatState('off');return null;}const b=$('#bLatido'),prev=[b.dataset.st,b.title];setLatState('busy');
-  try{LATH=await LATC.health(o);setLatState('on',LATH.ready?'':LATH.note);return LATH;}
-  catch(e){if(e.code==='canceled'){setLatState(prev[0]==='busy'?'err':prev[0]);b.title=prev[1];}else{LATH=null;setLatState('err',e.message);}return {error:e};}}   // cancelar no cambia lo que ya se sabía del servidor
-const latCard=(st,title,text,extra)=>'<div class="lres '+st+'"><span class="ic">'+IC[st]+'</span><div><b>'+esc(title)+'</b>'+(text?'<p>'+esc(text)+'</p>':'')+(extra||'')+'</div></div>';
-function openLatido(msg){const c=LATC.config();$('#latUrl').value=c.url;$('#latActor').value=c.actor;
-  $('#latRes').innerHTML=msg||(LATC.mixed()?latCard('warn',LERR.mixed_content,'Esta página se sirve por HTTPS y el servidor guardado está en HTTP: el navegador bloquea esa llamada. Usa un servidor con HTTPS o uno local en http://127.0.0.1.'):'');openScrim('#latWrap');$('#latUrl').focus();}
-function latApply(){try{LATC.setConfig({url:$('#latUrl').value,actor:$('#latActor').value});const c=LATC.config();$('#latUrl').value=c.url;$('#latActor').value=c.actor;return true;}catch(e){$('#latRes').innerHTML=latCard('fail',LERR[e.code]||'Revisa los datos',e.message);return false;}}
-async function latTest(){if(!latApply())return;
-  if(!LATC.configured()){LATH=null;setLatState('off');$('#latRes').innerHTML=latCard('info','Falta la dirección del servidor','Escribe la URL de un servidor de Latido, por ejemplo http://127.0.0.1:8080.');return;}
-  const b=$('#latTest');b.disabled=true;b.textContent='Probando…';$('#latRes').innerHTML='';const r=await checkLatido();b.disabled=false;b.textContent='Probar conexión';
-  if(!r||r.error){$('#latRes').innerHTML=latCard('fail',LERR[r&&r.error.code]||'Sin conexión con Latido',r?r.error.message:'');return;}
-  $('#latRes').innerHTML=latCard(r.ready?'ok':'warn',r.ready?'Conectado: listo para simular':'Conectado, pero este servidor no puede ejecutar el diseño',r.note,
-    '<dl><dt>Servidor</dt><dd>'+esc(LATC.config().url)+'</dd><dt>Compilación</dt><dd>ejecutor «'+esc(r.runner)+'»'+(r.canBuild?': compila con pico-sdk y FreeRTOS':'')+'</dd><dt>Corrida del Pico</dt><dd>'+(r.pico?'habilitada («'+esc(r.picoRunner)+'»), hasta '+r.picoMaxMs+' ms por corrida':'no disponible')+'</dd></dl>');}
-$('#bLatido').addEventListener('click',()=>openLatido());$('#bLatCfg').addEventListener('click',()=>openLatido());$('#latTest').addEventListener('click',latTest);
-$('#latSave').addEventListener('click',()=>{if(!latApply())return;closeScrim($('#latWrap'));checkLatido();toast(LATC.configured()?'Servidor de Latido guardado':'Latido sin servidor');if(S.traceKind==='real'&&!S.simReal)renderCmp();});
-$('#latForget').addEventListener('click',()=>{LATC.setConfig({url:''});LATH=null;$('#latUrl').value='';setLatState('off');$('#latRes').innerHTML=latCard('info','Servidor quitado','Este navegador ya no llamará a Latido. El simulador del modelo sigue disponible.');if(S.traceKind==='real'&&!S.simReal)renderCmp();});
-$('#latWrap').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.closest('#latForm')){e.preventDefault();latTest();}});
+async function checkEmulador(o){if(!EMUC.configured()){EMUH=null;setEmuState('off');return null;}const b=$('#bEmulador'),prev=[b.dataset.st,b.title];setEmuState('busy');
+  try{EMUH=await EMUC.health(o);setEmuState('on',EMUH.ready?'':EMUH.note);return EMUH;}
+  catch(e){if(e.code==='canceled'){setEmuState(prev[0]==='busy'?'err':prev[0]);b.title=prev[1];}else{EMUH=null;setEmuState('err',e.message);}return {error:e};}}   // cancelar no cambia lo que ya se sabía del servidor
+const emuCard=(st,title,text,extra)=>'<div class="eres '+st+'"><span class="ic">'+IC[st]+'</span><div><b>'+esc(title)+'</b>'+(text?'<p>'+esc(text)+'</p>':'')+(extra||'')+'</div></div>';
+function openEmulador(msg){const c=EMUC.config();$('#emuUrl').value=c.url;$('#emuActor').value=c.actor;
+  $('#emuRes').innerHTML=msg||(EMUC.mixed()?emuCard('warn',EMUERR.mixed_content,'Esta página se sirve por HTTPS y el servidor guardado está en HTTP: el navegador bloquea esa llamada. Usa un servidor con HTTPS o uno local en http://127.0.0.1.'):'');openScrim('#emuWrap');$('#emuUrl').focus();}
+function emuApply(){try{EMUC.setConfig({url:$('#emuUrl').value,actor:$('#emuActor').value});const c=EMUC.config();$('#emuUrl').value=c.url;$('#emuActor').value=c.actor;return true;}catch(e){$('#emuRes').innerHTML=emuCard('fail',EMUERR[e.code]||'Revisa los datos',e.message);return false;}}
+async function emuTest(){if(!emuApply())return;
+  if(!EMUC.configured()){EMUH=null;setEmuState('off');$('#emuRes').innerHTML=emuCard('info','Falta la dirección del servidor','Escribe la URL de un servidor del emulador, por ejemplo http://127.0.0.1:8080.');return;}
+  const b=$('#emuTest');b.disabled=true;b.textContent='Probando…';$('#emuRes').innerHTML='';const r=await checkEmulador();b.disabled=false;b.textContent='Probar conexión';
+  if(!r||r.error){$('#emuRes').innerHTML=emuCard('fail',EMUERR[r&&r.error.code]||'Sin conexión con el emulador',r?r.error.message:'');return;}
+  $('#emuRes').innerHTML=emuCard(r.ready?'ok':'warn',r.ready?'Conectado: listo para simular':'Conectado, pero este servidor no puede ejecutar el diseño',r.note,
+    '<dl><dt>Servidor</dt><dd>'+esc(EMUC.config().url)+'</dd><dt>Compilación</dt><dd>ejecutor «'+esc(r.runner)+'»'+(r.canBuild?': compila con pico-sdk y FreeRTOS':'')+'</dd><dt>Corrida del Pico</dt><dd>'+(r.pico?'habilitada («'+esc(r.picoRunner)+'»), hasta '+r.picoMaxMs+' ms por corrida':'no disponible')+'</dd></dl>');}
+$('#bEmulador').addEventListener('click',()=>openEmulador());$('#bEmuCfg').addEventListener('click',()=>openEmulador());$('#emuTest').addEventListener('click',emuTest);
+$('#emuSave').addEventListener('click',()=>{if(!emuApply())return;closeScrim($('#emuWrap'));checkEmulador();toast(EMUC.configured()?'Servidor del emulador guardado':'Emulador sin servidor');if(S.traceKind==='real'&&!S.simReal)renderCmp();});
+$('#emuForget').addEventListener('click',()=>{EMUC.setConfig({url:''});EMUH=null;$('#emuUrl').value='';setEmuState('off');$('#emuRes').innerHTML=emuCard('info','Servidor quitado','Este navegador ya no llamará al emulador. El simulador del modelo sigue disponible.');if(S.traceKind==='real'&&!S.simReal)renderCmp();});
+$('#emuWrap').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.closest('#emuForm')){e.preventDefault();emuTest();}});
 /* motor de simulación: también decide qué traza se ve */
-function showTrace(){const real=ENG==='latido',k=real?S.simReal:S.simModel;S.traceKind=real?'real':'model';S.trace=k?k.tr:null;S.traceName=k?k.name:'';S.traceSim=!real&&!!k;S.traceStale=!real&&!!k&&!!k.stale;renderCmp();drawTimeline();}
+function showTrace(){const real=ENG==='emulador',k=real?S.simReal:S.simModel;S.traceKind=real?'real':'model';S.trace=k?k.tr:null;S.traceName=k?k.name:'';S.traceSim=!real&&!!k;S.traceStale=!real&&!!k&&!!k.stale;renderCmp();drawTimeline();}
 function setEng(e){if(guided())e='model';ENG=e;$('#simRow').dataset.eng=e;document.querySelectorAll('#simEng [data-eng]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.eng===e));
-  $('#bSim').textContent=e==='latido'?'▶ Simular en Latido':'▶ Simular';$('#bSimTop').title=e==='latido'?'Compilar y ejecutar el diseño en Latido (Pico emulado)':'';if(e!=='latido'&&!LATJOB)latPanel('');showTrace();}
+  $('#bSim').textContent=e==='emulador'?'▶ Simular en el emulador':'▶ Simular';$('#bSimTop').title=e==='emulador'?'Compilar y ejecutar el diseño en el emulador (Pico emulado)':'';if(e!=='emulador'&&!EMUJOB)emuPanel('');showTrace();}
 $('#simEng').addEventListener('click',e=>{const b=e.target.closest('[data-eng]');if(b&&b.dataset.eng!==ENG)setEng(b.dataset.eng);});
 /* panel de avance y de errores */
-function latPanel(html,st){const p=$('#latRun');p.hidden=!html;p.dataset.st=st||'';p.innerHTML=html||'';}
-const LSTEPS=['Generar','Compilar','Ejecutar'];
-function latRender(){const j=LATJOB;if(!j)return;const ix={conn:0,project:0,build:1,run:2}[j.stage]||0;
-  latPanel('<div class="lhead" role="status"><ol class="lsteps" aria-label="Pasos de la simulación en Latido">'+LSTEPS.map((s,i)=>'<li class="'+(i<ix?'done':i===ix?'on':'')+'">'+s+'</li>').join('')+'</ol><span class="note" id="latMsg">'+esc(j.msg)+'</span><span class="grow"></span><button id="latCancel">Cancelar</button></div><div class="lbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.round(j.pct)+'"><i style="width:'+j.pct.toFixed(1)+'%"></i></div><pre class="llog" id="latLog" aria-label="Registro de la compilación">'+esc(j.log)+'</pre>','busy');
-  const l=$('#latLog');l.scrollTop=l.scrollHeight;}
+function emuPanel(html,st){const p=$('#emuRun');p.hidden=!html;p.dataset.st=st||'';p.innerHTML=html||'';}
+const EMUSTEPS=['Generar','Compilar','Ejecutar'];
+function emuRender(){const j=EMUJOB;if(!j)return;const ix={conn:0,project:0,build:1,run:2}[j.stage]||0;
+  emuPanel('<div class="ehead" role="status"><ol class="esteps" aria-label="Pasos de la simulación en el emulador">'+EMUSTEPS.map((s,i)=>'<li class="'+(i<ix?'done':i===ix?'on':'')+'">'+s+'</li>').join('')+'</ol><span class="note" id="emuMsg">'+esc(j.msg)+'</span><span class="grow"></span><button id="emuCancel">Cancelar</button></div><div class="ebar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.round(j.pct)+'"><i style="width:'+j.pct.toFixed(1)+'%"></i></div><pre class="elog" id="emuLog" aria-label="Registro de la compilación">'+esc(j.log)+'</pre>','busy');
+  const l=$('#emuLog');l.scrollTop=l.scrollHeight;}
 const issCards=L=>L.map(i=>'<div class="icard '+i.st+'"'+(i.ids&&i.ids.length?' data-ids="'+esc(i.ids.join(','))+'" title="Ver en el diagrama"':'')+'><span class="ic">'+IC[i.st]+'</span><div><b>'+esc(i.title)+'</b><p>'+esc(i.text)+'</p></div></div>').join('');
-function latIssues(g){const F=g.issues.filter(i=>i.st==='fail');latPanel('<div class="lhead"><b>Este diseño no se puede ejecutar en Latido</b><span class="grow"></span><button id="latClose">Cerrar</button></div>'+issCards(F)+'<p class="note">El simulador del modelo sí puede simularlo: elige «Modelo».</p>','err');}
-function latError(err,g){const cfg=['network','cors','mixed_content','not_configured','not_ready','no_pico','no_firmware'].includes(err.code);let h='<div class="lhead"><b>'+esc(LERR[err.code]||'No se pudo ejecutar en Latido')+'</b><span class="grow"></span>'+(cfg?'<button data-latcfg>Configurar Latido…</button>':'')+'<button id="latClose">Cerrar</button></div>';
+function emuIssues(g){const F=g.issues.filter(i=>i.st==='fail');emuPanel('<div class="ehead"><b>Este diseño no se puede ejecutar en el emulador</b><span class="grow"></span><button id="emuClose">Cerrar</button></div>'+issCards(F)+'<p class="note">El simulador del modelo sí puede simularlo: elige «Modelo».</p>','err');}
+function emuError(err,g){const cfg=['network','cors','mixed_content','not_configured','not_ready','no_pico','no_firmware'].includes(err.code);let h='<div class="ehead"><b>'+esc(EMUERR[err.code]||'No se pudo ejecutar en el emulador')+'</b><span class="grow"></span>'+(cfg?'<button data-emucfg>Configurar el emulador…</button>':'')+'<button id="emuClose">Cerrar</button></div>';
   const D=(err.diagnostics||[]).filter(d=>d.severity==='error').concat((err.diagnostics||[]).filter(d=>d.severity!=='error')).slice(0,12);
   if(D.length){const src=(g.files.find(f=>f.name==='src/main.c')||{text:''}).text.split('\n');
     h+=D.map(d=>{const own=((g.map.lines||{})[d.file]||[])[d.line-1],n=own&&byId(own),line=d.file==='src/main.c'?src[d.line-1]:null;
-      return '<div class="ldiag"><span class="badge '+(d.severity==='error'?'bad':'warn')+'">'+(d.severity==='error'?'error':'aviso')+'</span><code>'+esc(d.file)+':'+d.line+(d.col?':'+d.col:'')+'</code>'+(n?'<button data-ids="'+esc(n.id)+'" title="Ver en el diagrama el bloque que generó esta línea">Ver '+esc(trunc(n.name,18))+'</button>':'<span></span>')+'<span class="lmsg">'+esc(d.message)+'</span>'+(line!=null?'<span class="lsrc">'+d.line+' │ '+esc(line.trim())+'</span>':'')+'</div>';}).join('');}
+      return '<div class="ediag"><span class="badge '+(d.severity==='error'?'bad':'warn')+'">'+(d.severity==='error'?'error':'aviso')+'</span><code>'+esc(d.file)+':'+d.line+(d.col?':'+d.col:'')+'</code>'+(n?'<button data-ids="'+esc(n.id)+'" title="Ver en el diagrama el bloque que generó esta línea">Ver '+esc(trunc(n.name,18))+'</button>':'<span></span>')+'<span class="emsg">'+esc(d.message)+'</span>'+(line!=null?'<span class="esrc">'+d.line+' │ '+esc(line.trim())+'</span>':'')+'</div>';}).join('');}
   else h+='<div class="icard fail" style="cursor:default"><span class="ic">'+IC.fail+'</span><div><b>'+esc(err.message)+'</b></div></div>';
-  if(err.log)h+='<details'+(D.length?'':' open')+'><summary>Registro de la compilación</summary><pre class="llog" style="max-height:140px">'+esc(err.log)+'</pre></details>';
-  latPanel(h,'err');}
-$('#latRun').addEventListener('click',e=>{if(e.target.closest('#latCancel')){if(LATJOB)LATJOB.ac.abort();return;}if(e.target.closest('#latClose')){latPanel('');return;}if(e.target.closest('[data-latcfg]')){openLatido();return;}
+  if(err.log)h+='<details'+(D.length?'':' open')+'><summary>Registro de la compilación</summary><pre class="elog" style="max-height:140px">'+esc(err.log)+'</pre></details>';
+  emuPanel(h,'err');}
+$('#emuRun').addEventListener('click',e=>{if(e.target.closest('#emuCancel')){if(EMUJOB)EMUJOB.ac.abort();return;}if(e.target.closest('#emuClose')){emuPanel('');return;}if(e.target.closest('[data-emucfg]')){openEmulador();return;}
   const c=e.target.closest('[data-ids]');if(c){const ids=c.dataset.ids.split(',').filter(id=>byId(id));if(ids.length){gotoNode(ids[0]);S.hl=new Set(ids);draw();}}});
-async function runLatido(){if(LATJOB||guided())return;selectTab('trace');
-  const gen=mx=>CORE.genLatido({name:projName(),durMs:+$('#simDur').value||0,maxMs:mx||undefined});let g=gen(LATH&&LATH.picoMaxMs);
-  if(!g.ok){latIssues(g);return;}
-  if(!LATC.configured()){openLatido(latCard('info','Falta el servidor de Latido','Indica la dirección de un servidor de Latido para compilar y ejecutar este diseño. El simulador del modelo sigue funcionando sin él.'));return;}
+async function runEmulador(){if(EMUJOB||guided())return;selectTab('trace');
+  const gen=mx=>CORE.genEmulador({name:projName(),durMs:+$('#simDur').value||0,maxMs:mx||undefined});let g=gen(EMUH&&EMUH.picoMaxMs);
+  if(!g.ok){emuIssues(g);return;}
+  if(!EMUC.configured()){openEmulador(emuCard('info','Falta el servidor del emulador','Indica la dirección de un servidor del emulador para compilar y ejecutar este diseño. El simulador del modelo sigue funcionando sin él.'));return;}
   autoVersion('Simulación');
-  const ac=new AbortController(),A0=A,sig=RTOS.designSig({nodes:S.nodes,edges:S.edges,cfg:S.cfg}),job=LATJOB={ac,stage:'conn',msg:'Conectando con Latido…',log:'',pct:4},bs=[$('#bSim'),$('#bSimTop')];
-  bs.forEach(b=>b.disabled=true);latRender();
-  try{const h=await checkLatido({signal:ac.signal});if(!h||h.error)throw h?h.error:RTOSLatido.LatidoError('not_configured','Latido no está configurado.');
-    if(!h.ready)throw RTOSLatido.LatidoError('not_ready',h.note);
-    if(h.picoMaxMs){g=gen(h.picoMaxMs);if(!g.ok){LATJOB=null;latIssues(g);bs.forEach(b=>b.disabled=false);return;}}
-    const sim=await LATC.simulate({key:PID||'local',name:projName(),files:g.files,run:g.run},{signal:ac.signal,waitS:1,
-      onStage:s=>{job.stage=s;job.msg=s==='project'?'Generando el proyecto del Pico…':s==='build'?'Compilando con pico-sdk y FreeRTOS…':'Ejecutando en el Pico emulado: '+g.run.durationMs+' ms…';job.pct=s==='project'?10:s==='build'?28:45;latRender();},
-      onLog:log=>{job.log=log;latRender();},
-      onProgress:p=>{job.msg=p.waiting?'El servidor está ocupado: esperando turno…':'Ejecutando en el Pico emulado: '+Math.round(p.ms)+' de '+p.durationMs+' ms';job.pct=45+55*Math.min(1,p.ms/Math.max(1,p.durationMs));latRender();}});
-    const res=sim.result,tr=RTOS.latidoTrace(res.trace,g.map),cmp=RTOS.latidoCompare(A0,g.map,tr,res);let TA=[];try{TA=traceAnalyze(traceDerive(tr,null),tr);}catch(_){}
-    S.simReal={tr,name:'corrida real en Latido ('+fms(tr.meta.duration/1000)+')',cmp,TA,serial:res.serial||'',serialCut:!!res.serialTruncated,events:res.trace.events.length,issues:g.issues.filter(i=>i.st!=='fail'),sig,runMs:g.run.durationMs};
-    LATJOB=null;latPanel('');showTrace();toast('Corrida real: '+fms(tr.meta.duration/1000)+' en el Pico emulado');
-  }catch(err){LATJOB=null;if(err&&err.code==='canceled'){latPanel('');toast('Corrida cancelada');}else{latError(err||{},g);if(err&&['network','cors','mixed_content'].includes(err.code))setLatState('err',err.message);}}
+  const ac=new AbortController(),A0=A,sig=RTOS.designSig({nodes:S.nodes,edges:S.edges,cfg:S.cfg}),job=EMUJOB={ac,stage:'conn',msg:'Conectando con el emulador…',log:'',pct:4},bs=[$('#bSim'),$('#bSimTop')];
+  bs.forEach(b=>b.disabled=true);emuRender();
+  try{const h=await checkEmulador({signal:ac.signal});if(!h||h.error)throw h?h.error:RTOSEmulador.EmuladorError('not_configured','El emulador no está configurado.');
+    if(!h.ready)throw RTOSEmulador.EmuladorError('not_ready',h.note);
+    if(h.picoMaxMs){g=gen(h.picoMaxMs);if(!g.ok){EMUJOB=null;emuIssues(g);bs.forEach(b=>b.disabled=false);return;}}
+    const sim=await EMUC.simulate({key:PID||'local',name:projName(),files:g.files,run:g.run},{signal:ac.signal,waitS:1,
+      onStage:s=>{job.stage=s;job.msg=s==='project'?'Generando el proyecto del Pico…':s==='build'?'Compilando con pico-sdk y FreeRTOS…':'Ejecutando en el Pico emulado: '+g.run.durationMs+' ms…';job.pct=s==='project'?10:s==='build'?28:45;emuRender();},
+      onLog:log=>{job.log=log;emuRender();},
+      onProgress:p=>{job.msg=p.waiting?'El servidor está ocupado: esperando turno…':'Ejecutando en el Pico emulado: '+Math.round(p.ms)+' de '+p.durationMs+' ms';job.pct=45+55*Math.min(1,p.ms/Math.max(1,p.durationMs));emuRender();}});
+    const res=sim.result,tr=RTOS.emuladorTrace(res.trace,g.map),cmp=RTOS.emuladorCompare(A0,g.map,tr,res);let TA=[];try{TA=traceAnalyze(traceDerive(tr,null),tr);}catch(_){}
+    S.simReal={tr,name:'corrida real en el emulador ('+fms(tr.meta.duration/1000)+')',cmp,TA,serial:res.serial||'',serialCut:!!res.serialTruncated,events:res.trace.events.length,issues:g.issues.filter(i=>i.st!=='fail'),sig,runMs:g.run.durationMs};
+    EMUJOB=null;emuPanel('');showTrace();toast('Corrida real: '+fms(tr.meta.duration/1000)+' en el Pico emulado');
+  }catch(err){EMUJOB=null;if(err&&err.code==='canceled'){emuPanel('');toast('Corrida cancelada');}else{emuError(err||{},g);if(err&&['network','cors','mixed_content'].includes(err.code))setEmuState('err',err.message);}}
   bs.forEach(b=>b.disabled=false);}
 /* «Medido contra calculado»: la corrida real frente al análisis */
 const VERD={match:['ok','Coincide'],within:['ok','Dentro del peor caso'],exceeds:['warn','Supera la cota'],miss:['bad','Plazo incumplido'],few:['info','Pocas activaciones'],absent:['bad','No aparece']};
 function renderReal(){const box=$('#cmp'),R=S.simReal,n=v=>v==null||!isFinite(v)?'—':(v/1000).toFixed(v<1000?3:2);
-  if(!R){const st=$('#bLatido').dataset.st;$('#trBadge').innerHTML='';
-    box.innerHTML='<div class="lempty"><span>Aún no hay una corrida real de este diseño. «Simular en Latido» compila el firmware, lo ejecuta en un Raspberry Pi Pico emulado y compara los tiempos medidos con los calculados.</span>'+(st==='on'?'':'<button data-latcfg>'+(st==='off'?'Configurar Latido…':'Latido: '+LST[st]+' · revisar…')+'</button>')+'</div>';return;}
+  if(!R){const st=$('#bEmulador').dataset.st;$('#trBadge').innerHTML='';
+    box.innerHTML='<div class="eempty"><span>Aún no hay una corrida real de este diseño. «Simular en el emulador» compila el firmware, lo ejecuta en un Raspberry Pi Pico emulado y compara los tiempos medidos con los calculados.</span>'+(st==='on'?'':'<button data-emucfg>'+(st==='off'?'Configurar el emulador…':'Emulador: '+EMUST[st]+' · revisar…')+'</button>')+'</div>';return;}
   const stale=R.sig!==RTOS.designSig({nodes:S.nodes,edges:S.edges,cfg:S.cfg}),cmp=R.cmp;
-  let h='<h2>Medido contra calculado<small>'+esc(R.name)+' · '+R.events+' eventos</small></h2>'+(stale?'<div class="tip">El diseño cambió desde esta corrida: vuelve a simular en Latido para actualizarla.</div>':'');
+  let h='<h2>Medido contra calculado<small>'+esc(R.name)+' · '+R.events+' eventos</small></h2>'+(stale?'<div class="tip">El diseño cambió desde esta corrida: vuelve a simular en el emulador para actualizarla.</div>':'');
   h+='<div class="scroll"><table class="mvc"><thead><tr><th>Tarea</th><th class="r" title="Activaciones completas en la corrida">Act.</th><th class="r" title="Tiempo de cómputo que declara el diseño">C<br>declarado</th><th class="r" title="CPU por activación en la corrida real: promedio y máximo">CPU medida<br>prom / máx</th><th class="r" title="Tiempo de respuesta de peor caso, del análisis">R<br>calculado</th><th class="r" title="Mayor tiempo de respuesta medido">R medido<br>máx</th><th class="r">Plazo<br>D</th><th>Lectura</th></tr></thead><tbody>';
   cmp.rows.forEach(r=>{const v=VERD[r.verdict]||VERD.absent,late=r.verdict==='miss';
     h+='<tr data-task="'+esc(r.id)+'"><td>'+esc(r.name)+'</td><td class="r">'+r.jobs+'</td><td class="r mono">'+r2(r.C)+'</td><td class="r mono'+(r.cpuSt==='alto'||r.cpuSt==='bajo'?' warn':'')+'">'+(r.cpuAvg==null?'—':n(r.cpuAvg)+' / '+n(r.cpuMax))+'</td><td class="r mono">'+(isFinite(r.Rcalc)&&r.Rcalc<1e6?r2(r.Rcalc+(r.extra||0)):'∞')+'</td><td class="r mono '+(late?'bad':r.verdict==='exceeds'?'warn':r.Rmax==null?'':'ok')+'">'+n(late&&r.pending>(r.Rmax||0)?r.pending:r.Rmax)+(late&&r.pending>(r.Rmax||0)?' +':'')+'</td><td class="r mono">'+r2(r.D)+'</td><td><span class="badge '+v[0]+'">'+v[1]+'</span></td></tr><tr class="sub" data-task="'+esc(r.id)+'"><td colspan="8">'+esc(r.text)+'</td></tr>';});
   h+='</tbody></table></div><p class="note">Valores en ms; una activación va de su liberación (el periodo o la señal que la despierta) hasta que termina su trabajo. '+esc(cmp.tol)+'</p>';
   h+='<h2>Lo que reveló la corrida real</h2>'+issCards(cmp.finds);
   h+='<h2>Lo que muestra la traza</h2>'+R.TA.map(r=>'<div class="icard '+r.st+'" style="cursor:default"><span class="ic">'+IC[r.st]+'</span><div><b>'+esc(r.title)+'</b><p>'+esc(r.text)+'</p></div></div>').join('');
-  h+='<h2>Salida serie (UART0)</h2><pre class="lserial">'+(R.serial?esc(R.serial.length>4000?R.serial.slice(0,4000)+'\n…':R.serial):'(sin salida)')+'</pre>'+(R.serialCut?'<p class="note">El servidor cortó la salida a 256 KB.</p>':'');
+  h+='<h2>Salida serie (UART0)</h2><pre class="eserial">'+(R.serial?esc(R.serial.length>4000?R.serial.slice(0,4000)+'\n…':R.serial):'(sin salida)')+'</pre>'+(R.serialCut?'<p class="note">El servidor cortó la salida a 256 KB.</p>':'');
   if(R.issues.length)h+='<details><summary>Notas de la conversión a firmware ('+R.issues.length+')</summary>'+issCards(R.issues)+'</details>';
   box.innerHTML=h;const w=cmp.rows.filter(r=>r.verdict==='miss'||r.verdict==='exceeds'||r.verdict==='absent').length+cmp.finds.filter(f=>f.st==='fail').length,bad=cmp.rows.some(r=>r.verdict==='miss'||r.verdict==='absent');
   $('#trBadge').innerHTML=w?'<span class="badge '+(bad?'bad':'warn')+'">'+w+'</span>':'';}
-$('#cmp').addEventListener('click',e=>{if(e.target.closest('[data-latcfg]')){openLatido();return;}const c=e.target.closest('[data-ids],[data-task]');if(!c)return;const ids=(c.dataset.ids||c.dataset.task).split(',').filter(id=>byId(id));if(ids.length){gotoNode(ids[0]);S.hl=new Set(ids);draw();}});
-$('#bZipLat').addEventListener('click',()=>{const g=CORE.genLatido({name:projName(),durMs:+$('#simDur').value||0,maxMs:LATH&&LATH.picoMaxMs||undefined});
-  if(!g.ok){selectTab('trace');latIssues(g);toast('Este diseño no se puede llevar a Latido: mira el motivo en Simulación');return;}
-  autoVersion('Exportación');const dir=slug()+'-latido/',files=g.files.map(f=>({name:f.name,text:f.text})).concat([{name:'corrida.json',text:JSON.stringify(g.run,null,1)+'\n'},{name:'LEEME.txt',text:'Proyecto de Latido generado por RTOS Lab: '+projName()+'\n\nsrc/main.c, platformio.ini y diagram.json son el proyecto libre (Raspberry Pi Pico, pico-sdk + FreeRTOS).\ncorrida.json es la petición de corrida: duración en ms emulados y estímulos de los pines de las ISR.\n\nCon el API de Latido (docs/rtos-lab.md):\n  POST /api/v1/projects {name, board: "pico", files}  ->  POST /projects/{id}/builds  ->  POST /builds/{id}/run con corrida.json\n'}]);
-  saveFile(slug()+'-latido.zip',RTOS.zipStore(files.map(f=>({name:dir+f.name,text:f.text}))),'application/zip',()=>{showText('Proyecto para Latido',files.map(f=>'/* ========== '+f.name+' ========== */\n'+f.text).join('\n\n'));toast('Esta vista no permite descargas: copia los archivos');}).then(ok=>{if(ok)toast('Proyecto para Latido guardado: '+files.length+' archivos');});});
+$('#cmp').addEventListener('click',e=>{if(e.target.closest('[data-emucfg]')){openEmulador();return;}const c=e.target.closest('[data-ids],[data-task]');if(!c)return;const ids=(c.dataset.ids||c.dataset.task).split(',').filter(id=>byId(id));if(ids.length){gotoNode(ids[0]);S.hl=new Set(ids);draw();}});
+$('#bZipEmu').addEventListener('click',()=>{const g=CORE.genEmulador({name:projName(),durMs:+$('#simDur').value||0,maxMs:EMUH&&EMUH.picoMaxMs||undefined});
+  if(!g.ok){selectTab('trace');emuIssues(g);toast('Este diseño no se puede llevar al emulador: mira el motivo en Simulación');return;}
+  autoVersion('Exportación');const dir=slug()+'-emulador/',files=g.files.map(f=>({name:f.name,text:f.text})).concat([{name:'corrida.json',text:JSON.stringify(g.run,null,1)+'\n'},{name:'LEEME.txt',text:'Proyecto del emulador generado por RTOS Lab: '+projName()+'\n\nsrc/main.c, platformio.ini y diagram.json son el proyecto libre (Raspberry Pi Pico, pico-sdk + FreeRTOS).\ncorrida.json es la petición de corrida: duración en ms emulados y estímulos de los pines de las ISR.\n\nCon el API del emulador (docs/rtos-lab.md):\n  POST /api/v1/projects {name, board: "pico", files}  ->  POST /projects/{id}/builds  ->  POST /builds/{id}/run con corrida.json\n'}]);
+  saveFile(slug()+'-emulador.zip',RTOS.zipStore(files.map(f=>({name:dir+f.name,text:f.text}))),'application/zip',()=>{showText('Proyecto para el emulador',files.map(f=>'/* ========== '+f.name+' ========== */\n'+f.text).join('\n\n'));toast('Esta vista no permite descargas: copia los archivos');}).then(ok=>{if(ok)toast('Proyecto para el emulador guardado: '+files.length+' archivos');});});
 $('#bSim').addEventListener('click',()=>runSim(true));$('#bSimTop').addEventListener('click',()=>runSim(true));
 onBoth('click',e=>{if(e.target.closest('[data-open-task]'))openTask(byId(S.sel.id));});
 $('#bCopyTr').addEventListener('click',()=>{if(!S.trace)return toast('Primero simula o abre una traza');$('#dlgImg').style.display='none';$('#dlgText').style.display='';$('#dlgCopy').style.display='';$('#dlgT').textContent='Traza (JSON del visor de trazas)';$('#dlgText').value=JSON.stringify(S.trace);openScrim('#dlg');});

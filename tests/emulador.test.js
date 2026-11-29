@@ -1,8 +1,8 @@
-// Latido: el diseño como firmware real del Pico emulado (generador), lectura de la traza real, «medido contra calculado» y cliente del API
+// Emulador: el diseño como firmware real del Pico emulado (generador), lectura de la traza real, «medido contra calculado» y cliente del API
 const test=require('node:test'),assert=require('node:assert/strict');
-const R=require('../src/core.js'),LT=require('../src/latido.js');
-const FX=require('./fixture_latido_trace.json');   // traza real de la plantilla «inv», capturada con scripts/latido-check.js --fixture
-const gen=(d,o)=>R.designLatido(JSON.parse(JSON.stringify(d)),o);
+const R=require('../src/core.js'),EM=require('../src/emulador.js');
+const FX=require('./fixture_emulador_trace.json');   // traza real de la plantilla «inv», capturada con scripts/emulador-check.js --fixture
+const gen=(d,o)=>R.designEmulador(JSON.parse(JSON.stringify(d)),o);
 const mainOf=g=>g.files.find(f=>f.name==='src/main.c').text;
 const fails=g=>g.issues.filter(i=>i.st==='fail').map(i=>i.title);
 const design=(nodes,edges,cfg)=>({nodes,edges:edges||[],cfg:cfg||{}});
@@ -12,22 +12,22 @@ const task=(id,name,p)=>({id,kind:'task',name,x:0,y:0,p:Object.assign({prio:1,T:
 test('generador: los tres archivos del contrato y la petición de corrida',()=>{
   const g=gen(R.TPL.inv,{name:'Alarma'});assert.ok(g.ok,fails(g).join());
   assert.deepEqual(g.files.map(f=>f.name),['src/main.c','platformio.ini','diagram.json']);
-  const ini=g.files[1].text;assert.match(ini,/^board = pico$/m);assert.match(ini,/^framework = pico-sdk$/m);assert.match(ini,/-DLATIDO_TRACE=1/);
+  const ini=g.files[1].text;assert.match(ini,/^board = pico$/m);assert.match(ini,/^framework = pico-sdk$/m);assert.match(ini,/-DEMULADOR_TRACE=1/);
   const dia=JSON.parse(g.files[2].text);assert.equal(dia.parts.length,1);assert.equal(dia.parts[0].type,'wokwi-pi-pico');assert.equal(dia.parts[0].id,'pico');assert.deepEqual(dia.connections,[]);
-  assert.equal(g.run.name,'Alarma');assert.ok(Number.isInteger(g.run.durationMs)&&g.run.durationMs>=1&&g.run.durationMs<=R.LAT.maxMs);
+  assert.equal(g.run.name,'Alarma');assert.ok(Number.isInteger(g.run.durationMs)&&g.run.durationMs>=1&&g.run.durationMs<=R.EMU.maxMs);
   assert.equal(g.run.durationMs,g.map.leadMs+g.map.designMs);assert.equal(g.map.designMs,500,'cinco activaciones de la tarea más lenta, en hiperperiodos completos');
   assert.deepEqual(Object.keys(g.run).sort(),['durationMs','name','stimuli','watchPins'],'solo los campos que admite POST /builds/{id}/run');
 });
-test('generador: main.c cumple el contrato del firmware de Latido',()=>{
+test('generador: main.c cumple el contrato del firmware del emulador',()=>{
   const c=mainOf(gen(R.TPL.inv));
-  assert.ok(c.indexOf('#include "FreeRTOS.h"')<c.indexOf('#include "task.h"')&&c.indexOf('#include "task.h"')<c.indexOf('#include "latido.h"'));
+  assert.ok(c.indexOf('#include "FreeRTOS.h"')<c.indexOf('#include "task.h"')&&c.indexOf('#include "task.h"')<c.indexOf('#include "emulador.h"'));
   assert.match(c,/int main\(void\)/);assert.match(c,/vTaskStartScheduler\(\);/);assert.match(c,/stdio_init_all\(\);/);
-  assert.doesNotMatch(c,/lt_board_init|FreeRTOSConfig|busy_wait|sleep_ms|xTaskCreateStatic|#define trace/);
+  assert.doesNotMatch(c,/em_board_init|FreeRTOSConfig|busy_wait|sleep_ms|xTaskCreateStatic|#define trace/);
   assert.doesNotMatch(c,/\bgpio_init\((8|9|0|1|25)\)/,'no toca los pines reservados');
 });
 test('generador: tareas periódicas con su periodo, prioridad y C; origen común y marcadores por activación',()=>{
   const g=gen(R.TPL.inv),c=mainOf(g);
-  assert.match(c,/static void tarea_TaskMed\(void \*arg\)[\s\S]*?TickType_t wake = 1;\n\s+vTaskDelayUntil\(&wake, LT_ORIGEN\);[\s\S]*?lt_mark_start\("TaskMed"\);\n\s+lt_spin_us\(20000\);\n\s+lt_mark_stop\("TaskMed"\);\n\s+vTaskDelayUntil\(&wake, pdMS_TO_TICKS\(25\)\);/);
+  assert.match(c,/static void tarea_TaskMed\(void \*arg\)[\s\S]*?TickType_t wake = 1;\n\s+vTaskDelayUntil\(&wake, EM_ORIGEN\);[\s\S]*?em_mark_start\("TaskMed"\);\n\s+em_spin_us\(20000\);\n\s+em_mark_stop\("TaskMed"\);\n\s+vTaskDelayUntil\(&wake, pdMS_TO_TICKS\(25\)\);/);
   assert.match(c,/xTaskCreate\(tarea_TaskMed, "TaskMed", 512, NULL, 2, &h_TaskMed\)/);
   assert.match(c,/xTaskCreate\(tarea_TaskLow, "TaskLow", 256, NULL, 1, &h_TaskLow\)/);
   assert.match(c,/vTaskDelayUntil\(&wake, pdMS_TO_TICKS\(100\)\);/);
@@ -36,28 +36,28 @@ test('generador: tareas periódicas con su periodo, prioridad y C; origen común
 test('generador: secciones críticas con su duración; el candado conserva su nombre y su tipo',()=>{
   const c=mainOf(gen(R.TPL.inv));
   assert.match(c,/static SemaphoreHandle_t i2cLock;/);assert.match(c,/i2cLock = xSemaphoreCreateBinary\(\);[\s\S]*?xSemaphoreGive\(i2cLock\);/,'semáforo binario usado como candado: empieza libre');
-  assert.match(c,/xSemaphoreTake\(i2cLock, portMAX_DELAY\);\n\s+lt_spin_us\(700\);\n\s+xSemaphoreGive\(i2cLock\);\n\s+lt_spin_us\(300\);/,'TaskHigh: 0.7 ms con el candado y 0.3 ms fuera');
-  assert.match(c,/xSemaphoreTake\(i2cLock, portMAX_DELAY\);\n\s+lt_spin_us\(8000\);\n\s+xSemaphoreGive\(i2cLock\);/,'TaskLow: 8 ms con el candado');
+  assert.match(c,/xSemaphoreTake\(i2cLock, portMAX_DELAY\);\n\s+em_spin_us\(700\);\n\s+xSemaphoreGive\(i2cLock\);\n\s+em_spin_us\(300\);/,'TaskHigh: 0.7 ms con el candado y 0.3 ms fuera');
+  assert.match(c,/xSemaphoreTake\(i2cLock, portMAX_DELAY\);\n\s+em_spin_us\(8000\);\n\s+xSemaphoreGive\(i2cLock\);/,'TaskLow: 8 ms con el candado');
   const d=R.clone(R.TPL.inv);d.nodes.find(n=>n.name==='i2cLock').p.type='mutex';assert.match(mainOf(gen(d)),/i2cLock = xSemaphoreCreateMutex\(\);/);
 });
 test('generador: una ISR va a un pin GPIO libre, con estímulos a su interarribo, y difiere como dice el diseño',()=>{
   const g=gen(R.TPL.inv),c=mainOf(g),i=g.map.isrs[0];
-  assert.equal(g.map.isrs.length,1,'el tick del RTOS no es una ISR del firmware: lo pone el kernel');assert.equal(i.name,'GPIO2');assert.equal(i.driver,'gpio');assert.ok(R.LAT.pins.includes(i.pin));
-  assert.match(c,/static void isr_GPIO2\(void\)\n\{\n\s+BaseType_t woken = pdFALSE;\n\s+lt_isr_enter\(2\);\n\s+lt_spin_us\(20\);[\s\S]*?vTaskNotifyGiveFromISR\(h_TaskHigh, &woken\);\n\s+lt_isr_exit\(2\);\n\s+portYIELD_FROM_ISR\(woken\);/);
-  assert.match(c,/gpio_set_irq_enabled_with_callback\(2, GPIO_IRQ_EDGE_RISE \| GPIO_IRQ_EDGE_FALL, true, lt_gpio_irq\);/);assert.match(c,/case 2: isr_GPIO2\(\); break;/);
-  assert.match(c,/ulTaskNotifyTake\(pdTRUE, portMAX_DELAY\);\n\s+lt_mark_start\("TaskHigh"\);/,'TaskHigh espera la notificación');
+  assert.equal(g.map.isrs.length,1,'el tick del RTOS no es una ISR del firmware: lo pone el kernel');assert.equal(i.name,'GPIO2');assert.equal(i.driver,'gpio');assert.ok(R.EMU.pins.includes(i.pin));
+  assert.match(c,/static void isr_GPIO2\(void\)\n\{\n\s+BaseType_t woken = pdFALSE;\n\s+em_isr_enter\(2\);\n\s+em_spin_us\(20\);[\s\S]*?vTaskNotifyGiveFromISR\(h_TaskHigh, &woken\);\n\s+em_isr_exit\(2\);\n\s+portYIELD_FROM_ISR\(woken\);/);
+  assert.match(c,/gpio_set_irq_enabled_with_callback\(2, GPIO_IRQ_EDGE_RISE \| GPIO_IRQ_EDGE_FALL, true, em_gpio_irq\);/);assert.match(c,/case 2: isr_GPIO2\(\); break;/);
+  assert.match(c,/ulTaskNotifyTake\(pdTRUE, portMAX_DELAY\);\n\s+em_mark_start\("TaskHigh"\);/,'TaskHigh espera la notificación');
   const st=g.run.stimuli;assert.equal(st.length,Math.floor(g.map.designMs/41)+1);assert.ok(st.every(s=>s.pin===i.pin&&s.atMs>=g.map.leadMs&&s.atMs<=g.run.durationMs));
   st.forEach((s,k)=>{assert.equal(s.value,k%2===0,'un flanco por disparo, alternando el nivel');if(k)assert.ok(Math.abs(s.atMs-st[k-1].atMs-41)<1e-6);});
   assert.equal(st[0].value,true,'el pin arranca en bajo y sube en el primer disparo');
   // plazo de extremo a extremo: marcador de la ISR a la tarea que la atiende, con su regla
-  assert.match(c,/lt_mark_start\("E:0"\);/);assert.match(c,/lt_mark_stop\("E:0"\);\n\s+lt_mark_stop\("TaskHigh"\);/);assert.deepEqual(g.map.rules.map(r=>[r.id,r.maxUs]),[['GPIO2',25000]]);
+  assert.match(c,/em_mark_start\("E:0"\);/);assert.match(c,/em_mark_stop\("E:0"\);\n\s+em_mark_stop\("TaskHigh"\);/);assert.deepEqual(g.map.rules.map(r=>[r.id,r.maxUs]),[['GPIO2',25000]]);
 });
 test('generador: ISR sin yield, semáforo, grupo de eventos, stream buffer y timer de software',()=>{
   const d=R.clone(R.TPL.defer);d.nodes.find(n=>n.name==='UART_RX').p.T=1;const g=gen(d),c=mainOf(g);assert.ok(g.ok,fails(g).join());
-  assert.match(c,/xSemaphoreGiveFromISR\(btnSem, &woken\);\n\s+lt_isr_exit\(\d+\);\n\s+\(void\)woken;/,'BOTON no llama portYIELD_FROM_ISR');
-  assert.match(c,/btnSem = xSemaphoreCreateBinary\(\);/);assert.match(c,/xSemaphoreTake\(btnSem, portMAX_DELAY\);\n\s+lt_mark_start\("TaskBoton"\);/);
+  assert.match(c,/xSemaphoreGiveFromISR\(btnSem, &woken\);\n\s+em_isr_exit\(\d+\);\n\s+\(void\)woken;/,'BOTON no llama portYIELD_FROM_ISR');
+  assert.match(c,/btnSem = xSemaphoreCreateBinary\(\);/);assert.match(c,/xSemaphoreTake\(btnSem, portMAX_DELAY\);\n\s+em_mark_start\("TaskBoton"\);/);
   assert.match(c,/xEventGroupSetBitsFromISR\(ctrlEventos, 0x01, &woken\);/);assert.match(c,/xEventGroupWaitBits\(ctrlEventos, 0x01, pdTRUE, pdFALSE, portMAX_DELAY\);/);
-  assert.match(c,/rxStream = xStreamBufferCreate\(64, 16\);/);assert.match(c,/xStreamBufferSendFromISR\(rxStream, lt_dato, 1, &woken\);/);
+  assert.match(c,/rxStream = xStreamBufferCreate\(64, 16\);/);assert.match(c,/xStreamBufferSendFromISR\(rxStream, em_dato, 1, &woken\);/);
   assert.match(c,/while \(n < 16\) n \+= xStreamBufferReceive\(rxStream, buf_rxStream, sizeof buf_rxStream, portMAX_DELAY\);/,'el lector junta el nivel de disparo, como en el modelo');
   assert.match(c,/blinkTmr = xTimerCreate\("blinkTmr", pdMS_TO_TICKS\(500\), pdTRUE, NULL, cb_blinkTmr\);/);assert.match(c,/static void cb_blinkTmr\(TimerHandle_t xTimer\)[\s\S]*?xTaskNotifyGive\(h_TaskLed\);/);
   assert.match(c,/vTaskPrioritySet\(xTimerGetTimerDaemonTaskHandle\(\), 2\);/,'la daemon corre con la prioridad del diseño');assert.match(c,/xTimerStart\(blinkTmr, 0\);/);
@@ -66,32 +66,32 @@ test('generador: ISR sin yield, semáforo, grupo de eventos, stream buffer y tim
   assert.ok(g.map.daemon&&g.map.daemon.prio===2);
   // las ISR con demasiados disparos para 256 estímulos van por alarma de hardware; el resto, por GPIO
   const I=Object.fromEntries(g.map.isrs.map(i=>[i.name,i]));assert.equal(I.ENCODER.driver,'alarm');assert.equal(I.BOTON.driver,'gpio');
-  assert.match(c,/add_repeating_timer_us\(-500, alarma_ENCODER, NULL, &rt_ENCODER\);/);assert.ok(g.run.stimuli.length<=R.LAT.stimMax);assert.ok(g.run.stimuli.every(s=>s.pin===I.BOTON.pin));
+  assert.match(c,/add_repeating_timer_us\(-500, alarma_ENCODER, NULL, &rt_ENCODER\);/);assert.ok(g.run.stimuli.length<=R.EMU.stimMax);assert.ok(g.run.stimuli.every(s=>s.pin===I.BOTON.pin));
   assert.ok(g.issues.some(i=>i.st==='info'&&/^ISR generada con una alarma: ENCODER/.test(i.title)));
 });
 test('generador: cola entre tareas, y la tarea periódica que la vacía sin esperar',()=>{
   const g=gen(R.TPL.queue),c=mainOf(g);assert.ok(g.ok);
-  assert.match(c,/muestras = xQueueCreate\(5, 4\);/);assert.match(c,/lt_mark_start\("R:Consumidor"\);\n\s+xQueueSend\(muestras, lt_dato, portMAX_DELAY\);/);
-  assert.match(c,/xQueueReceive\(muestras, dato_muestras, portMAX_DELAY\);\n\s+lt_mark_start\("Consumidor"\);/);assert.match(c,/static const uint8_t lt_dato\[4\];/);
+  assert.match(c,/muestras = xQueueCreate\(5, 4\);/);assert.match(c,/em_mark_start\("R:Consumidor"\);\n\s+xQueueSend\(muestras, em_dato, portMAX_DELAY\);/);
+  assert.match(c,/xQueueReceive\(muestras, dato_muestras, portMAX_DELAY\);\n\s+em_mark_start\("Consumidor"\);/);assert.match(c,/static const uint8_t em_dato\[4\];/);
   assert.deepEqual(g.map.tasks.find(t=>t.name==='Consumidor').rel,{mode:'fifo',cap:5});assert.equal(g.run.stimuli.length,0);
   const m=gen(require('./fixture_nodo_mqtt.json'));assert.ok(m.ok,fails(m).join());assert.match(mainOf(m),/while \(xQueueReceive\(medidasQ, dato_medidasQ, 0\) == pdPASS\) \{ \}/);
 });
 test('generador: los pasos de la tarea mandan (dos mutex anidados en orden cruzado)',()=>{
   const c=mainOf(gen(R.TPL.dead));
-  assert.match(c,/tarea_TaskA[\s\S]*?xSemaphoreTake\(lockSPI, portMAX_DELAY\);\n\s+lt_spin_us\(1000\);\n\s+xSemaphoreTake\(lockFlash, portMAX_DELAY\);\n\s+lt_spin_us\(1000\);\n\s+xSemaphoreGive\(lockFlash\);\n\s+lt_spin_us\(1000\);\n\s+xSemaphoreGive\(lockSPI\);/);
-  assert.match(c,/tarea_TaskB[\s\S]*?xSemaphoreTake\(lockFlash, portMAX_DELAY\);\n\s+lt_spin_us\(2000\);\n\s+xSemaphoreTake\(lockSPI, portMAX_DELAY\);/);
+  assert.match(c,/tarea_TaskA[\s\S]*?xSemaphoreTake\(lockSPI, portMAX_DELAY\);\n\s+em_spin_us\(1000\);\n\s+xSemaphoreTake\(lockFlash, portMAX_DELAY\);\n\s+em_spin_us\(1000\);\n\s+xSemaphoreGive\(lockFlash\);\n\s+em_spin_us\(1000\);\n\s+xSemaphoreGive\(lockSPI\);/);
+  assert.match(c,/tarea_TaskB[\s\S]*?xSemaphoreTake\(lockFlash, portMAX_DELAY\);\n\s+em_spin_us\(2000\);\n\s+xSemaphoreTake\(lockSPI, portMAX_DELAY\);/);
 });
 test('generador: cada línea sabe qué bloque la produjo',()=>{
   const g=gen(R.TPL.inv),L=mainOf(g).split('\n'),own=g.map.lines['src/main.c'];assert.equal(own.length,L.length-1);
   const at=re=>own[L.findIndex(l=>re.test(l))];
-  assert.equal(at(/static void tarea_TaskHigh/),'n3');assert.equal(at(/lt_spin_us\(20000\)/),'n4');assert.equal(at(/static SemaphoreHandle_t i2cLock/),'n6');assert.equal(at(/static void isr_GPIO2/),'n1');assert.equal(at(/xTaskCreate\(tarea_TaskLow/),'n5');assert.equal(at(/^int main/),null);
+  assert.equal(at(/static void tarea_TaskHigh/),'n3');assert.equal(at(/em_spin_us\(20000\)/),'n4');assert.equal(at(/static SemaphoreHandle_t i2cLock/),'n6');assert.equal(at(/static void isr_GPIO2/),'n1');assert.equal(at(/xTaskCreate\(tarea_TaskLow/),'n5');assert.equal(at(/^int main/),null);
 });
 test('generador: nombres que C o FreeRTOS no admiten',()=>{
   const g=gen(design([task('a','Tarea de control número uno',{prio:2}),task('b','Tarea de control número dos',{prio:1}),task('c','Señal "rápida"',{prio:1,T:20}),
     {id:'q',kind:'queue',name:'printf',x:0,y:0,p:{len:2,size:1}},{id:'m',kind:'mutex',name:'2 candados',x:0,y:0,p:{type:'mutex'}}],[{id:'e1',from:'a',to:'q'},{id:'e2',from:'q',to:'b'},{id:'e3',from:'c',to:'m',cs:0.5}]));
   assert.ok(g.ok,fails(g).join());const names=g.map.tasks.map(t=>t.tname);
   assert.ok(names.every(n=>n.length<=15&&/^[\x20-\x7E]+$/.test(n)&&!/["\\]/.test(n)),names.join('|'));assert.equal(new Set(names).size,3,'únicos aunque el nombre se corte');
-  const c=mainOf(g);assert.match(c,/static QueueHandle_t printf_2;/);assert.match(c,/static SemaphoreHandle_t _2_candados;/);names.forEach(n=>assert.ok(c.includes('lt_mark_start("'+n+'")')));
+  const c=mainOf(g);assert.match(c,/static QueueHandle_t printf_2;/);assert.match(c,/static SemaphoreHandle_t _2_candados;/);names.forEach(n=>assert.ok(c.includes('em_mark_start("'+n+'")')));
   assert.equal(g.map.objs.find(o=>o.id==='q').cname,'printf_2');
 });
 test('generador: prioridades fuera de 1 a 6 se reasignan conservando el orden',()=>{
@@ -106,42 +106,42 @@ test('generador: la duración sale del diseño y respeta el límite del servidor
   assert.equal(gen(R.TPL.inv,{durMs:120}).map.designMs,120);
 });
 test('generador: lo que el Pico no puede expresar se dice con un mensaje concreto',()=>{
-  const z=gen(require('./fixture_nodo_zephyr.json'));assert.equal(z.ok,false);assert.deepEqual(fails(z),['Zephyr no corre en Latido']);assert.equal(z.files.length,0);assert.equal(z.run,null);
+  const z=gen(require('./fixture_nodo_zephyr.json'));assert.equal(z.ok,false);assert.deepEqual(fails(z),['Zephyr no corre en el emulador']);assert.equal(z.files.length,0);assert.equal(z.run,null);
   const u=gen(R.TPL.defer);assert.equal(u.ok,false);assert.deepEqual(fails(u),['ISR demasiado frecuente para el Pico emulado: UART_RX']);assert.match(u.issues.find(i=>i.st==='fail').text,/cada 0\.087 ms/);assert.deepEqual(u.issues.find(i=>i.st==='fail').ids,['i1']);
   const ej=gen(require('../examples/nodo_iot_freertos_mqtt.json'));assert.equal(ej.ok,false);
-  assert.deepEqual(fails(ej).map(t=>t.split(':')[0]).sort(),['Demasiados niveles de prioridad','El diseño no cabe en la memoria de Latido','Varias fuentes de activación distintas']);
+  assert.deepEqual(fails(ej).map(t=>t.split(':')[0]).sort(),['Demasiados niveles de prioridad','El diseño no cabe en la memoria del emulador','Varias fuentes de activación distintas']);
   assert.deepEqual(fails(gen(design([]))),['El diseño no tiene tareas']);
-  assert.deepEqual(fails(gen(design([task('a','Media',{T:2.5})]))),['Periodo que Latido no puede marcar: Media']);
+  assert.deepEqual(fails(gen(design([task('a','Media',{T:2.5})]))),['Periodo que el emulador no puede marcar: Media']);
   const isr=(i)=>({id:'i'+i,kind:'isr',name:'IRQ'+i,x:0,y:0,p:{T:1000,C:0.01,nvic:6,yield:true,E:0}});
-  const pocas=gen(design([task('a','A',{})].concat(Array.from({length:19},(_,i)=>isr(i)))));assert.ok(pocas.ok);assert.deepEqual(pocas.map.isrs.map(i=>i.pin).sort((a,b)=>a-b),R.LAT.pins,'19 ISR: una por pin libre');
+  const pocas=gen(design([task('a','A',{})].concat(Array.from({length:19},(_,i)=>isr(i)))));assert.ok(pocas.ok);assert.deepEqual(pocas.map.isrs.map(i=>i.pin).sort((a,b)=>a-b),R.EMU.pins,'19 ISR: una por pin libre');
   const muchas=gen(design([task('a','A',{})].concat(Array.from({length:40},(_,i)=>isr(i)))));assert.equal(muchas.ok,false);assert.deepEqual(fails(muchas),['Más ISR de las que caben en el Pico']);assert.match(muchas.issues.find(i=>i.st==='fail').text,/40 ISR.*19 pines.*16 alarmas.*sobran 5/);
   const per=gen(R.TPL.dead);assert.ok(per.ok);assert.ok(per.issues.some(i=>i.title==='Los periféricos no se emulan'&&/Sin equivalente en el Pico emulado: SPI \(SPI\), Flash/.test(i.text)));
-  const mem=gen(design([task('a','A',{stack:9000}),task('b','B',{stack:9000,T:20})]));assert.deepEqual(fails(mem),['El diseño no cabe en la memoria de Latido']);
+  const mem=gen(design([task('a','A',{stack:9000}),task('b','B',{stack:9000,T:20})]));assert.deepEqual(fails(mem),['El diseño no cabe en la memoria del emulador']);
   const buf=gen(design([task('a','A',{}),{id:'s',kind:'sbuf',name:'buf',x:0,y:0,p:{type:'stream',size:8,trigger:16,chunk:1}},task('b','B',{prio:2})],[{id:'e1',from:'a',to:'s'},{id:'e2',from:'s',to:'b'}]));
   assert.deepEqual(fails(buf),['Buffer más pequeño que su nivel de disparo: buf']);
 });
 
 /* ---------- la traza real ---------- */
 const fxMap=()=>{const g=gen(R.TPL.inv,{durMs:FX.durMs});assert.deepEqual(g.map.tasks.map(t=>t.tname),FX.map.tasks.map(t=>t.tname),'la traza guardada corresponde al generador actual');return g.map;};
-test('traza real: classbots-trace v1 de Latido pasa a la traza que usa la línea de tiempo',()=>{
+test('traza real: classbots-trace v1 del emulador pasa a la traza que usa la línea de tiempo',()=>{
   const raw=FX.result.trace;assert.equal(raw.format,'classbots-trace');assert.equal(raw.version,1);assert.ok(raw.contexts.some(c=>c.name==='main')&&raw.contexts.some(c=>c.name==='arranque')&&raw.events.some(e=>e.type==='MALLOC'));
-  const tr=R.latidoTrace(raw,fxMap());
-  assert.equal(tr.format,'classbots-trace');assert.equal(tr.meta.unit,'us');assert.match(tr.meta.source,/Latido/);assert.equal(tr.meta.latido.real,true);
+  const tr=R.emuladorTrace(raw,fxMap());
+  assert.equal(tr.format,'classbots-trace');assert.equal(tr.meta.unit,'us');assert.match(tr.meta.source,/Emulador/);assert.equal(tr.meta.emulador.real,true);
   assert.deepEqual(tr.contexts.map(c=>c.name+':'+c.type+':'+c.prio),['TaskHigh:task:3','TaskMed:task:2','TaskLow:task:1','Idle:idle:0','GPIO2:isr:994'],'solo los contextos del diseño, con sus nombres');
   assert.ok(tr.events.every((e,i)=>e.t>=0&&(!i||e.t>=tr.events[i-1].t)),'tiempos desde el origen, sin retroceder');
   assert.ok(!tr.events.some(e=>e.type==='MALLOC'||e.type==='FREE'));assert.ok(tr.events.every(e=>tr.contexts.some(c=>c.id===e.ctx)));
   // el instante 0 es el tick en que se liberan las periódicas: 3 ms + 20 µs después del primer RUN
-  const t0=raw.events.find(e=>e.type==='RUN').t;assert.equal(tr.meta.latido.t0,t0);assert.equal(tr.meta.latido.tz,t0+20+3000);assert.equal(tr.meta.duration,Math.round(raw.meta.duration-tr.meta.latido.tz));
+  const t0=raw.events.find(e=>e.type==='RUN').t;assert.equal(tr.meta.emulador.t0,t0);assert.equal(tr.meta.emulador.tz,t0+20+3000);assert.equal(tr.meta.duration,Math.round(raw.meta.duration-tr.meta.emulador.tz));
   // los marcadores de cada tarea pasan a ACT (con su liberación) y JOB
   const med=tr.contexts.find(c=>c.name==='TaskMed').id,acts=tr.events.filter(e=>e.type==='ACT'&&e.ctx===med);
   assert.deepEqual(acts.map(a=>a.rel),[0,25000,50000,75000,100000,125000],'liberaciones en múltiplos exactos de T (la última activación empieza y la corrida termina antes de que acabe)');assert.ok(acts.every(a=>a.t-a.rel<200),'y la tarea arranca en ese tick');
   assert.ok(!tr.events.some(e=>/^MARK_/.test(e.type)&&e.mark!=='GPIO2'),'quedan solo los marcadores de extremo a extremo, con el nombre de la ISR');
   assert.equal(tr.events.filter(e=>e.type==='MARK_START').length,3);assert.deepEqual(tr.meta.rules.map(r=>r.id),['GPIO2']);
   assert.ok(tr.events.some(e=>e.type==='BLOCK'&&e.detail==='mutex i2cLock'));assert.ok(tr.events.some(e=>e.type==='ISR_ENTER'&&e.detail==='GPIO2'));
-  assert.deepEqual(tr.meta.latido.tasks.TaskHigh,{jobs:3,arrivals:3,lost:0,pendingRel:null});assert.equal(tr.meta.latido.isrs.GPIO2.n,3);assert.deepEqual(tr.meta.latido.missing,[]);
+  assert.deepEqual(tr.meta.emulador.tasks.TaskHigh,{jobs:3,arrivals:3,lost:0,pendingRel:null});assert.equal(tr.meta.emulador.isrs.GPIO2.n,3);assert.deepEqual(tr.meta.emulador.missing,[]);
 });
 test('traza real: measure() y las reglas de la traza funcionan sobre ella',()=>{
-  const tr=R.latidoTrace(FX.result.trace,fxMap()),m=R.measure(tr);
+  const tr=R.emuladorTrace(FX.result.trace,fxMap()),m=R.measure(tr);
   assert.equal(m.TaskMed.jobs,5);assert.equal(m.TaskHigh.jobs,3);assert.equal(m.TaskLow.jobs,1);
   m.TaskMed.exec.forEach(x=>assert.ok(x>20000&&x<20000*1.05,'CPU de TaskMed '+x));m.TaskHigh.exec.forEach(x=>assert.ok(x>1000&&x<1200));
   assert.ok(Math.max(...m.TaskMed.resp)<25000);assert.ok(Math.max(...m.TaskHigh.resp)>25000,'TaskHigh espera el candado que tiene TaskLow');
@@ -157,7 +157,7 @@ function synth(map,respB,jobsB,opt){opt=opt||{};const t0=1000,tz=t0+20+map.origi
     if(k%2===0&&!opt.skipB){P(r+2150,'RUN','tb',{prio:1});P(r+2165,'MARK_START','tb',{mark:'B',detail:'B'});if(!(opt.hang&&k===n-2)){P(r+respB,'MARK_STOP','tb',{mark:'B',detail:'B'});P(r+respB+30,'DELAY','tb');P(r+respB+60,'RUN','ti',{prio:0});}}
     else if(k%2===0||respB<10000)P(r+2160,'RUN','ti',{prio:0});}
   ev.sort((a,b)=>a.t-b.t);return {format:'classbots-trace',version:1,meta:{name:'x',source:'emulador rp2040js (firmware real)',duration:tz+n*10000-1000,unit:'us'},contexts:opt.noB?ctx.filter(c=>c.id!=='tb'):ctx,events:opt.noB?ev.filter(e=>e.ctx!=='tb'):ev};}
-const cmpAB=(respB,jobsB,opt)=>{const S=R.designState(AB()),C=R.createCore(S),A=C.analyze(),g=C.genLatido({}),tr=R.latidoTrace(synth(g.map,respB,jobsB,opt),g.map);return {A,cmp:R.latidoCompare(A,g.map,tr,(opt||{}).res),tr};};
+const cmpAB=(respB,jobsB,opt)=>{const S=R.designState(AB()),C=R.createCore(S),A=C.analyze(),g=C.genEmulador({}),tr=R.emuladorTrace(synth(g.map,respB,jobsB,opt),g.map);return {A,cmp:R.emuladorCompare(A,g.map,tr,(opt||{}).res),tr};};
 test('medido contra calculado: coincide, dentro del peor caso, supera la cota, plazo incumplido y pocas activaciones',()=>{
   const B=x=>x.cmp.rows.find(r=>r.name==='B'),Aa=x=>x.cmp.rows.find(r=>r.name==='A');
   let x=cmpAB(5300,6);assert.equal(x.A.rows.find(r=>r.t.name==='B').R,5);
@@ -179,7 +179,7 @@ test('medido contra calculado: una activación que no termina cuenta como plazo 
   x=cmpAB(5300,6,{res:{halted:{atMs:42.5,reason:'assert'},truncated:true}});assert.ok(x.cmp.finds.some(f=>f.st==='fail'&&/^El firmware se detuvo a los 42\.5/.test(f.title)));assert.ok(x.cmp.finds.some(f=>f.st==='warn'&&f.title==='La traza se cortó'));
 });
 test('medido contra calculado sobre la traza real: plazo incumplido que el análisis anticipaba, coincidencia y pocas activaciones',()=>{
-  const S=R.designState(R.TPL.inv),C=R.createCore(S),A=C.analyze(),g=C.genLatido({durMs:FX.durMs}),tr=R.latidoTrace(FX.result.trace,g.map),cmp=R.latidoCompare(A,g.map,tr,FX.result),row=n=>cmp.rows.find(r=>r.name===n);
+  const S=R.designState(R.TPL.inv),C=R.createCore(S),A=C.analyze(),g=C.genEmulador({durMs:FX.durMs}),tr=R.emuladorTrace(FX.result.trace,g.map),cmp=R.emuladorCompare(A,g.map,tr,FX.result),row=n=>cmp.rows.find(r=>r.name===n);
   assert.deepEqual(cmp.rows.map(r=>r.name),['TaskHigh','TaskMed','TaskLow']);
   assert.equal(row('TaskHigh').verdict,'miss');assert.equal(row('TaskHigh').ok,false);assert.match(row('TaskHigh').text,/El análisis ya lo anticipaba/);
   assert.equal(row('TaskMed').verdict,'match');assert.equal(row('TaskMed').cpuSt,'ok');assert.ok(row('TaskMed').cpuAvg>20000&&row('TaskMed').cpuAvg<21000);assert.ok(row('TaskMed').Rmax<=row('TaskMed').Rbound);
@@ -195,16 +195,16 @@ test('traza real: señales, colas y semáforos recuperan su instante de llegada'
   const irq=(t)=>{P(t,'ISR_ENTER','isr'+num,{detail:'ISR GP'+num});P(t+20,'MARK_START','isr'+num,{mark:'R:Atiende',detail:'R:Atiende'});P(t+60,'ISR_EXIT','isr'+num);};
   irq(tz+1000);P(tz+1045,'READY','t1');P(tz+1070,'RUN','t1',{prio:2});P(tz+1085,'MARK_START','t1',{mark:'Atiende',detail:'Atiende'});irq(tz+1500);irq(tz+1800);P(tz+2300,'MARK_STOP','t1',{mark:'Atiende',detail:'Atiende'});
   P(tz+2310,'MARK_START','t1',{mark:'Atiende',detail:'Atiende'});P(tz+3400,'MARK_STOP','t1',{mark:'Atiende',detail:'Atiende'});P(tz+3430,'BLOCK','t1',{detail:'notificación'});P(tz+3460,'RUN','id',{prio:0});
-  const tr=R.latidoTrace({format:'classbots-trace',version:1,meta:{name:'x',duration:tz+5000,unit:'us'},contexts:[{id:'t1',name:'Atiende',type:'task',prio:2},{id:'id',name:'IDLE',type:'idle',prio:0},{id:'isr'+num,name:'ISR GP'+num,type:'isr',prio:200}],events:ev},g.map);
+  const tr=R.emuladorTrace({format:'classbots-trace',version:1,meta:{name:'x',duration:tz+5000,unit:'us'},contexts:[{id:'t1',name:'Atiende',type:'task',prio:2},{id:'id',name:'IDLE',type:'idle',prio:0},{id:'isr'+num,name:'ISR GP'+num,type:'isr',prio:200}],events:ev},g.map);
   const acts=tr.events.filter(e=>e.type==='ACT');assert.deepEqual(acts.map(a=>a.rel),[1020,1520],'la segunda activación se libera con la primera de las dos señales pendientes');
-  assert.deepEqual(tr.meta.latido.tasks.Atiende,{jobs:2,arrivals:3,lost:0,pendingRel:null});assert.equal(tr.contexts.find(c=>c.type==='isr').name,'IRQ');
+  assert.deepEqual(tr.meta.emulador.tasks.Atiende,{jobs:2,arrivals:3,lost:0,pendingRel:null});assert.equal(tr.contexts.find(c=>c.type==='isr').name,'IRQ');
   const m=R.measure(tr).Atiende;assert.deepEqual(m.resp.map(Math.round),[1280,1880]);
 });
 
 /* ---------- cliente ---------- */
 const store=()=>{const m={};return {getItem:k=>k in m?m[k]:null,setItem:(k,v)=>{m[k]=String(v);},removeItem:k=>{delete m[k];},m};};
 const J=(status,body)=>({ok:status>=200&&status<300,status,json:async()=>body});
-/* servidor de Latido de mentira: rutas del contrato; registra cada petición */
+/* servidor del emulador de mentira: rutas del contrato; registra cada petición */
 function fake(opt){opt=opt||{};const log=[],st={files:{},builds:0,polls:0,runPolls:0,deleted:[]};
   const f=async(url,init)=>{init=init||{};const m=init.method||'GET',u=new URL(url),p=u.pathname.replace('/api/v1',''),body=init.body;log.push({m,p:p+u.search,h:init.headers||{},body,mode:init.mode});
     if(init.signal&&init.signal.aborted)throw Object.assign(new Error('aborted'),{name:'AbortError'});
@@ -215,10 +215,10 @@ function fake(opt){opt=opt||{};const log=[],st={files:{},builds:0,polls:0,runPol
     if(m==='POST'&&p==='/projects'){if(opt.tooBig)return J(413,{error:'too_large',message:'El proyecto supera 1 MB.'});const b=JSON.parse(body);st.files=b.files;st.created=(st.created||0)+1;return J(201,{id:'prj_'+st.created,kind:'free',name:b.name,board:b.board,files:b.files});}
     let x;if((x=/^\/projects\/(prj_\d+)\/files\/(.+)$/.exec(p))){if(opt.gone&&x[1]==='prj_1')return J(404,{error:'not_found',message:'No existe.'});if(m==='PUT')st.files[decodeURIComponent(x[2])]=body;else delete st.files[decodeURIComponent(x[2])];return J(200,{id:x[1],files:st.files});}
     if(m==='POST'&&/^\/projects\/prj_\d+\/builds$/.test(p)){st.builds++;st.polls=0;return J(202,{id:'bld_'+st.builds,status:'queued',log:'',diagnostics:[],artifacts:null});}
-    if(m==='GET'&&/^\/builds\/bld_\d+$/.test(p)){st.polls++;if(st.polls<3)return J(200,{id:'bld_1',status:'running',log:'[latido] compilando\n'.repeat(st.polls),diagnostics:[],artifacts:null});
+    if(m==='GET'&&/^\/builds\/bld_\d+$/.test(p)){st.polls++;if(st.polls<3)return J(200,{id:'bld_1',status:'running',log:'[emulador] compilando\n'.repeat(st.polls),diagnostics:[],artifacts:null});
       if(opt.buildFails)return J(200,{id:'bld_1',status:'failed',log:'src/main.c:12:5: error: x\n',diagnostics:[{file:'src/main.c',line:12,col:5,severity:'error',message:"'x' undeclared"},{file:'src/main.c',line:30,col:1,severity:'warning',message:'unused'}],artifacts:null});
-      return J(200,{id:'bld_1',status:'succeeded',log:'[latido] compilando\n[latido] firmware.uf2 listo\n',diagnostics:[],artifacts:opt.stub?[]:['uf2','placa','elf'],runner:opt.stub?'stub':'docker'});}
-    if(m==='POST'&&/^\/builds\/bld_\d+\/run$/.test(p)){if(opt.busy&&opt.busy-->0)return J(429,{error:'run_failed',message:'El servidor está lleno.'});if(opt.noPico)return J(503,{error:'no_pico_runner',message:'Falta LATIDO_PICO_RUNNER.'});
+      return J(200,{id:'bld_1',status:'succeeded',log:'[emulador] compilando\n[emulador] firmware.uf2 listo\n',diagnostics:[],artifacts:opt.stub?[]:['uf2','placa','elf'],runner:opt.stub?'stub':'docker'});}
+    if(m==='POST'&&/^\/builds\/bld_\d+\/run$/.test(p)){if(opt.busy&&opt.busy-->0)return J(429,{error:'run_failed',message:'El servidor está lleno.'});if(opt.noPico)return J(503,{error:'no_pico_runner',message:'Falta EMULADOR_PICO_RUNNER.'});
       if(JSON.parse(body).durationMs>10000)return J(400,{error:'bad_request',message:'durationMs debe estar entre 1 y 10000.'});st.runPolls=0;return J(202,{id:'run_1',status:'running',progressMs:0});}
     if(m==='GET'&&/^\/runs\/run_1$/.test(p)){st.runPolls++;if(opt.runHangs)return new Promise((_,rej)=>{init.signal.addEventListener('abort',()=>rej(Object.assign(new Error('aborted'),{name:'AbortError'})));});
       if(st.runPolls<3)return J(200,{id:'run_1',status:'running',progressMs:st.runPolls*40});
@@ -227,38 +227,38 @@ function fake(opt){opt=opt||{};const log=[],st={files:{},builds:0,polls:0,runPol
     if(m==='DELETE'&&p==='/runs/run_1'){st.deleted.push('run_1');return J(200,{ok:true});}
     return J(404,{error:'not_found',message:'No existe.'});};
   return {f,log,st};}
-const client=(opt,env)=>{const k=fake(opt),s=store(),c=LT.createLatido(Object.assign({fetch:k.f,storage:s,sleep:async()=>{},location:{protocol:'http:',origin:'http://127.0.0.1:8000'}},env));c.setConfig({url:'http://127.0.0.1:8080'});return Object.assign(k,{c,s});};
-const rejects=async(p,code,re)=>{let e=null;try{await p;}catch(x){e=x;}assert.ok(e,'debía fallar con '+code);assert.equal(e.name,'LatidoError');assert.equal(e.code,code,e.message);if(re)assert.match(e.message,re);return e;};
+const client=(opt,env)=>{const k=fake(opt),s=store(),c=EM.createEmulador(Object.assign({fetch:k.f,storage:s,sleep:async()=>{},location:{protocol:'http:',origin:'http://127.0.0.1:8000'}},env));c.setConfig({url:'http://127.0.0.1:8080'});return Object.assign(k,{c,s});};
+const rejects=async(p,code,re)=>{let e=null;try{await p;}catch(x){e=x;}assert.ok(e,'debía fallar con '+code);assert.equal(e.name,'EmuladorError');assert.equal(e.code,code,e.message);if(re)assert.match(e.message,re);return e;};
 
 test('cliente: dirección y actor configurables y guardados',()=>{
-  assert.equal(LT.normUrl(' http://127.0.0.1:8080/api/v1/ '),'http://127.0.0.1:8080');assert.equal(LT.normUrl('localhost:8080'),'http://localhost:8080');assert.equal(LT.normUrl('latido.ejemplo.org/base/'),'https://latido.ejemplo.org/base');assert.equal(LT.normUrl(''),'');
-  assert.throws(()=>LT.normUrl('ftp://x'),e=>e.code==='bad_url');assert.throws(()=>LT.normUrl('http://'),e=>e.code==='bad_url');
-  const s=store(),c=LT.createLatido({fetch:async()=>J(200,{}),storage:s});assert.equal(c.configured(),false);assert.equal(c.api(),'');
-  const a=c.config().actor;assert.match(a,/^rtoslab-[0-9a-f-]{8,}$/);assert.equal(c.config().actor,a,'el actor se genera una vez');assert.equal(s.m[LT.KEY_ACTOR],a);
-  c.setConfig({url:'https://latido.ejemplo.org/',actor:'ana_01'});assert.equal(c.api(),'https://latido.ejemplo.org/api/v1');assert.equal(s.m[LT.KEY_URL],'https://latido.ejemplo.org');assert.equal(c.config().actor,'ana_01');
+  assert.equal(EM.normUrl(' http://127.0.0.1:8080/api/v1/ '),'http://127.0.0.1:8080');assert.equal(EM.normUrl('localhost:8080'),'http://localhost:8080');assert.equal(EM.normUrl('emulador.ejemplo.org/base/'),'https://emulador.ejemplo.org/base');assert.equal(EM.normUrl(''),'');
+  assert.throws(()=>EM.normUrl('ftp://x'),e=>e.code==='bad_url');assert.throws(()=>EM.normUrl('http://'),e=>e.code==='bad_url');
+  const s=store(),c=EM.createEmulador({fetch:async()=>J(200,{}),storage:s});assert.equal(c.configured(),false);assert.equal(c.api(),'');
+  const a=c.config().actor;assert.match(a,/^rtoslab-[0-9a-f-]{8,}$/);assert.equal(c.config().actor,a,'el actor se genera una vez');assert.equal(s.m[EM.KEY_ACTOR],a);
+  c.setConfig({url:'https://emulador.ejemplo.org/',actor:'ana_01'});assert.equal(c.api(),'https://emulador.ejemplo.org/api/v1');assert.equal(s.m[EM.KEY_URL],'https://emulador.ejemplo.org');assert.equal(c.config().actor,'ana_01');
   assert.throws(()=>c.setConfig({actor:'con espacios'}),e=>e.code==='bad_actor');
-  const c2=LT.createLatido({fetch:async()=>J(200,{}),storage:s});assert.deepEqual(c2.config(),{url:'https://latido.ejemplo.org',actor:'ana_01'},'otra sesión lee lo guardado');
-  c2.setConfig({url:''});assert.equal(c2.configured(),false);assert.ok(!(LT.KEY_URL in s.m));
-  const sin=LT.createLatido({fetch:async()=>J(200,{}),storage:{getItem(){throw new Error('bloqueado');},setItem(){throw new Error('bloqueado');},removeItem(){}}});sin.setConfig({url:'127.0.0.1:1'});assert.equal(sin.configured(),true,'sin almacenamiento sigue funcionando en memoria');
+  const c2=EM.createEmulador({fetch:async()=>J(200,{}),storage:s});assert.deepEqual(c2.config(),{url:'https://emulador.ejemplo.org',actor:'ana_01'},'otra sesión lee lo guardado');
+  c2.setConfig({url:''});assert.equal(c2.configured(),false);assert.ok(!(EM.KEY_URL in s.m));
+  const sin=EM.createEmulador({fetch:async()=>J(200,{}),storage:{getItem(){throw new Error('bloqueado');},setItem(){throw new Error('bloqueado');},removeItem(){}}});sin.setConfig({url:'127.0.0.1:1'});assert.equal(sin.configured(),true,'sin almacenamiento sigue funcionando en memoria');
 });
 test('cliente: estado del servidor',async()=>{
   const k=client();const h=await k.c.health();assert.deepEqual([h.ok,h.runner,h.pico,h.picoRunner,h.picoMaxMs,h.ready,h.note],[true,'docker',true,'docker',10000,true,'']);
   assert.equal(k.log[0].p,'/health');assert.equal(k.log[0].h['X-Actor'],k.c.config().actor);
   const stub=await client({health:{ok:true,runner:'stub',pico:false}}).c.health();assert.equal(stub.ready,false);assert.match(stub.note,/no compila de verdad/);
   const fx=await client({health:{ok:true,runner:'fixture',pico:true,picoRunner:'node',picoMaxMs:10000}}).c.health();assert.equal(fx.ready,false);assert.match(fx.note,/precompilado/);
-  const np=await client({health:{ok:true,runner:'docker',pico:false}}).c.health();assert.equal(np.ready,false);assert.match(np.note,/LATIDO_PICO_RUNNER/);
-  await rejects(client({health:{hola:1}}).c.health(),'http',/no es la de un servidor de Latido/);
+  const np=await client({health:{ok:true,runner:'docker',pico:false}}).c.health();assert.equal(np.ready,false);assert.match(np.note,/EMULADOR_PICO_RUNNER/);
+  await rejects(client({health:{hola:1}}).c.health(),'http',/no es la de un servidor del emulador/);
 });
 test('cliente: sin conexión, CORS, contenido mixto, sin configurar y tiempo agotado se distinguen',async()=>{
-  await rejects(client({down:true}).c.health(),'network',/No hay conexión con el servidor de Latido en http:\/\/127\.0\.0\.1:8080/);
-  const k=client({cors:true});await rejects(k.c.health(),'cors',/no acepta peticiones desde http:\/\/127\.0\.0\.1:8000.*LATIDO_CORS_ORIGINS/);assert.equal(k.log.at(-1).mode,'no-cors','lo distingue con una petición opaca');
+  await rejects(client({down:true}).c.health(),'network',/No hay conexión con el servidor del emulador en http:\/\/127\.0\.0\.1:8080/);
+  const k=client({cors:true});await rejects(k.c.health(),'cors',/no acepta peticiones desde http:\/\/127\.0\.0\.1:8000.*EMULADOR_CORS_ORIGINS/);assert.equal(k.log.at(-1).mode,'no-cors','lo distingue con una petición opaca');
   const https={protocol:'https:',origin:'https://usuario.github.io'};
-  const mx=client({},{location:https});mx.c.setConfig({url:'http://latido.ejemplo.org'});assert.equal(mx.c.mixed(),true);const n=mx.log.length;await rejects(mx.c.health(),'mixed_content',/HTTPS.*HTTP/);assert.equal(mx.log.length,n,'ni siquiera lo intenta');
+  const mx=client({},{location:https});mx.c.setConfig({url:'http://emulador.ejemplo.org'});assert.equal(mx.c.mixed(),true);const n=mx.log.length;await rejects(mx.c.health(),'mixed_content',/HTTPS.*HTTP/);assert.equal(mx.log.length,n,'ni siquiera lo intenta');
   const loc=client({},{location:https});assert.equal(loc.c.mixed(),false,'http://127.0.0.1 sí se puede llamar desde una página HTTPS');assert.equal((await loc.c.health()).ok,true);
-  const tls=client({},{location:https});tls.c.setConfig({url:'https://latido.ejemplo.org'});assert.equal(tls.c.mixed(),false);
-  const nc=LT.createLatido({fetch:async()=>{throw new Error('no debe llamar');},storage:store()});await rejects(nc.health(),'not_configured');
+  const tls=client({},{location:https});tls.c.setConfig({url:'https://emulador.ejemplo.org'});assert.equal(tls.c.mixed(),false);
+  const nc=EM.createEmulador({fetch:async()=>{throw new Error('no debe llamar');},storage:store()});await rejects(nc.health(),'not_configured');
   await rejects(client({hang:true}).c.health({timeoutMs:20}),'timeout',/no respondió/);
-  const pre=client();pre.f2=async()=>J(403,{error:'origin_not_allowed',message:'x'});const c403=LT.createLatido({fetch:pre.f2,storage:store(),location:https});c403.setConfig({url:'https://l.org'});await rejects(c403.health(),'cors',/usuario\.github\.io/);
+  const pre=client();pre.f2=async()=>J(403,{error:'origin_not_allowed',message:'x'});const c403=EM.createEmulador({fetch:pre.f2,storage:store(),location:https});c403.setConfig({url:'https://l.org'});await rejects(c403.health(),'cors',/usuario\.github\.io/);
 });
 test('cliente: crea el proyecto libre y después solo actualiza lo que cambió',async()=>{
   const k=client(),files=[{name:'src/main.c',text:'a'},{name:'platformio.ini',text:'b'},{name:'diagram.json',text:'{}'}];
@@ -276,7 +276,7 @@ test('cliente: crea el proyecto libre y después solo actualiza lo que cambió',
 });
 test('cliente: compila sondeando y entrega el registro mientras crece; los errores traen archivo y línea',async()=>{
   const k=client(),logs=[];const b=await k.c.build('prj_1',{onLog:l=>logs.push(l)});
-  assert.equal(b.status,'succeeded');assert.deepEqual(logs,['','[latido] compilando\n','[latido] compilando\n[latido] compilando\n','[latido] compilando\n[latido] firmware.uf2 listo\n']);
+  assert.equal(b.status,'succeeded');assert.deepEqual(logs,['','[emulador] compilando\n','[emulador] compilando\n[emulador] compilando\n','[emulador] compilando\n[emulador] firmware.uf2 listo\n']);
   assert.deepEqual(k.log.map(l=>l.m+' '+l.p),['POST /projects/prj_1/builds','GET /builds/bld_1','GET /builds/bld_1','GET /builds/bld_1']);assert.ok(!k.log.some(l=>/events/.test(l.p)),'sin SSE: EventSource no puede enviar X-Actor');
   const e=await rejects(client({buildFails:true}).c.build('prj_1'),'build_failed',/1 error/);assert.equal(e.diagnostics.length,2);assert.deepEqual([e.diagnostics[0].file,e.diagnostics[0].line],['src/main.c',12]);assert.match(e.log,/error: x/);
   await rejects(client({stub:true}).c.build('prj_1'),'no_firmware',/no produjo firmware/);
@@ -288,7 +288,7 @@ test('cliente: ejecuta, espera el resultado con ?wait y reporta el avance; lími
   assert.deepEqual(k.log.map(l=>l.m+' '+l.p),['POST /builds/bld_1/run','GET /runs/run_1?wait=2','GET /runs/run_1?wait=2','GET /runs/run_1?wait=2']);assert.deepEqual(JSON.parse(k.log[0].body),{durationMs:100,stimuli:[]});
   const busy=client({busy:2});assert.equal((await busy.c.run('bld_1',{durationMs:100})).status,'succeeded');assert.equal(busy.log.filter(l=>l.m==='POST').length,3,'reintenta mientras el servidor está lleno');
   await rejects(client({busy:99}).c.run('bld_1',{durationMs:100},{busyRetries:1}),'busy',/lleno/);
-  await rejects(client({noPico:true}).c.run('bld_1',{durationMs:100}),'no_pico',/LATIDO_PICO_RUNNER/);
+  await rejects(client({noPico:true}).c.run('bld_1',{durationMs:100}),'no_pico',/EMULADOR_PICO_RUNNER/);
   await rejects(client().c.run('bld_1',{durationMs:20000}),'limit',/entre 1 y 10000/);
   await rejects(client({runFails:true}).c.run('bld_1',{durationMs:100}),'run_failed',/no es válido/);
 });

@@ -1,25 +1,25 @@
 #!/usr/bin/env node
 /*
- * Comprueba el camino completo contra un servidor de Latido en marcha (no es para CI: necesita la cadena real).
+ * Comprueba el camino completo contra un servidor del emulador en marcha (no es para CI: necesita la cadena real).
  *
- *   node scripts/latido-check.js [--url http://127.0.0.1:8080] [--only inv,queue] [--dur ms] [--out dir] [--verbose]
+ *   node scripts/emulador-check.js [--url http://127.0.0.1:8080] [--only inv,queue] [--dur ms] [--out dir] [--verbose]
  *                                [--fixture archivo.json [--fixture-of inv]]
  *
- * Por cada plantilla y diseño de ejemplo que Latido admite: genera el proyecto (genLatido), lo compila con la cadena real
+ * Por cada plantilla y diseño de ejemplo que el emulador admite: genera el proyecto (genEmulador), lo compila con la cadena real
  * (pico-sdk + FreeRTOS), lo ejecuta en el Pico emulado y muestra por tarea C declarado, CPU medida, R calculado, R medido
- * y la lectura. Los diseños que Latido no puede expresar se listan con su motivo.
+ * y la lectura. Los diseños que el emulador no puede expresar se listan con su motivo.
  * Termina con error si una compilación falla o da avisos, si el firmware se detiene, si una tarea periódica no corre con su
  * periodo, o si una tarea que el análisis da por planificable incumple su plazo en la corrida sin que la comparación lo marque.
  * --out guarda los archivos generados de cada diseño; --fixture guarda la traza real de uno (por omisión, «inv») para las pruebas;
- * --verbose muestra las notas de la conversión, los márgenes aplicados y la salida serie. La dirección también se puede dar en LATIDO_URL.
+ * --verbose muestra las notas de la conversión, los márgenes aplicados y la salida serie. La dirección también se puede dar en EMULADOR_URL.
  */
 'use strict';
 const fs = require('fs'), path = require('path');
-const R = require('../src/core.js'), LT = require('../src/latido.js');
+const R = require('../src/core.js'), EM = require('../src/emulador.js');
 
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
-const URL_ = opt('--url', process.env.LATIDO_URL || 'http://127.0.0.1:8080');
+const URL_ = opt('--url', process.env.EMULADOR_URL || 'http://127.0.0.1:8080');
 const ONLY = (opt('--only', '') || '').split(',').filter(Boolean), DUR = +opt('--dur', 0) || 0, OUT = opt('--out', ''), FIX = opt('--fixture', ''), VERBOSE = args.includes('--verbose');
 const ROOT = path.join(__dirname, '..');
 const load = f => JSON.parse(fs.readFileSync(path.join(ROOT, f), 'utf8'));
@@ -57,7 +57,7 @@ designs.push({ key: 'nodo-mqtt', name: 'Nodo sensor MQTT (FreeRTOS)', d: load('t
 designs.push({ key: 'nodo-zephyr', name: 'Nodo sensor (Zephyr)', d: load('tests/fixture_nodo_zephyr.json') });
 for (const f of fs.readdirSync(path.join(ROOT, 'examples')).filter(f => f.endsWith('.json')).sort()) designs.push({ key: 'ej-' + path.basename(f, '.json'), name: 'examples/' + f, d: load('examples/' + f) });
 
-const client = LT.createLatido({ storage: null });
+const client = EM.createEmulador({ storage: null });
 client.setConfig({ url: URL_, actor: 'rtoslab-check' });
 const ms = v => v == null || !isFinite(v) ? '—' : (v / 1000).toFixed(v < 10000 ? 3 : 2);
 const pad = (s, n, r) => r ? String(s).padStart(n) : String(s).padEnd(n);
@@ -78,16 +78,16 @@ function rawCheck(raw, map) {
 
 (async () => {
   let h;
-  try { h = await client.health(); } catch (e) { console.error('No se pudo hablar con Latido en ' + URL_ + ': ' + e.message); process.exit(2); }
-  console.log('Latido en ' + URL_ + ' · ejecutor ' + h.runner + ' · corrida del Pico: ' + (h.pico ? 'sí (' + h.picoRunner + ', hasta ' + h.picoMaxMs + ' ms)' : 'no'));
+  try { h = await client.health(); } catch (e) { console.error('No se pudo hablar con el emulador en ' + URL_ + ': ' + e.message); process.exit(2); }
+  console.log('Emulador en ' + URL_ + ' · ejecutor ' + h.runner + ' · corrida del Pico: ' + (h.pico ? 'sí (' + h.picoRunner + ', hasta ' + h.picoMaxMs + ' ms)' : 'no'));
   if (!h.ready) { console.error('Este servidor no sirve para la comprobación: ' + h.note); process.exit(2); }
   const fails = [], summary = [];
   for (const it of designs) {
     if (ONLY.length && !ONLY.includes(it.key)) continue;
-    const S = R.designState(it.d), C = R.createCore(S), A = C.analyze(), g = C.genLatido({ name: it.name, durMs: DUR, maxMs: h.picoMaxMs });
+    const S = R.designState(it.d), C = R.createCore(S), A = C.analyze(), g = C.genEmulador({ name: it.name, durMs: DUR, maxMs: h.picoMaxMs });
     console.log('\n== ' + it.key + ' · ' + it.name);
     const notes = g.issues.filter(i => i.st !== 'info' || VERBOSE);
-    if (!g.ok) { console.log('   no se puede ejecutar en Latido:'); g.issues.filter(i => i.st === 'fail').forEach(i => console.log('   ✕ ' + i.title + ' — ' + i.text)); summary.push([it.key, 'no admitido', g.issues.filter(i => i.st === 'fail').map(i => i.title).join('; ')]); continue; }
+    if (!g.ok) { console.log('   no se puede ejecutar en el emulador:'); g.issues.filter(i => i.st === 'fail').forEach(i => console.log('   ✕ ' + i.title + ' — ' + i.text)); summary.push([it.key, 'no admitido', g.issues.filter(i => i.st === 'fail').map(i => i.title).join('; ')]); continue; }
     notes.forEach(i => console.log('   ' + (i.st === 'warn' ? '!' : 'i') + ' ' + i.title + (VERBOSE ? ' — ' + i.text : '')));
     if (OUT) { const dir = path.join(OUT, it.key); for (const f of g.files) { fs.mkdirSync(path.dirname(path.join(dir, f.name)), { recursive: true }); fs.writeFileSync(path.join(dir, f.name), f.text); } fs.writeFileSync(path.join(dir, 'corrida.json'), JSON.stringify(g.run)); }
     let sim; const t0 = Date.now(); let tb = 0;
@@ -101,7 +101,7 @@ function rawCheck(raw, map) {
     const res = sim.result, warn = (sim.build.diagnostics || []).filter(d => d.severity === 'warning' || d.severity === 'error');
     warn.forEach(d => console.log('   ! ' + d.file + ':' + d.line + ' ' + d.severity + ': ' + d.message));
     if (warn.length) fails.push(it.key + ': la compilación da ' + warn.length + ' aviso(s)');
-    const tr = R.latidoTrace(res.trace, g.map), cmp = R.latidoCompare(A, g.map, tr, res), raw = rawCheck(res.trace, g.map);
+    const tr = R.emuladorTrace(res.trace, g.map), cmp = R.emuladorCompare(A, g.map, tr, res), raw = rawCheck(res.trace, g.map);
     console.log('   ' + g.run.durationMs + ' ms emulados (' + g.map.designMs + ' desde el origen) · ' + g.run.stimuli.length + ' estímulos · compila en ' + ((tb - t0) / 1000).toFixed(1) + ' s · corre en ' + ((Date.now() - tb) / 1000).toFixed(1) + ' s · ' + res.trace.events.length + ' eventos' + (res.truncated ? ' · TRAZA CORTADA' : ''));
     if (res.halted) { console.log('   ✕ el firmware se detuvo a los ' + res.halted.atMs + ' ms: ' + res.halted.reason + ' · serie: ' + JSON.stringify((res.serial || '').slice(-200))); fails.push(it.key + ': el firmware se detuvo'); }
     console.log('   ' + pad('tarea', 16) + pad('act', 5, 1) + pad('C decl', 9, 1) + pad('CPU med', 9, 1) + pad('CPU máx', 9, 1) + pad('R calc', 9, 1) + pad('R med', 9, 1) + pad('D', 8, 1) + '  lectura (ms)');
@@ -119,7 +119,7 @@ function rawCheck(raw, map) {
     cmp.finds.filter(f => f.st !== 'info' || VERBOSE).forEach(f => console.log('   ' + ({ ok: '✓', fail: '✕', warn: '!', info: 'i' })[f.st] + ' ' + f.title + ': ' + f.text));
     if (VERBOSE && res.serial) console.log('   serie: ' + JSON.stringify(res.serial.slice(0, 300)));
     summary.push([it.key, Object.keys(verd).map(k => verd[k] + ' ' + VERD[k]).join(', '), g.run.durationMs + ' ms']);
-    if (FIX && it.key === (opt('--fixture-of', 'inv'))) { const m = Object.assign({}, g.map); delete m.lines; fs.writeFileSync(FIX, JSON.stringify({ about: 'Traza real de Latido (classbots-trace v1) de la plantilla «' + it.key + '», capturada con scripts/latido-check.js', design: it.key, durMs: DUR, map: m, run: { durationMs: g.run.durationMs, stimuli: g.run.stimuli.length }, result: { durationMs: res.durationMs, truncated: !!res.truncated, serial: res.serial, trace: res.trace } })); console.log('   traza guardada en ' + FIX); }
+    if (FIX && it.key === (opt('--fixture-of', 'inv'))) { const m = Object.assign({}, g.map); delete m.lines; fs.writeFileSync(FIX, JSON.stringify({ about: 'Traza real del emulador (classbots-trace v1) de la plantilla «' + it.key + '», capturada con scripts/emulador-check.js', design: it.key, durMs: DUR, map: m, run: { durationMs: g.run.durationMs, stimuli: g.run.stimuli.length }, result: { durationMs: res.durationMs, truncated: !!res.truncated, serial: res.serial, trace: res.trace } })); console.log('   traza guardada en ' + FIX); }
   }
   console.log('\nResumen');
   summary.forEach(s => console.log('  ' + pad(s[0], 28) + pad(s[1], 58) + s[2]));
