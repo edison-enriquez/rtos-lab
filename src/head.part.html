@@ -64,7 +64,7 @@ header>*{flex:none}
 .crumb select{background:none;box-shadow:none;color:var(--muted);padding:0 6px;max-width:220px;text-overflow:ellipsis}
 .crumb #rtosSel{flex:none;color:var(--ink);background:var(--surface);box-shadow:var(--hair);padding:0 8px}
 .crumb select:hover{background:var(--sel);color:var(--ink)}
-.search{display:flex;align-items:center;gap:8px;height:34px;flex:0 1 320px;min-width:130px;padding:0 12px;border-radius:17px;background:var(--surface);box-shadow:var(--hair);color:var(--faint)}
+.search{display:flex;align-items:center;gap:8px;height:34px;flex:0 1000 320px;min-width:130px;padding:0 12px;border-radius:17px;background:var(--surface);box-shadow:var(--hair);color:var(--faint)}
 .search input{flex:1;border:0;background:none;color:var(--ink);font:inherit;font-size:13px;outline:none;height:100%}
 .search kbd{font:11px var(--sans);color:var(--faint);border-radius:6px;padding:1px 6px;background:var(--raised)}
 .pill{border-radius:17px;height:34px;padding:0 16px}
@@ -454,6 +454,54 @@ body[data-pmode=guiado]:not(.in-reto) #gHome{display:grid}
 #status b{font-weight:500}
 @media(max-width:1180px){#side{width:204px}#right{width:280px}.search kbd{display:none}.crumb>b,.crumb>.sl{display:none}#taskBody{grid-template-columns:1fr}#taskBody>section+section{border-left:0;border-top:1px solid var(--line)}#taskWrap .dlg{overflow:auto}#taskBody>section{overflow:visible}}
 @media(max-width:900px){header{flex-wrap:wrap;height:auto;padding:8px 0;gap:6px}.crumb>b,.crumb>span{display:none}#tools{flex-wrap:wrap}#app{height:auto;min-height:100vh}#body{flex-direction:column}#rail{width:auto;flex-direction:row;justify-content:center;padding:4px}#side{width:auto;max-height:260px}#right{width:auto;min-height:420px}#work{min-height:480px}#work.both{grid-template-columns:1fr}#bottom{height:420px}.search{display:none}.crumb select{max-width:150px}#ctx{height:92vh}#ctx .body{grid-template-columns:1fr;grid-template-rows:minmax(0,42%) minmax(0,1fr)}#ctx .list{border-right:0;border-bottom:1px solid var(--line)}}
+/* panel inferior ampliado: cubre el diagrama para leer líneas de tiempo y tablas largas */
+#center{position:relative}
+#center.maxb #bottom{position:absolute;inset:0;height:auto;z-index:6}
+#center.maxb #toast{position:fixed;top:66px;z-index:40}
+#bMax[aria-pressed=true]{color:var(--accentInk);background:var(--accentTint)}
+/* Emulador: simulación real en un Pico emulado */
+.echip{height:28px;padding:0 10px 0 9px;border-radius:14px;gap:6px;font-size:12px;color:var(--muted);background:var(--surface)}
+.echip i{width:7px;height:7px;border-radius:50%;background:var(--faint);flex:none}
+.echip small{font-size:12px;font-weight:400;color:var(--faint)}
+.echip[data-st=on] i{background:var(--ok)}.echip[data-st=err] i{background:var(--bad)}.echip[data-st=busy] i{background:var(--warn)}
+.echip[data-st=on] small{color:var(--ok)}.echip[data-st=err] small{color:var(--bad)}
+@media (max-width:1300px){.echip small{display:none}}
+#simRow[data-eng=emulador] .eng-model{display:none}
+#emuRun{flex:none;display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:14px;background:var(--raised)}
+#emuRun[hidden]{display:none}
+#emuRun .ehead{display:flex;align-items:center;gap:10px;min-height:28px}
+#emuRun .ehead b{font-weight:600}
+#emuRun .ehead button{height:28px;font-size:12px;border-radius:9px;background:var(--surface)}
+.esteps{display:flex;align-items:center;gap:4px;margin:0;padding:0;list-style:none;font-size:12px;color:var(--faint);flex:none}
+.esteps li{display:flex;align-items:center;gap:6px;padding:0 9px;height:24px;border-radius:12px;white-space:nowrap}
+.esteps li::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;opacity:.5}
+.esteps li.done{color:var(--ok)}.esteps li.done::before{opacity:1}
+.esteps li.on{background:var(--accentTint);color:var(--accentInk);font-weight:600}.esteps li.on::before{opacity:1;animation:epulse 1s ease-in-out infinite}
+@keyframes epulse{50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.esteps li.on::before{animation:none}}
+#emuMsg{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.ebar{height:4px;border-radius:2px;background:var(--line);overflow:hidden;flex:none}.ebar i{display:block;height:100%;width:0;background:var(--accent);border-radius:2px;transition:width .2s}
+pre.elog{flex:none;min-height:0;max-height:96px;padding:8px 10px;border-radius:10px;font-size:11px;line-height:1.45;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}
+pre.elog:empty{display:none}
+.ediag{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:8px 10px;border-radius:10px;background:var(--surface);font-size:12px}
+.ediag code{font-size:11px;color:var(--muted)}.ediag .emsg{grid-column:1/-1;color:var(--ink);overflow-wrap:anywhere}.ediag .esrc{grid-column:1/-1;font-family:var(--mono);font-size:11px;color:var(--muted);white-space:pre;overflow:hidden;text-overflow:ellipsis}
+.ediag button{height:26px;font-size:12px;border-radius:8px;background:var(--accentTint);color:var(--accentInk)}
+#emuRun details,#cmp details{font-size:12px}#emuRun summary,#cmp summary{cursor:pointer;color:var(--muted);font-weight:600;padding:2px 0}
+#cmp details{display:flex;flex-direction:column;gap:8px}#cmp details[open]>summary{margin-bottom:8px}#cmp details .icard{margin-bottom:8px}
+#cmp h2 small{font-weight:400;color:var(--faint);margin-left:6px}#cmp .scroll+.note{margin-top:8px}
+table.mvc th{vertical-align:bottom;line-height:1.3}table.mvc tbody tr{cursor:pointer}table.mvc tr:not(.sub) td{border-bottom:0;padding-bottom:2px}table.mvc tr.sub td{white-space:normal;color:var(--muted);padding-top:0;padding-bottom:8px}
+#emuRun .icard{background:var(--surface)}
+pre.eserial{flex:none;min-height:0;max-height:140px;padding:8px 10px;border-radius:10px;font-size:11px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+#cmp .eempty{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:12px;background:var(--raised);font-size:12px;color:var(--muted)}
+#cmp .eempty button{height:28px;font-size:12px;border-radius:9px}
+#emuWrap .dlg{width:min(560px,100%)}
+#emuForm{display:flex;flex-direction:column;gap:8px}#emuForm .field{grid-template-columns:84px minmax(0,1fr)}
+#emuRes{display:flex;flex-direction:column;gap:6px}#emuRes:empty{display:none}
+#emuRes .eres{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:12px;background:var(--raised);font-size:12px}
+#emuRes .eres .ic{width:20px;height:20px;border-radius:7px;display:grid;place-items:center;font-size:11px;font-weight:700;flex:none}
+#emuRes .eres.ok .ic{background:var(--okT);color:var(--ok)}#emuRes .eres.fail .ic{background:var(--badT);color:var(--bad)}#emuRes .eres.warn .ic{background:var(--warnT);color:var(--warn)}#emuRes .eres.info .ic{background:var(--accentTint);color:var(--accentInk)}
+#emuRes .eres b{display:block;font-weight:600}#emuRes .eres p{margin:2px 0 0;color:var(--muted)}
+#emuRes dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 12px;margin:6px 0 0}#emuRes dt{color:var(--faint)}#emuRes dd{margin:0;color:var(--ink)}
 </style>
 </head>
 <body data-pmode="libre">
@@ -487,6 +535,9 @@ body[data-pmode=guiado]:not(.in-reto) #gHome{display:grid}
       <button class="mi" id="bZip" role="menuitem">Descargar proyecto<small>.zip</small></button>
       <button class="mi" id="bSvg" role="menuitem">Exportar diagrama<small>SVG</small></button>
       <button class="mi" id="bPng" role="menuitem">Exportar diagrama<small>PNG</small></button>
+      <button class="mi only-libre" id="bZipEmu" role="menuitem" title="Firmware del Pico, platformio.ini y diagram.json, para abrir el proyecto en el emulador">Descargar proyecto para el emulador<small>.zip</small></button>
+      <div class="mh only-libre">Simulación real</div>
+      <button class="mi only-libre" id="bEmuCfg" role="menuitem" title="Servidor del emulador: compila el firmware y lo ejecuta en un Pico emulado">Emulador…<small id="emuMiSt">sin configurar</small></button>
     </div></details>
   <input id="fileDesign" type="file" accept=".json" style="display:none">
   <div class="pgrp" role="group" aria-label="Mostrar u ocultar paneles">
@@ -495,6 +546,7 @@ body[data-pmode=guiado]:not(.in-reto) #gHome{display:grid}
     <button id="pRight" aria-pressed="true" aria-label="Propiedades" title="Propiedades (Ctrl+I)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect class="fillp" x="15" y="4" width="6" height="16" rx="1"/><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/></svg></button>
   </div>
   <button id="bTheme" class="ico ghost" aria-label="Cambiar tema claro u oscuro"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button>
+  <button id="bEmulador" class="echip only-libre" data-st="off" title="Emulador: simulación real en un Pico emulado. Sin configurar." aria-label="Emulador: sin configurar"><i aria-hidden="true"></i><span>Emulador</span><small>sin configurar</small></button>
   <button id="bSimTop" class="pill"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5v14l12-7z"/></svg>Simular</button>
 </header>
 <div id="body">
@@ -544,16 +596,19 @@ body[data-pmode=guiado]:not(.in-reto) #gHome{display:grid}
         <button role="tab" data-tab="trace" aria-selected="false">Simulación <span id="trBadge"></span></button>
         <button role="tab" class="only-libre" data-tab="ver" aria-selected="false">Versiones <span id="verBadge"></span></button>
         <span class="grow"></span>
+        <button id="bMax" class="ico ghost" aria-label="Ampliar el panel" aria-pressed="false" title="Ampliar el panel sobre el diagrama"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4H5a1 1 0 0 0-1 1v3M16 4h3a1 1 0 0 1 1 1v3M8 20H5a1 1 0 0 1-1-1v-3M16 20h3a1 1 0 0 0 1-1v-3"/></svg></button>
         <button id="bMin" class="ico ghost" aria-label="Minimizar panel" aria-expanded="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg></button>
       </div>
       <div class="tabpane active" id="tab-prob"></div>
       <div class="tabpane" id="tab-ana"></div>
       <div class="tabpane" id="tab-trace">
-        <div class="row" id="simRow"><button id="bSim" class="primary">▶ Simular</button>
-          <select id="simExec" aria-label="Tiempo de ejecución de cada trabajo" title="Tiempo de ejecución de cada trabajo"><option value="var">C variable (60–100 %)</option><option value="wcet">C = WCET</option></select>
+        <div class="row" id="simRow" data-eng="model"><button id="bSim" class="primary">▶ Simular</button>
+          <div class="tg sw only-libre" id="simEng" role="group" aria-label="Motor de simulación"><button data-eng="model" aria-pressed="true" title="Simulador del modelo: corre en el navegador, sin conexión">Modelo</button><button data-eng="emulador" aria-pressed="false" title="Emulador: compila el firmware y lo ejecuta en un Raspberry Pi Pico emulado">Emulador</button></div>
+          <select id="simExec" class="eng-model" aria-label="Tiempo de ejecución de cada trabajo" title="Tiempo de ejecución de cada trabajo"><option value="var">C variable (60–100 %)</option><option value="wcet">C = WCET</option></select>
           <label class="lf" title="0 = duración automática">Duración (ms)<input id="simDur" class="num" type="number" min="0" step="100" value="0"></label>
-          <label class="lf">Semilla<input id="simSeed" class="num" type="number" min="1" step="1" value="1"></label>
+          <label class="lf eng-model">Semilla<input id="simSeed" class="num" type="number" min="1" step="1" value="1"></label>
           <span class="grow"></span><button id="bCopyTr" class="ico ghost" aria-label="Copiar traza" title="Copiar la traza (JSON del visor de trazas)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg></button><label class="btn ico ghost" for="fileTrace" style="background:none;box-shadow:none;color:var(--muted)" aria-label="Abrir traza" title="Abrir una traza (.json)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V6a1 1 0 0 1 1-1h4l2 2h8a1 1 0 0 1 1 1v2"/><path d="M4 19l2.5-7a1 1 0 0 1 1-.7H21l-2.7 7.1a1 1 0 0 1-1 .6z"/></svg></label><input id="fileTrace" type="file" accept=".json" style="display:none"></div>
+        <div id="emuRun" hidden></div>
         <div id="tlWrap"><canvas id="tl" height="160" aria-label="Línea de tiempo de la simulación"></canvas></div>
         <p class="note">Rueda sobre la línea de tiempo: zoom · arrastrar: desplazar · doble clic: ver todo. Barra sólida: corre · tenue: lista · línea fina: bloqueada.</p><div id="cmp"></div>
       </div>
@@ -625,6 +680,17 @@ body[data-pmode=guiado]:not(.in-reto) #gHome{display:grid}
   <textarea id="src" spellcheck="false" aria-label="Código fuente C"></textarea><div id="srcEd" class="ed" style="border-radius:12px" aria-label="Editor de código fuente"></div>
   <div class="row"><button id="bParse" class="primary">Extraer diseño</button><button id="bSample2">Ejemplo con ISR diferidas</button><button id="bSampleZ">Ejemplo Zephyr</button><span class="grow"></span><span id="srcLint" style="display:inline-flex;gap:6px;align-items:center"></span><span id="parseMsg" class="note"></span></div>
 </div></div>
+<div id="emuWrap" class="scrim" role="dialog" aria-modal="true" aria-labelledby="emuT"><div class="dlg">
+  <div class="top"><b id="emuT">Emulador</b><span class="grow"></span><button data-close aria-label="Cerrar">✕</button></div>
+  <p class="note">El emulador es un servidor que compila el firmware de este diseño (pico-sdk y FreeRTOS) y lo ejecuta en un Raspberry Pi Pico emulado. Sirve para comparar los tiempos que mide el firmware real con los que calcula el análisis. El simulador del modelo sigue funcionando sin conexión.</p>
+  <div id="emuForm">
+    <div class="field"><label for="emuUrl">Servidor</label><input id="emuUrl" type="text" inputmode="url" placeholder="http://127.0.0.1:8080" spellcheck="false" autocomplete="off" aria-describedby="emuHelp"></div>
+    <div class="field"><label for="emuActor">Actor</label><input id="emuActor" type="text" maxlength="64" spellcheck="false" autocomplete="off" aria-describedby="emuHelp"></div>
+  </div>
+  <p class="note" id="emuHelp">El actor identifica tus proyectos en el servidor; se genera uno por navegador. Si esta página se sirve por HTTPS, el servidor debe ser HTTPS o local (http://127.0.0.1), y debe permitir este origen en EMULADOR_CORS_ORIGINS.</p>
+  <div id="emuRes" role="status" aria-live="polite"></div>
+  <div class="row" id="emuFoot"><button id="emuForget" class="ghost" title="Olvidar el servidor en este navegador">Quitar servidor</button><span class="grow"></span><button id="emuTest">Probar conexión</button><button id="emuSave" class="primary">Guardar</button></div>
+</div></div>
 <div id="rulesWrap" class="scrim" role="dialog" aria-modal="true" aria-labelledby="rulesT"><div class="dlg">
   <div class="top"><b id="rulesT">Qué puede conectarse con qué</b><span class="grow"></span><button data-close aria-label="Cerrar">✕</button></div>
   <div id="tab-rules" style="display:flex;flex-direction:column;gap:10px"></div>
@@ -636,5 +702,6 @@ body[data-pmode=guiado]:not(.in-reto) #gHome{display:grid}
 
 <script src="vs/loader.js"></script>
 <script src="core.js"></script>
+<script src="emulador.js"></script>
 <script src="store.js"></script>
 <script src="ruta.js"></script>
