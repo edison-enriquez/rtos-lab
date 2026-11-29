@@ -7,6 +7,8 @@ const NW=200,NH=64;
 const {KIND,PRIOC,r2,fms,SRC,OBJ,EK,edgeKind,whyNot,CFG0,TPL,clone,DEF,cid,SAMPLE,SAMPLE2,measure,stat,traceDerive,traceAnalyze,fmt}=RTOS;
 /* ---------- estado ---------- */
 const S={nodes:[],edges:[],cfg:clone(CFG0),sel:null,connect:false,pendingFrom:null,view:{x:0,y:0,k:1},trace:null,traceName:'',hl:new Set(),grp:new Set()};
+/* modo del proyecto abierto: 'libre' (diseño propio) o 'guiado' (la Ruta y sus retos); GNAME es el nombre de un proyecto guiado, que no viaja en el diseño de los retos */
+let MODE='libre',GNAME=null;const guided=()=>MODE==='guiado';
 const CORE=RTOS.createCore(S);
 const {isTick,nid,byId,kindOf,outs,ins,daemonNeeded,daemon,rate,TM,TSRC,Tof,actLabel,analyze,genCode,parseC,layout,derivedSteps,stepsOf,modelOf,syncSteps,stepLabel,lockEdges,outEdges,simulateDesign}=CORE;
 function save(){if(typeof RT!=='undefined'&&RT)return;try{localStorage.setItem('rtos-design-v2',JSON.stringify({nodes:S.nodes,edges:S.edges,cfg:S.cfg}));}catch(_){}queueMirror();}
@@ -98,7 +100,7 @@ function draw(){
     if(!n.p.daemon&&n.kind!=='periph'&&!tk){const pg=el('g',{class:hasOut||sel?'':'port-empty'},ng);el('circle',{cx:NW,cy:NH/2,r:hasOut?5.5:4.5,fill:'var(--surface)',stroke:hasOut?kc:'var(--faint)','stroke-width':hasOut?2:1.5,'pointer-events':'none'},pg);const hit=el('circle',{cx:NW,cy:NH/2,r:12,fill:'transparent','data-port':n.id,style:'cursor:crosshair'},pg);if(!hasOut)el('title',{},hit).textContent='Sin salidas: es válido si la tarea trabaja sola. Arrastra para conectar.';}
   });
   if(S.tmpLine)el('path',{d:'M'+S.tmpLine.x1+','+S.tmpLine.y1+' L'+S.tmpLine.x2+','+S.tmpLine.y2,stroke:'var(--accent)','stroke-width':2,'stroke-dasharray':'5 4',fill:'none','pointer-events':'none'},g);
-  if(!S.nodes.length){const t=el('text',{x:60,y:90,class:'nsub',style:'font-size:13px'},g);t.textContent='Diseño vacío: agrega bloques desde el panel izquierdo o con clic derecho.';}
+  if(!S.nodes.length&&!guided()){const t=el('text',{x:60,y:90,class:'nsub',style:'font-size:13px'},g);t.textContent='Diseño vacío: agrega bloques desde el panel izquierdo o con clic derecho.';}
   const zl=$('#zoomLbl');if(zl)zl.textContent=Math.round(S.view.k*100)+' %';
 }
 function sub(n){const p=n.p,T=TM[n.id];
@@ -397,7 +399,7 @@ function hwWire(box,n){
 function parseVal(i){const v=i.value;if(i.tagName==='SELECT'&&(v==='true'||v==='false'))return v==='true';return i.type==='number'?+v:v;}
 function renderProps(){
   const box=$('#tab-props');updChip();
-  if(!S.sel){box.innerHTML='<div class="ihead"><span class="tile" style="background:var(--accentTint);color:var(--accentInk)">'+icoSVG('periph')+'</span><div><b>'+esc(projName())+'</b><small>Proyecto · '+RTN()+' · U '+(A?(A.U*100).toFixed(1):'0')+' %</small></div></div>'+
+  if(!S.sel){box.innerHTML='<div class="ihead"><span class="tile" style="background:var(--accentTint);color:var(--accentInk)">'+icoSVG('periph')+'</span><div><b>'+esc(projName())+'</b><small>'+(guided()?(RT?'Reto '+RT.id:'Aprendizaje guiado')+' · '+RTN():'Diseño libre · '+RTN())+(guided()&&!RT?'':' · U '+(A?(A.U*100).toFixed(1):'0')+' %')+'</small></div></div>'+
     '<div class="field"><label for="pName">Nombre</label><input id="pName" type="text" value="'+esc(projName())+'" maxlength="40" spellcheck="false"></div>'+
     '<p class="note">Selecciona un bloque o una conexión para editar sus propiedades.</p>'+summary()+
     '<h2>Gestos</h2><div class="keys"><kbd>Clic derecho</kbd><span>opciones explicadas del bloque o del lienzo</span><kbd>Doble clic</kbd><span>detalle de la tarea</span><kbd>Arrastrar el punto</kbd><span>conectar dos bloques</span><kbd>Shift + clic</kbd><span>seleccionar varios bloques</span><kbd>Ctrl Z</kbd><span>deshacer · Ctrl Shift Z rehace</span><kbd>Ctrl K</kbd><span>buscar bloque o problema</span><kbd>Ctrl B · J · I</kbd><span>ocultar lateral, inferior, propiedades</span></div>'+legend();return;}
@@ -505,7 +507,7 @@ let curFile=0,PROJ=[];
 const WRAP=()=>{try{return localStorage.getItem('rtos-wrap')==='1';}catch(_){return false;}};
 function setWrap(on){try{localStorage.setItem('rtos-wrap',on?'1':'0');}catch(_){}$('#bWrap').setAttribute('aria-pressed',on);[ME,MS].forEach(e=>e&&e.updateOptions({wordWrap:on?'on':'off'}));}
 $('#bWrap').addEventListener('click',()=>setWrap(!WRAP()));$('#bWrap').setAttribute('aria-pressed',WRAP());
-const projName=()=>String(S.cfg.name||'Mi firmware');
+const projName=()=>String((guided()&&GNAME)||S.cfg.name||'Mi firmware');
 function projFiles(){PROJ=CORE.genProject(projName());if(curFile>=PROJ.length)curFile=0;return PROJ;}
 const isCFile=f=>/\.(c|h)$/.test(f.name);
 function lintMk(L){return L.map(l=>({severity:l.sev==='error'?MON.MarkerSeverity.Error:l.sev==='warn'?MON.MarkerSeverity.Warning:MON.MarkerSeverity.Info,message:l.msg,source:'Linter RTOS · '+l.rule,startLineNumber:l.line,startColumn:l.col,endLineNumber:l.line,endColumn:l.endCol}));}
@@ -624,7 +626,9 @@ function applyPanels(){$('#body').classList.toggle('no-side',!PAN.side);$('#body
   updChip();}
 function updChip(){const c=$('#propChip');if(c)c.classList.toggle('show',!!S.sel);queueMicrotask(grpBanner);}
 function grpBanner(){const o=$('#grpBan');if(o)o.remove();if(S.grp.size<2)return;const d=document.createElement('div');d.id='grpBan';d.className='note grp';d.innerHTML='<b>'+S.grp.size+' bloques seleccionados.</b> <kbd>Supr</kbd> los borra todos y arrastrar uno los mueve juntos. <kbd>Shift</kbd> + clic agrega o quita bloques.';$('#tab-props').prepend(d);}
-function showSide(v){const act=document.querySelector('.side-view.active');if(PAN.side&&act&&act.id==='side-'+v&&showSide.user){setPanel('side',false);return;}if(!PAN.side)setPanel('side',true);$('#side').classList.toggle('wide',v==='ruta');if(v==='ruta')renderRuta();document.querySelectorAll('#rail [data-side]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.side===v));document.querySelectorAll('.side-view').forEach(s=>s.classList.toggle('active',s.id==='side-'+v));if(v==='outline')renderOutline();if(v==='cfg')renderCfg();}
+/* setSide cambia la vista del panel lateral sin abrirlo; showSide además lo abre (o lo cierra si el usuario vuelve a pulsar la misma) */
+function setSide(v){$('#side').classList.toggle('wide',v==='ruta'&&guided());if(v==='ruta')renderRuta();document.querySelectorAll('#rail [data-side]').forEach(b=>b.setAttribute('aria-pressed',PAN.side&&b.dataset.side===v));document.querySelectorAll('.side-view').forEach(s=>s.classList.toggle('active',s.id==='side-'+v));if(v==='outline')renderOutline();if(v==='cfg')renderCfg();}
+function showSide(v){const act=document.querySelector('.side-view.active');if(PAN.side&&act&&act.id==='side-'+v&&showSide.user){setPanel('side',false);return;}if(!PAN.side)setPanel('side',true);setSide(v);}
 document.querySelectorAll('#rail [data-side]').forEach(b=>b.addEventListener('click',()=>{showSide.user=true;showSide(b.dataset.side);showSide.user=false;}));
 $('#pSide').addEventListener('click',()=>setPanel('side'));$('#pRight').addEventListener('click',()=>setPanel('right'));$('#pBottom').addEventListener('click',()=>setPanel('bottom'));
 $('#propChip').addEventListener('click',()=>setPanel('right',true));
@@ -671,7 +675,7 @@ $('#tab-prob').addEventListener('click',e=>{const fb=e.target.closest('[data-fix
   if(fb){const iss=A.issues[+fb.dataset.fix],fx=iss&&fixFor(iss);if(fx){fx.run();toast('Arreglado: '+fx.label);refresh();}return;}
   const c=e.target.closest('[data-iss]');if(!c)return;const iss=A.issues[+c.dataset.iss];if(!iss||!iss.ids.length)return;S.hl=new Set(iss.ids);gotoNode(iss.ids[0]);S.hl=new Set(iss.ids);draw();});
 function renderStatus(){const f=A.issues.filter(i=>i.st==='fail').length,w=A.issues.filter(i=>i.st==='warn').length;
-  $('#status').innerHTML='<b class="'+(f?'bad':'ok')+'">● '+(f?f+' error'+(f>1?'es':''):'Sin errores')+'</b><span>'+w+' aviso'+(w===1?'':'s')+'</span><span>U '+(A.U*100).toFixed(1)+' %</span><span>'+(ZEPU()?'Zephyr · tick '+S.cfg.tick+' ms':'FreeRTOS · tick '+S.cfg.tick+' ms · configMAX_SYSCALL '+S.cfg.maxSys)+'</span><span>'+S.nodes.length+' bloques · '+S.edges.length+' conexiones</span>'+(RT?'<span style="color:var(--accentInk)">Reto '+RT.id+' · '+(()=>{const ev=evalNow();return ev.filter(x=>x.ok).length+'/'+ev.length;})()+' pruebas</span>':'')+'<span class="grow"></span><span>'+(RT?'El reto no se guarda: al salir vuelve tu diseño':'Guardado en este navegador')+'</span>';}
+  $('#status').innerHTML='<b class="'+(f?'bad':'ok')+'">● '+(f?f+' error'+(f>1?'es':''):'Sin errores')+'</b><span>'+w+' aviso'+(w===1?'':'s')+'</span><span>U '+(A.U*100).toFixed(1)+' %</span><span>'+(ZEPU()?'Zephyr · tick '+S.cfg.tick+' ms':'FreeRTOS · tick '+S.cfg.tick+' ms · configMAX_SYSCALL '+S.cfg.maxSys)+'</span><span>'+S.nodes.length+' bloques · '+S.edges.length+' conexiones</span>'+(RT?'<span style="color:var(--accentInk)">Reto '+RT.id+' · '+(()=>{const ev=evalNow();return ev.filter(x=>x.ok).length+'/'+ev.length;})()+' pruebas</span>':'')+'<span class="grow"></span><span>'+(RT?'El diseño del reto no se guarda; tu progreso sí':guided()?'Progreso guardado en este navegador':'Guardado en este navegador')+'</span>';}
 /* búsqueda */
 function renderQ(){$('#qList').innerHTML=S.nodes.map(n=>'<option value="'+esc(n.name)+'">').join('')+A.issues.filter(i=>i.st==='fail'||i.st==='warn').map(i=>'<option value="'+esc(i.title)+'">').join('');}
 function runQ(){const v=$('#q').value.trim().toLowerCase();if(!v)return;const n=S.nodes.find(n=>n.name.toLowerCase()===v)||S.nodes.find(n=>n.name.toLowerCase().includes(v));
@@ -744,16 +748,21 @@ new ResizeObserver(()=>drawTimeline()).observe($('#tlWrap'));
 
 /* ---------- ruta de aprendizaje: temario, reto activo, pruebas en vivo ---------- */
 const RU=createRuta(RTOS);
-let RT=null,RTI=null,RTfree=null,RTsims=null,RTbusy=false;
-const PK='rtos-ruta-v1';let PROG=(()=>{try{return JSON.parse(localStorage.getItem(PK))||{};}catch(_){return {};}})();PROG.st=PROG.st||{};
-const saveProg=()=>{try{localStorage.setItem(PK,JSON.stringify(PROG));}catch(_){}};
+/* La Ruta solo existe en los proyectos de aprendizaje guiado. PROG es el progreso del proyecto abierto y se guarda en él,
+   así que cada proyecto guiado lleva el suyo. El progreso global de antes (localStorage['rtos-ruta-v1']) pasa, una sola vez,
+   al primer proyecto guiado que se crea. Un proyecto guiado no tiene diseño propio: sin reto abierto el lienzo está vacío. */
+let RT=null,RTI=null,RTsims=null,RTbusy=false;
+const PK='rtos-ruta-v1',PKM='rtos-ruta-migrated';let PROG={st:{}};
+const saveProg=()=>{if(guided()&&PID)ST.saveRuta(PID,PROG).catch(()=>{});};
+const legacyProg=()=>{if(lsGet(PKM))return null;try{const o=JSON.parse(localStorage.getItem(PK));return o&&typeof o==='object'&&o.st&&typeof o.st==='object'?RTOSStore.cleanRuta(o):null;}catch(_){return null;}};
+const withProg=(pr,f)=>{const k=PROG;PROG=pr;try{return f();}finally{PROG=k;}};
 const stOf=id=>PROG.st[id]||(PROG.st[id]={});
 const reqLv=l=>l<=3?[...Array(l).keys()]:l===6?[1,2,3,5]:[1,2,3];
 function unlocked(s){if(s.soon)return false;if(PROG.teacher)return true;
   const lvOk=reqLv(s.lvl).every(L=>RU.playable.filter(p=>p.lvl===L).every(p=>stOf(p.id).done));
   const same=RU.playable.filter(p=>p.lvl===s.lvl&&RU.STEPS.indexOf(p)<RU.STEPS.indexOf(s)).every(p=>stOf(p.id).done);return lvOk&&same;}
 function allow(key){if(!RT)return true;const a=RT.allow;return a.includes(key)||a.includes(key.split('.')[0]+'.*');}
-function guard(key,msg){if(allow(key))return true;toast('En este reto no puedes '+msg+'.');return false;}
+function guard(key,msg){if(guided()&&!RT){toast('Abre un reto de la Ruta para trabajar en el lienzo');return false;}if(allow(key))return true;toast('En este reto no puedes '+msg+'.');return false;}
 function lockFields(box,kind){if(!RT||!box)return;
   box.querySelectorAll('[data-k]').forEach(i=>{const k=i.dataset.k,key=k==='name'?'name':kind+'.'+k;if(!allow(key)){i.disabled=true;i.title='Bloqueado en este reto';}});
   box.querySelectorAll('[data-sk]').forEach(i=>{if(!(allow('steps')||(i.dataset.sk==='C'&&allow('task.C')))){i.disabled=true;i.title='Bloqueado en este reto';}});
@@ -764,16 +773,36 @@ const ALLOWTXT={struct:'agregar, borrar y conectar bloques',name:'nombres','task
 const ROUTE_IC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></svg>';
 const LOCK_IC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
 function stepIcon(s){const st=stOf(s.id);if(s.soon)return '<span class="rt-ic soon">pronto</span>';if(st.done)return '<span class="rt-ic ok">✓</span>';if(unlocked(s))return '<span class="rt-ic open">'+(RT&&RT.id===s.id?'●':'○')+'</span>';return '<span class="rt-ic lock">'+LOCK_IC+'</span>';}
-function totals(){const done=RU.playable.filter(p=>stOf(p.id).done);return {n:done.length,pts:done.reduce((a,p)=>a+(stOf(p.id).score||0),0)};}
+/* retos aprobados y puntos de un progreso (por defecto, el del proyecto abierto) */
+function totals(pr){const st=(pr||PROG).st||{},done=RU.playable.filter(p=>st[p.id]&&st[p.id].done);return {n:done.length,pts:done.reduce((a,p)=>a+(st[p.id].score||0),0)};}
+const progTxt=pr=>{const t=totals(pr);return t.n+'/'+RU.playable.length+' retos · '+t.pts+' pts';};
+const nextReto=()=>RU.playable.find(x=>unlocked(x)&&!stOf(x.id).done);
+const firstSent=s=>{const x=String(s).split('. ')[0];return /[.!?…]$/.test(x)?x:x+'.';};
+const rutaLevels=()=>RU.LEVELS.map(L=>({L,n:RU.playable.filter(p=>p.lvl===L.id).length})).filter(x=>x.n);
 const RTopen=new Set();
-function renderRuta(){const box=$('#side-ruta');if(!box)return;
+/* proyecto guiado sin reto abierto: sobre el lienzo vacío, por dónde seguir */
+function renderHome(){const box=$('#gHome');if(!box)return;const tl=$('#bToLibre');if(tl)tl.disabled=!RT;if(!guided()||RT){box.innerHTML='';return;}
+  const t=totals(),N=RU.playable.length,nx=nextReto(),pct=Math.round(100*t.n/N);
+  let h='<div class="gh"><div class="rt-kicker" style="padding:0">Aprendizaje guiado · '+esc(projName())+'</div><h3>'+(nx?(t.n?'Sigue donde ibas':'Empieza la Ruta RTOS'):'Ruta completa')+'</h3>'+
+    '<div class="gprog"><div class="meter"><i style="width:'+pct+'%;background:var(--accent)"></i></div><span>'+t.n+'/'+N+' retos · '+t.pts+' pts</span></div>';
+  if(nx)h+='<div class="rt-card goal"><b>Reto '+nx.id+' · '+esc(nx.title)+'</b><small>Nivel '+nx.lvl+' · '+esc(RU.LEVELS[nx.lvl].name)+'. '+esc(firstSent(nx.concept))+'</small></div>'+
+    '<div class="row"><button class="primary" data-gh="go" data-id="'+nx.id+'">'+(t.n?'Continuar con el reto ':'Empezar con el reto ')+nx.id+'</button><button data-gh="pick">Elegir un reto</button></div>';
+  else h+='<p class="note">Aprobaste los '+N+' retos. Puedes repetir cualquiera para mejorar el puntaje.</p><div class="row"><button class="primary" data-gh="pick">Elegir un reto</button></div>';
+  box.innerHTML=h+'<p class="note">El lienzo se llena con el diseño de cada reto. Para tu propio firmware crea un proyecto de diseño libre en Archivo → Nuevo proyecto.</p></div>';}
+/* proyecto de diseño libre: la Ruta no vive aquí; se ofrece crear o abrir un proyecto guiado */
+function renderLearn(box){const lv=rutaLevels().length,tk=renderLearn.tk=(renderLearn.tk||0)+1;
+  box.innerHTML='<div class="rt-head"><b>Aprender</b></div><p class="rt-concept">La Ruta RTOS son '+RU.playable.length+' retos en '+lv+' niveles que se califican con análisis y simulación. Vive en un proyecto de aprendizaje guiado, con su propio progreso, así que este diseño no se toca.</p><button class="primary" data-rt="newguided" style="align-self:flex-start;margin:0 4px 6px">Crear proyecto guiado</button><div id="rtPrj" class="rt-prj"></div>';
+  ST.listProjects().then(L=>{const el=$('#rtPrj'),G=L.filter(p=>p.mode==='guiado');if(tk!==renderLearn.tk||guided()||!el||!G.length)return;
+    el.innerHTML='<div class="rt-sec">Tus proyectos guiados</div>'+G.map(p=>'<button class="rt-step" data-openprj="'+p.id+'" title="Abrir este proyecto guiado"><span class="rt-ic open">'+ROUTE_IC+'</span><span class="rt-st"><b>'+esc(p.name)+'</b><small>'+progTxt(p.ruta)+'</small></span></button>').join('');}).catch(()=>{});}
+function renderRuta(){const box=$('#side-ruta');if(!box)return;renderHome();
+  if(!guided()){renderLearn(box);return;}
   if(RT){renderReto(box);return;}
   const t=totals(),pct=Math.round(100*t.n/RU.playable.length),nx=RU.playable.find(x=>unlocked(x)&&!stOf(x.id).done),curL=nx?nx.lvl:1;
   let h='<div class="rt-head"><b>Ruta RTOS</b><span>'+t.n+'/'+RU.playable.length+' retos · '+t.pts+' pts</span></div><div class="meter" style="margin:0 8px 6px"><i style="width:'+pct+'%;background:var(--accent)"></i></div>';
   RU.LEVELS.forEach(L=>{const ss=RU.STEPS.filter(s=>s.lvl===L.id),pl=ss.filter(s=>!s.soon),dn=pl.filter(s=>stOf(s.id).done).length;
     const isOpen=RTopen.has(L.id)||(!RTopen.size&&L.id===curL);
     h+='<details class="rt-lvl" data-lvl="'+L.id+'"'+(isOpen?' open':'')+'><summary><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>Nivel '+L.id+' · '+esc(L.name)+'<small>'+(pl.length?dn+'/'+pl.length:'pronto')+'</small></summary><p class="note" style="padding:0 8px 4px">'+esc(L.desc)+'</p>';
-    ss.forEach(s=>{const st=stOf(s.id),open=unlocked(s);h+='<button class="rt-step'+(RT&&RT.id===s.id?' cur':'')+'" data-step="'+s.id+'"'+(open?'':' aria-disabled="true"')+'>'+stepIcon(s)+'<span class="rt-st"><b>'+s.id+' · '+esc(s.title)+'</b><small>'+esc(s.soon||s.concept.split('. ')[0]+'.')+'</small></span>'+(st.done?'<span class="rt-pts">'+st.score+'</span>':'')+'</button>';});h+='</details>';});
+    ss.forEach(s=>{const st=stOf(s.id),open=unlocked(s);h+='<button class="rt-step'+(RT&&RT.id===s.id?' cur':'')+'" data-step="'+s.id+'"'+(open?'':' aria-disabled="true"')+'>'+stepIcon(s)+'<span class="rt-st"><b>'+s.id+' · '+esc(s.title)+'</b><small>'+esc(s.soon||firstSent(s.concept))+'</small></span>'+(st.done?'<span class="rt-pts">'+st.score+'</span>':'')+'</button>';});h+='</details>';});
   h+='<div class="rt-foot"><label><input type="checkbox" data-rt="teacher"'+(PROG.teacher?' checked':'')+'> Modo docente: desbloquear todo</label><button class="ghost" data-rt="resetprog">Reiniciar progreso</button></div>';
   box.innerHTML=h;box.querySelectorAll('.rt-lvl').forEach(d=>d.addEventListener('toggle',()=>{if(!RTopen.size)box.querySelectorAll('.rt-lvl[open]').forEach(x=>RTopen.add(+x.dataset.lvl||x.dataset.lvl));const k=+d.dataset.lvl||d.dataset.lvl;if(d.open)RTopen.add(k);else RTopen.delete(k);if(!RTopen.size)RTopen.add('none');}));}
 function predHTML(s){const p=s.pred;if(!p)return '';const st=stOf(s.id),reg=st.pred,lockedP=reg&&!(p.required&&st.predFail);
@@ -794,16 +823,25 @@ function renderReto(box){const s=RT,st=stOf(s.id),L=RU.LEVELS[s.lvl];
   h+=predHTML(s)+'<div id="rtTests">'+testsHTML()+'</div>';
   h+='<div class="rt-sec">Pistas<span class="grow"></span>'+(st.hints||0)+'/3</div>'+(s.hints.slice(0,st.hints||0).map((x,i)=>'<div class="rt-hint"><b>'+(i+1)+'.</b> '+esc(x)+'</div>').join(''))+((st.hints||0)<3?'<button class="ghost" data-rt="hint">Ver pista '+((st.hints||0)+1)+' · −4 pts</button>':'');
   h+='<div class="rt-actions"><button class="primary" data-rt="verify"'+(RTbusy?' disabled':'')+'>'+(RTbusy?'Verificando…':'Verificar')+'</button><button data-rt="reset">Reiniciar</button></div><div id="rtResult">'+resultHTML()+'</div>';
+  h+='<button class="ghost rt-more" data-rt="tolibre" title="Crea un proyecto de diseño libre con este diseño; el reto y tu progreso siguen en este proyecto">Continuar este diseño como proyecto libre</button>';
   box.innerHTML=h;}
 function resultHTML(){if(!RT)return '';const st=stOf(RT.id);if(!st.last)return '';const l=st.last;
   if(l.ok)return '<div class="rt-card okc"><b>Aprobado · '+l.score+' pts</b><p>Objetivos 70 · predicción '+(l.predOk?'20':'0')+' · pistas '+Math.max(0,10-4*(st.hints||0))+'.</p>'+(l.next?'<button class="primary" data-step="'+l.next+'">Siguiente reto: '+l.next+'</button>':'')+'</div>';
   return '<div class="rt-card badc"><b>Aún no</b><p>'+esc(l.msg)+'</p></div>';}
 function renderRetoTests(){if(!RT)return;const el=$('#rtTests');if(el)el.innerHTML=testsHTML();}
-function startReto(id){const s=RU.STEPS.find(x=>x.id===id);if(!s||s.soon)return;if(!unlocked(s)){toast('Aprueba primero los retos anteriores');return;}
-  if(!RT)RTfree=JSON.parse(snap());RT=s;RTI=RU.startInfo(s);RTsims=null;
-  const d=s.start();layout(d.nodes,d.edges,{colW:350,boxW:NW,boxH:NH});setDesign(d);$('#tpl').value='custom';
-  H=[snap()];hi=0;updUndo();showSide('ruta');renderRuta();renderVersions();toast('Reto '+s.id+': '+s.title);}
-function exitReto(){const f=RTfree;RT=null;RTI=null;RTsims=null;RTfree=null;if(f)setDesign(f);H=[snap()];hi=0;updUndo();renderRuta();refresh();renderVersions();}
+/* el lienzo de un proyecto guiado cuando no hay reto abierto */
+const homeDesign=()=>({nodes:[],edges:[],cfg:{name:projName()}});
+function startReto(id){const s=RU.STEPS.find(x=>x.id===id);if(!s||s.soon)return;if(!guided()){openNew('guiado');return;}if(!unlocked(s)){toast('Aprueba primero los retos anteriores');return;}
+  RT=s;RTI=RU.startInfo(s);RTsims=null;RTbusy=false;document.body.classList.add('in-reto');
+  const d=s.start();layout(d.nodes,d.edges,{colW:350,boxW:NW,boxH:NH});setDesign(d);
+  H=[snap()];hi=0;updUndo();loadTrace(null,'',false);showSide('ruta');renderRuta();toast('Reto '+s.id+': '+s.title);}
+/* deja el reto sin tocar el lienzo */
+function dropReto(){RT=null;RTI=null;RTsims=null;RTbusy=false;EVC=null;document.body.classList.remove('in-reto');}
+function exitReto(){if(!RT)return;dropReto();setDesign(homeDesign());H=[snap()];hi=0;updUndo();loadTrace(null,'',false);renderRuta();}
+/* salida de un reto hacia el diseño libre: un proyecto nuevo con el diseño del reto tal como está */
+async function retoToLibre(){if(!RT){toast('Abre un reto para continuar su diseño como proyecto libre');return;}const s=RT,d=JSON.parse(snap());
+  const p=await ST.createProject({name:trunc('Reto '+s.id+' · '+s.title,40),mode:'libre',design:d}).catch(()=>null);if(!p){toast('No se pudo crear el proyecto');return;}
+  if(await openProject(p.id))toast('Proyecto de diseño libre creado con el diseño del reto '+s.id);}
 function verifyReto(){if(!RT||RTbusy)return;const s=RT,st=stOf(s.id);
   if(s.pred&&!st.pred){toast('Registra tu predicción antes de verificar');return;}
   RTbusy=true;renderRuta();const sims=[],n=4,sn=snap();
@@ -817,25 +855,30 @@ function verifyReto(){if(!RT||RTbusy)return;const s=RT,st=stOf(s.id);
       st.last={ok:true,score:sc,predOk,next:nx?nx.id:null};toast('Reto '+s.id+' aprobado · '+sc+' pts');}
     saveProg();if(sims.length)loadTrace(sims.at(-1).tr,'reto '+s.id+' (simulación de verificación)',true);renderRuta();renderStatus();const res=$('#rtResult');if(res)res.scrollIntoView({block:'nearest',behavior:'smooth'});};
   setTimeout(()=>step(0),20);}
-$('#side').addEventListener('click',e=>{const sb=e.target.closest('[data-step]');if(sb){if(sb.getAttribute('aria-disabled')==='true'){const s=RU.STEPS.find(x=>x.id===sb.dataset.step);toast(s.soon?s.soon:'Aprueba primero los retos anteriores');return;}startReto(sb.dataset.step);return;}
+$('#side').addEventListener('click',e=>{const op=e.target.closest('[data-openprj]');if(op){openProject(op.dataset.openprj).then(ok=>{if(ok)toast('Proyecto abierto: '+trunc(projName(),40));});return;}
+  const sb=e.target.closest('[data-step]');if(sb){if(sb.getAttribute('aria-disabled')==='true'){const s=RU.STEPS.find(x=>x.id===sb.dataset.step);toast(s.soon?s.soon:'Aprueba primero los retos anteriores');return;}startReto(sb.dataset.step);return;}
   const b=e.target.closest('[data-rt]');if(!b)return;const a=b.dataset.rt;
-  if(a==='exit')exitReto();else if(a==='reset'&&RT){const id=RT.id;RT=null;const f=RTfree;RTfree=f;startReto(id);RTfree=f;}
+  if(a==='exit')exitReto();else if(a==='reset'&&RT){const id=RT.id;dropReto();startReto(id);}
+  else if(a==='newguided')openNew('guiado');else if(a==='tolibre')retoToLibre();
   else if(a==='verify')verifyReto();
   else if(a==='hint'&&RT){const st=stOf(RT.id);st.hints=Math.min(3,(st.hints||0)+1);saveProg();renderRuta();}
   else if(a==='pred'&&RT){const st=stOf(RT.id),p=RT.pred;let v;if(p.type==='choice'){const r=$('#side-ruta input[name=rtp]:checked');if(!r){toast('Elige una opción');return;}v=+r.value;}else{v=$('#rtpv').value;if(v===''||!isFinite(+v)){toast('Escribe un número');return;}v=+v;}
     st.pred={v,tries:((st.pred&&st.pred.tries)||0)+1};st.predFail=false;saveProg();renderRuta();toast('Predicción registrada');}
-  else if(a==='resetprog'){if(confirm('¿Borrar el progreso de la ruta?')){PROG={st:{}};saveProg();renderRuta();}}});
+  else if(a==='resetprog'){const old=PROG,pid=PID;if(!totals().n&&!Object.keys(old.st).some(k=>Object.keys(old.st[k]).length))return toast('Aún no hay progreso que reiniciar');
+    PROG=old.teacher?{st:{},teacher:true}:{st:{}};saveProg();renderRuta();toast('Progreso de la ruta reiniciado',{label:'Deshacer',fn:()=>{if(PID!==pid||!guided())return;PROG=old;saveProg();renderRuta();}});}});
+$('#gHome').addEventListener('click',e=>{const b=e.target.closest('[data-gh]');if(!b)return;if(b.dataset.gh==='go'){startReto(b.dataset.id);return;}showSide('ruta');const f=document.querySelector('#side-ruta .rt-step:not([aria-disabled])');if(f)f.focus();});
 $('#side').addEventListener('change',e=>{const t=e.target.closest('[data-rt="teacher"]');if(t){PROG.teacher=t.checked;saveProg();renderRuta();}});
 
 /* ---------- proyectos y versiones ---------- */
 /* Un proyecto es un diseño con nombre guardado en IndexedDB; una versión, una foto de ese diseño.
+   Cada proyecto tiene un modo: 'libre' (diseño propio, con versiones) o 'guiado' (la Ruta, con su progreso y sin diseño propio).
    localStorage['rtos-design-v2'] sigue siendo la copia síncrona del diseño abierto y manda al arrancar. */
 const ST=RTOSStore.createStore();
 let PID=null,VERS=[],PRJS=[],mirrorT=null,CMP=null,DIFF=null,warnedMem=false;
-const LSP='rtos-project',LSA='rtos-autover';
+const LSP='rtos-project',LSA='rtos-autover',LSM='rtos-pmode';   // LSM: modo del proyecto abierto, para arrancar ya en ese modo
 const lsGet=k=>{try{return localStorage.getItem(k);}catch(_){return null;}},lsSet=(k,v)=>{try{localStorage.setItem(k,v);}catch(_){}};
 const autoOn=()=>lsGet(LSA)!=='0';
-const liveDesign=()=>clone(RT&&RTfree?RTfree:{nodes:S.nodes,edges:S.edges,cfg:S.cfg});   // en un reto, el diseño del proyecto es el que quedó guardado al entrar
+const liveDesign=()=>clone({nodes:S.nodes,edges:S.edges,cfg:S.cfg});
 const plural=(n,s,p)=>n+' '+(n===1?s:p||s+'s');
 const keepName=d=>{d.cfg=Object.assign({},d.cfg);if(!d.cfg.name&&S.cfg.name)d.cfg.name=S.cfg.name;return d;};
 const PIN_IC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.8l-1.8-.9A2 2 0 0 1 15 10.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>';
@@ -849,13 +892,27 @@ function whenTxt(at){const d=new Date(at),now=new Date(),s=Math.max(0,(now-d)/10
   return dd===0?'hace '+Math.floor(s/3600)+' h':dd===1?'ayer '+hm:d.toLocaleDateString('es',{day:'numeric',month:'short'})+' '+hm;}
 const fullDate=at=>new Date(at).toLocaleString('es',{dateStyle:'medium',timeStyle:'short'});
 function setPID(id){PID=id;if(ST.persistent)lsSet(LSP,id);}
+/* el proyecto que se abre trae su modo, su nombre y, si es guiado, su progreso de la Ruta */
+function adopt(p){MODE=RTOSStore.modeOf(p);GNAME=p.name;PROG=guided()?RTOSStore.cleanRuta(p.ruta):{st:{}};RTopen.clear();if(ST.persistent)lsSet(LSM,MODE);}
+function updHead(){const n=$('#prjName'),c=$('#modeChip'),g=guided();n.textContent=projName();c.textContent=g?'Guiado':'Libre';c.className='mchip'+(g?' guiado':'');c.title=g?'Proyecto de aprendizaje guiado: la Ruta y sus retos':'Proyecto de diseño libre';}
+/* Reparte la interfaz según el modo. Diseño libre: bloques, esquema y configuración, plantillas, versiones y todo el menú Archivo; la Ruta queda como «Aprender».
+   Aprendizaje guiado: la Ruta va primero, sin plantillas, sin importar código y sin versiones. Con open, además deja abierta la vista principal del modo. */
+function applyMode(open){const g=guided(),rail=$('#rail'),rb=rail.querySelector('[data-side=ruta]'),v=g?'ruta':'blocks';document.body.dataset.pmode=MODE;document.body.classList.toggle('in-reto',!!RT);
+  if(g)rail.prepend(rb);else rail.append(rb);rb.title=g?'Ruta de aprendizaje':'Aprender con la Ruta';rb.setAttribute('aria-label',rb.title);
+  if(g&&$('#tab-ver').classList.contains('active')){document.querySelectorAll('#bottom [role=tab]').forEach(x=>x.setAttribute('aria-selected',x.dataset.tab==='prob'));document.querySelectorAll('#bottom .tabpane').forEach(x=>x.classList.toggle('active',x.id==='tab-prob'));}
+  if(open&&g)showSide(v);else setSide(v);updHead();renderRuta();}
 /* copia del diseño abierto en su proyecto, con retardo */
 function queueMirror(){if(!PID||RT)return;clearTimeout(mirrorT);mirrorT=setTimeout(flushMirror,700);}
 function flushMirror(){clearTimeout(mirrorT);mirrorT=null;if(!PID||RT)return Promise.resolve(false);return ST.saveDesign(PID,liveDesign(),projName()).catch(()=>false);}
 function memNotice(){if(ST.persistent||warnedMem)return;warnedMem=true;try{if(sessionStorage.getItem('rtos-memwarn'))return;sessionStorage.setItem('rtos-memwarn','1');}catch(_){}toast('El historial no se conservará en este navegador: durará hasta cerrar la pestaña');}
 async function initProjects(){let p=null;const id=lsGet(LSP);
-  try{if(id)p=await ST.getProject(id);if(!p)p=await ST.createProject({name:projName(),design:liveDesign()});}catch(_){}
-  if(!p)return;setPID(p.id);await flushMirror();await loadVersions();memNotice();}
+  try{if(id)p=await ST.getProject(id);if(!p){GNAME=null;p=await ST.createProject({name:projName(),design:liveDesign()});}}catch(_){}
+  if(!p){if(guided()){MODE='libre';applyMode();}return;}
+  const was=MODE;setPID(p.id);adopt(p);
+  if(guided()&&(S.nodes.length||S.cfg.name!==p.name)){setDesign(homeDesign());clearTimeout(histT);H=[snap()];hi=0;updUndo();loadTrace(null,'',false);}
+  else if(!guided()&&was==='guiado'){const d=clone(p.design)||{};d.nodes=d.nodes||[];d.edges=d.edges||[];d.cfg=Object.assign({},d.cfg,{name:p.name});setDesign(d);clearTimeout(histT);H=[snap()];hi=0;updUndo();}   // se arrancó como guiado y no lo era: vale el diseño guardado del proyecto
+  if(was!==MODE||guided())applyMode();else updHead();
+  await flushMirror();await loadVersions();memNotice();}
 async function loadVersions(){const pid=PID;if(!pid)return;let L=[];try{L=await ST.listVersions(pid);}catch(_){}if(pid!==PID)return;VERS=L;renderVersions();if(CMP)renderCompare();}
 ST.onChange(ev=>{if(ev.type==='fallback'){memNotice();renderVersions();}else if(ev.type==='versions'&&ev.projectId===PID)loadVersions();else if(ev.type==='projects'&&$('#prjWrap').style.display==='flex')renderProjects();});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&mirrorT)flushMirror();});
@@ -863,23 +920,22 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 /* ----- versiones ----- */
 function chipsHTML(m){if(!m)return '';return (m.errors?'<span class="badge bad">'+plural(m.errors,'error','errores')+'</span>':'<span class="badge ok">Sin errores</span>')+(m.warnings?'<span class="badge warn">'+plural(m.warnings,'aviso')+'</span>':'<span class="vchip">0 avisos</span>')+'<span class="vchip">U '+(m.U*100).toFixed(1)+' %</span><span class="vchip">'+plural(m.blocks,'bloque')+'</span>';}
 const whyTxt=v=>(v.reason||(v.mode==='manual'?'Manual':'Automática'))+(v.reto?' '+v.reto:'');
-function verRowHTML(v){const dis=RT?' disabled':'';
+function verRowHTML(v){
   return '<div class="vrow" data-ver="'+v.id+'"><button class="ico ghost vtog" data-vact="pin" aria-pressed="'+!!v.pinned+'" aria-label="'+(v.pinned?'Soltar la versión':'Fijar la versión')+'" title="'+(v.pinned?'Fijada: no se borra con el historial ni al pasar de '+ST.MAX_VERSIONS+' versiones':'Fijar: conservarla aunque se borre el historial')+'">'+PIN_IC+'</button>'+
     '<div class="vmain"><div class="vhead"><button class="vname" data-vact="rename" title="Cambiar el nombre">'+esc(v.name)+'</button><span class="vwhy'+(v.mode==='manual'?'':' auto')+'">'+esc(whyTxt(v))+'</span><span class="vwhen" title="'+esc(fullDate(v.at))+'">'+whenTxt(v.at)+'</span></div><div class="vmeta">'+chipsHTML(v.metrics)+'</div></div>'+
-    '<div class="vacts"><button data-vact="cmp" title="Ver qué cambió frente al diseño actual o a otra versión">Comparar</button><button data-vact="restore"'+dis+' title="Reemplazar el diseño por esta versión (se puede deshacer)">Restaurar</button><button class="il" data-vact="export" aria-label="Exportar JSON" title="Exportar esta versión como diseño .json">'+DL_IC+'<span class="lbl">Exportar JSON</span></button><button class="il" data-vact="del" aria-label="Borrar" title="Borrar esta versión">'+TRASH_IC+'<span class="lbl">Borrar</span></button></div></div>';}
+    '<div class="vacts"><button data-vact="cmp" title="Ver qué cambió frente al diseño actual o a otra versión">Comparar</button><button data-vact="restore" title="Reemplazar el diseño por esta versión (se puede deshacer)">Restaurar</button><button class="il" data-vact="export" aria-label="Exportar JSON" title="Exportar esta versión como diseño .json">'+DL_IC+'<span class="lbl">Exportar JSON</span></button><button class="il" data-vact="del" aria-label="Borrar" title="Borrar esta versión">'+TRASH_IC+'<span class="lbl">Borrar</span></button></div></div>';}
 function renderVersions(){const box=$('#verList');if(!box)return;$('#verBadge').innerHTML=VERS.length?'<span class="badge info">'+VERS.length+'</span>':'';
-  $('#verAuto').checked=autoOn();$('#bVerSave').disabled=!!RT;$('#verName').disabled=!!RT;$('#bVerClear').disabled=!VERS.some(v=>!v.pinned);
+  $('#verAuto').checked=autoOn();$('#bVerClear').disabled=!VERS.some(v=>!v.pinned);
   let h='';
   if(!ST.persistent)h+='<div class="tip">Este navegador no permite guardar datos de la app: los proyectos y las versiones durarán hasta cerrar la pestaña. Exporta lo que quieras conservar.</div>';
-  if(RT)h+='<div class="tip">Durante un reto el historial queda en pausa: las versiones son de tu proyecto, no del reto. Sal del reto para guardar o restaurar.</div>';
   h+=VERS.length?VERS.map(verRowHTML).join(''):'<div class="vempty"><b>Aún no hay versiones de este proyecto</b><p class="note">Una versión es una foto del diseño: bloques, conexiones y configuración. Puedes compararla con el diseño actual, restaurarla o exportarla. Se guarda una sola al simular, al exportar y antes de importar un diseño, cargar una plantilla o restaurar otra versión, siempre que el diseño haya cambiado; mover bloques no cuenta. Con «Guardar versión» o Ctrl+S la guardas tú, con nombre y fijada. De las automáticas se conservan las '+ST.MAX_VERSIONS+' más recientes.</p></div>';
   box.innerHTML=h;}
-async function saveVersion(name){name=String(name||'').trim();if(RT){toast('Sal del reto para guardar una versión de tu proyecto');return;}if(!PID)return;
+async function saveVersion(name){name=String(name||'').trim();if(guided()){toast('Un proyecto guiado no lleva versiones: tu progreso se guarda solo');return;}if(!PID)return;
   const id=await ST.record(PID,liveDesign(),{mode:'manual',name,reason:'Manual'}).catch(()=>null);if(!id){toast('No se pudo guardar la versión');return;}
   $('#verName').value='';const shown=$('#tab-ver').classList.contains('active')&&!$('#bottom').classList.contains('min');
   toast('Versión guardada'+(name?': '+trunc(name,40):''),shown?null:{label:'Ver',fn:()=>selectTab('ver')});}
-function autoVersion(reason,d){if(RT||!PID||!autoOn())return Promise.resolve(null);return ST.record(PID,d||liveDesign(),{mode:'auto',reason}).catch(()=>null);}
-async function restoreVersion(id){if(RT){toast('Sal del reto para restaurar una versión');return;}const v=VERS.find(x=>x.id===id)||await ST.getVersion(id);if(!v)return;
+function autoVersion(reason,d){if(guided()||!PID||!autoOn())return Promise.resolve(null);return ST.record(PID,d||liveDesign(),{mode:'auto',reason}).catch(()=>null);}
+async function restoreVersion(id){if(guided())return;const v=VERS.find(x=>x.id===id)||await ST.getVersion(id);if(!v)return;
   await ST.record(PID,liveDesign(),{mode:'auto',reason:'Antes de restaurar'}).catch(()=>null);
   const d=clone(v.design);d.cfg=Object.assign({},d.cfg);if(S.cfg.name)d.cfg.name=S.cfg.name;else delete d.cfg.name;   // restaurar no renombra el proyecto
   clearTimeout(histT);commitHist();setDesign(d);$('#tpl').value='custom';clearTimeout(histT);commitHist();if(S.trace)runSim(false);
@@ -937,7 +993,7 @@ function renderCompare(){if(!CMP)return;const v=VERS.find(x=>x.id===CMP.id);if(!
   const cur={cur:true,name:'Diseño actual',at:Infinity,design:liveDesign()};o=o||cur;const [a,b]=v.at<=o.at?[v,o]:[o,v];
   const M=x=>x.cur||!x.metrics?RTOS.designMetrics(x.design):x.metrics,sub=x=>x.cur?'sin guardar como versión':whenTxt(x.at)+' · '+whyTxt(x),lab=x=>x.cur?x.name:'«'+x.name+'»';
   const sel=$('#cmpWith');sel.innerHTML='<option value="cur">Diseño actual</option>'+VERS.filter(x=>x.id!==v.id).map(x=>'<option value="'+x.id+'">'+esc(trunc(x.name,34))+' · '+whenTxt(x.at)+'</option>').join('');sel.value=CMP.vs;
-  $('#cmpT').textContent='Comparar «'+trunc(v.name,40)+'»';$('#cmpRestore').disabled=!!RT;
+  $('#cmpT').textContent='Comparar «'+trunc(v.name,40)+'»';
   const th=designThumb(v.design);
   $('#cmpSum').innerHTML='<div class="cft"><span><small>Antes</small><b title="'+esc(a.name)+'">'+esc(a.name)+'</b><i>'+esc(sub(a))+'</i></span><span>→</span><span><small>Después</small><b title="'+esc(b.name)+'">'+esc(b.name)+'</b><i>'+esc(sub(b))+'</i></span></div>'+
     diffHTML(RTOS.designDiff(a.design,b.design))+metricsHTML(M(a),M(b))+(th?'<h2>Diagrama de '+esc(lab(v))+'</h2><img id="cmpThumb" alt="Diagrama de la versión '+esc(v.name)+'" src="data:image/svg+xml;charset=utf-8,'+encodeURIComponent(th.text)+'">':'');
@@ -953,25 +1009,63 @@ $('#cmpRestore').addEventListener('click',()=>{if(!CMP)return;const id=CMP.id;cl
 /* ----- mis proyectos ----- */
 const norm=s=>String(s).normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
 function prjMsg(text,act){const m=$('#prjMsg');clearTimeout(prjMsg.h);m.textContent=text;if(act){const b=document.createElement('button');b.textContent=act.label;b.addEventListener('click',()=>{m.classList.remove('show');act.fn();});m.appendChild(b);}m.classList.add('show');prjMsg.h=setTimeout(()=>m.classList.remove('show'),act?9000:4500);}
-function prjRowHTML(p){const cur=p.id===PID,d=p.design||{},n=(d.nodes||[]).length;
+let PF='all';
+function prjRowHTML(p){const cur=p.id===PID,d=p.design||{},n=(d.nodes||[]).length,g=p.mode==='guiado',t=g?totals(cur?PROG:p.ruta):null;
   return '<div class="vrow'+(cur?' cur':'')+'" data-prj="'+p.id+'"><button class="ico ghost vtog" data-pact="fav" aria-pressed="'+!!p.fav+'" aria-label="'+(p.fav?'Quitar de favoritos':'Marcar como favorito')+'" title="'+(p.fav?'Quitar de favoritos':'Favorito: va primero en la lista')+'">'+STAR_IC+'</button>'+
-    '<div class="vmain"><div class="vhead"><span class="vname">'+esc(p.name)+'</span>'+(cur?'<span class="vwhy">Abierto</span>':'')+'</div><div class="pmeta">'+plural(n,'bloque')+' · '+((d.cfg&&d.cfg.rtos)==='zephyr'?'Zephyr':'FreeRTOS')+' · '+plural(p.versions||0,'versión','versiones')+' · modificado '+whenTxt(p.updatedAt)+'</div></div>'+
-    '<div class="vacts">'+(cur?'':'<button class="primary" data-pact="open">Abrir</button>')+'<button class="ico" data-pact="rename" aria-label="Cambiar el nombre" title="Cambiar el nombre">'+EDIT_IC+'</button><button class="ico" data-pact="dup" aria-label="Duplicar" title="Duplicar (sin el historial)">'+COPY_IC+'</button><button class="ico" data-pact="export" aria-label="Exportar" title="Exportar el proyecto con su historial">'+DL_IC+'</button><button class="ico" data-pact="del" aria-label="Borrar" title="Borrar el proyecto y sus versiones">'+TRASH_IC+'</button></div></div>';}
+    '<div class="vmain"><div class="vhead"><span class="vname">'+esc(p.name)+'</span><span class="mchip'+(g?' guiado':'')+'" title="'+(g?'Aprendizaje guiado':'Diseño libre')+'">'+(g?'Guiado':'Libre')+'</span>'+(cur?'<span class="vwhy">Abierto</span>':'')+'</div><div class="pmeta">'+
+      (g?'<span class="pprog"><span class="meter"><i style="width:'+Math.round(100*t.n/RU.playable.length)+'%;background:var(--accent)"></i></span>'+t.n+'/'+RU.playable.length+' retos · '+t.pts+' pts</span>':plural(n,'bloque')+' · '+((d.cfg&&d.cfg.rtos)==='zephyr'?'Zephyr':'FreeRTOS')+' · '+plural(p.versions||0,'versión','versiones'))+' · modificado '+whenTxt(p.updatedAt)+'</div></div>'+
+    '<div class="vacts">'+(cur?'':'<button class="primary" data-pact="open">Abrir</button>')+'<button class="ico" data-pact="rename" aria-label="Cambiar el nombre" title="Cambiar el nombre">'+EDIT_IC+'</button><button class="ico" data-pact="dup" aria-label="Duplicar" title="'+(g?'Duplicar (con su progreso)':'Duplicar (sin el historial)')+'">'+COPY_IC+'</button><button class="ico" data-pact="export" aria-label="Exportar" title="'+(g?'Exportar el proyecto con su progreso':'Exportar el proyecto con su historial')+'">'+DL_IC+'</button><button class="ico" data-pact="del" aria-label="Borrar" title="'+(g?'Borrar el proyecto y su progreso':'Borrar el proyecto y sus versiones')+'">'+TRASH_IC+'</button></div></div>';}
 function drawProjects(){const q=norm($('#prjQ').value.trim()),byName=$('#prjSort').value==='name';
-  const L=PRJS.filter(p=>!q||norm(p.name).includes(q)).sort((a,b)=>(!!b.fav-!!a.fav)||(byName?a.name.localeCompare(b.name,'es',{sensitivity:'base'}):b.updatedAt-a.updatedAt));
-  $('#prjCount').textContent=plural(PRJS.length,'proyecto');
-  $('#prjList').innerHTML=L.length?L.map(prjRowHTML).join(''):'<p class="note" style="padding:8px">'+(PRJS.length?'Ningún proyecto coincide con la búsqueda.':'Aún no hay proyectos.')+'</p>';
+  const L=PRJS.filter(p=>(PF==='all'||p.mode===PF)&&(!q||norm(p.name).includes(q))).sort((a,b)=>(!!b.fav-!!a.fav)||(byName?a.name.localeCompare(b.name,'es',{sensitivity:'base'}):b.updatedAt-a.updatedAt));
+  $('#prjCount').textContent=plural(PRJS.length,'proyecto');document.querySelectorAll('#prjFilter [data-pf]').forEach(b=>{const k=b.dataset.pf;b.setAttribute('aria-pressed',k===PF);b.title=plural(k==='all'?PRJS.length:PRJS.filter(p=>p.mode===k).length,'proyecto');});
+  $('#prjList').innerHTML=L.length?L.map(prjRowHTML).join(''):'<p class="note" style="padding:8px">'+(!PRJS.length?'Aún no hay proyectos.':q||PF==='all'?'Ningún proyecto coincide con la búsqueda.':PF==='guiado'?'Aún no hay proyectos de aprendizaje guiado. Crea uno con «Nuevo proyecto…».':'Aún no hay proyectos de diseño libre. Crea uno con «Nuevo proyecto…».')+'</p>';
   $('#prjNote').textContent=ST.persistent?'Los proyectos y sus versiones se guardan en este navegador. Exporta los que quieras conservar o llevar a otro equipo.':'Este navegador no permite guardar datos de la app: los proyectos durarán hasta cerrar la pestaña. Exporta los que quieras conservar.';}
 async function renderProjects(){try{PRJS=await ST.listProjects();}catch(_){PRJS=[];}drawProjects();}
-async function openProjects(){$('#prjQ').value='';$('#prjMsg').classList.remove('show');openScrim('#prjWrap');await flushMirror();await renderProjects();}
-async function openProject(id){if(RT){prjMsg('Sal del reto para cambiar de proyecto');return false;}if(id===PID)return true;await flushMirror();const p=await ST.getProject(id);if(!p){prjMsg('Ese proyecto ya no existe');return false;}
-  clearTimeout(mirrorT);mirrorT=null;setPID(p.id);VERS=[];renderVersions();const d=clone(p.design)||{};d.nodes=d.nodes||[];d.edges=d.edges||[];d.cfg=Object.assign({},d.cfg,{name:p.name});
-  setDesign(d);$('#tpl').value='custom';clearTimeout(histT);H=[snap()];hi=0;updUndo();if(S.nodes.length)runSim(false);else loadTrace(null,'',false);
+async function openProjects(){$('#prjQ').value='';PF='all';$('#prjMsg').classList.remove('show');openScrim('#prjWrap');await flushMirror();await renderProjects();}
+/* Abre un proyecto: guarda antes el que estaba abierto (un reto en curso se deja; su diseño no es del proyecto) y acomoda la interfaz al modo del nuevo.
+   Un proyecto guiado abre en su punto de partida, con el lienzo vacío. */
+async function openProject(id){if(id===PID)return true;await flushMirror();const p=await ST.getProject(id);if(!p){prjMsg('Ese proyecto ya no existe');return false;}
+  dropReto();clearTimeout(mirrorT);mirrorT=null;setPID(p.id);adopt(p);VERS=[];renderVersions();const d=guided()?homeDesign():clone(p.design)||{};d.nodes=d.nodes||[];d.edges=d.edges||[];d.cfg=Object.assign({},d.cfg,{name:p.name});
+  setDesign(d);$('#tpl').value='custom';clearTimeout(histT);H=[snap()];hi=0;updUndo();applyMode(true);if(S.nodes.length)runSim(false);else loadTrace(null,'',false);
   await loadVersions();return true;}
-async function newProject(){if(RT){const m='Sal del reto para crear otro proyecto';if($('#prjWrap').style.display==='flex')prjMsg(m);else toast(m);return;}
-  await flushMirror();const p=await ST.createProject({name:'Proyecto nuevo',design:{nodes:[],edges:[],cfg:{}}});if(await openProject(p.id)){closeScrim($('#prjWrap'));toast('Proyecto creado: '+p.name);}}
-async function removeProject(id){const cur=id===PID;if(cur&&RT){prjMsg('Sal del reto para borrar el proyecto abierto');return;}
-  if(cur)await flushMirror();const gone=await ST.deleteProject(id);if(!gone)return;
+/* si es el proyecto abierto, el nombre cambia en vivo; el de un proyecto guiado no va en el diseño de los retos */
+async function renameOpen(name){if(guided()){GNAME=name;if(!RT)S.cfg.name=name;refresh();renderRuta();await ST.renameProject(PID,name).catch(()=>null);}else{S.cfg.name=name;refresh();await flushMirror();}}
+
+/* ----- proyecto nuevo: diseño libre o aprendizaje guiado ----- */
+const NEWDEF={libre:'Proyecto nuevo',guiado:'Ruta RTOS'},NEW={mode:'libre',busy:false,rtos:null};
+function newNote(){if(NEW.mode==='guiado')return 'Cada reto fija su RTOS: la ruta empieza en FreeRTOS y más adelante lleva un diseño a Zephyr.';
+  const v=$('#newStart').value,o=$('#newStart').selectedOptions[0];
+  return v==='code'?'Se crea el proyecto y se abre «Importar desde código C» para pegar tu firmware FreeRTOS o Zephyr.':v==='empty'?'Lienzo en blanco: agregas bloques y patrones desde el panel lateral.':'Empiezas con la plantilla «'+(o?o.textContent:v)+'» y la cambias a tu gusto.';}
+function setNewMode(m,focus){NEW.mode=m;const w=$('#newWrap'),nm=$('#newName'),g=m==='guiado',r=$('#newRtos');w.dataset.nmode=m;
+  w.querySelectorAll('.mcard').forEach(b=>{const on=b.dataset.nmode===m;b.setAttribute('aria-checked',on);b.tabIndex=on?0:-1;if(on&&focus)b.focus();});
+  if(!nm.value.trim()||Object.values(NEWDEF).includes(nm.value.trim()))nm.value=NEWDEF[m];
+  if(g&&!r.disabled){NEW.rtos=r.value;r.value='freertos';}else if(!g&&r.disabled&&NEW.rtos)r.value=NEW.rtos;r.disabled=g;
+  $('#newNote').textContent=newNote();$('#newMsg').textContent='';}
+function newRutaHTML(){const lv=rutaLevels(),leg=legacyProg(),pr=leg||{st:{}},nx=withProg(pr,nextReto),t=totals(pr);
+  return '<div class="nlv">'+lv.map(x=>'<span><b>Nivel '+x.L.id+'</b><i>'+esc(x.L.name)+'</i><small>'+plural(x.n,'reto')+'</small></span>').join('')+'</div>'+
+    '<p class="note">'+RU.playable.length+' retos en '+lv.length+' niveles, de las tareas periódicas a portar un diseño a Zephyr. '+(t.n?'Se trae tu progreso anterior de la Ruta ('+progTxt(pr)+')'+(nx?': sigues en el reto '+nx.id+' · '+esc(nx.title)+'.':'.'):nx?'Empiezas en el reto '+nx.id+' · '+esc(nx.title)+'.':'')+'</p>';}
+function openNew(mode){$('#newStart').innerHTML='<option value="empty">Diseño vacío</option><optgroup label="Plantillas">'+[...$('#tpl').options].filter(o=>TPL[o.value]&&o.value!=='empty').map(o=>'<option value="'+o.value+'">'+esc(o.textContent)+'</option>').join('')+'</optgroup><option value="code">Desde código C…</option>';
+  const r=$('#newRtos');r.disabled=false;r.value='freertos';NEW.rtos=null;$('#newName').value='';$('#newRuta').innerHTML=newRutaHTML();
+  $('#newGuiadoTxt').textContent='Para aprender RTOS paso a paso: la Ruta, con '+RU.playable.length+' retos que se califican solos, y un progreso propio de este proyecto.';
+  setNewMode(mode==='guiado'?'guiado':'libre');$('#newWrap').style.display='flex';const n=$('#newName');n.focus();n.select();}
+async function createNew(){if(NEW.busy)return;const m=NEW.mode,name=$('#newName').value.trim().slice(0,40)||NEWDEF[m],start=$('#newStart').value,rtos=$('#newRtos').value,tpl=m==='libre'&&start!=='empty'&&TPL[start]?start:null;
+  NEW.busy=true;$('#bNewOk').disabled=true;
+  try{await flushMirror();let p;   // el proyecto abierto se guarda antes de cambiar
+    if(m==='guiado'){p=await ST.createProject({name,mode:'guiado',ruta:legacyProg()||{st:{}},design:{nodes:[],edges:[],cfg:{}}});if(ST.persistent)lsSet(PKM,'1');}
+    else{const d=tpl?spread(clone(TPL[tpl])):{nodes:[],edges:[],cfg:{}};p=await ST.createProject({name,mode:'libre',design:{nodes:d.nodes,edges:d.edges,cfg:Object.assign({},d.cfg,{rtos})}});}
+    if(!await openProject(p.id))throw new Error('no se pudo abrir');
+    closeScrim($('#newWrap'));closeScrim($('#prjWrap'));if(tpl)$('#tpl').value=tpl;
+    toast('Proyecto creado: '+trunc(p.name,40));if(m==='libre'&&start==='code')openScrim('#impWrap');
+  }catch(_){$('#newMsg').textContent='No se pudo crear el proyecto. Inténtalo de nuevo.';}
+  NEW.busy=false;$('#bNewOk').disabled=false;}
+$('#newModes').addEventListener('click',e=>{const b=e.target.closest('.mcard');if(b)setNewMode(b.dataset.nmode);});
+$('#newStart').addEventListener('change',()=>{$('#newNote').textContent=newNote();});
+$('#bNewOk').addEventListener('click',createNew);
+/* Enter crea (salvo sobre Cancelar o cerrar); las flechas cambian de modo entre las dos tarjetas; Escape lo cierra el manejador general de diálogos */
+$('#newWrap').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.target.closest('[data-close]')){e.preventDefault();e.stopPropagation();createNew();}
+  else if(/^Arrow/.test(e.key)&&e.target.closest('.mcard')){e.preventDefault();setNewMode(NEW.mode==='libre'?'guiado':'libre',true);}});
+async function removeProject(id){const cur=id===PID;
+  if(cur&&!RT)await flushMirror();const gone=await ST.deleteProject(id);if(!gone)return;
   let made=null;if(cur){clearTimeout(mirrorT);mirrorT=null;PID=null;const next=(await ST.listProjects())[0]||(made=await ST.createProject({name:'Proyecto nuevo',design:{nodes:[],edges:[],cfg:{}}}));await openProject(next.id);}
   await renderProjects();prjMsg('Proyecto borrado: '+trunc(gone.project.name,40),{label:'Deshacer',fn:async()=>{await ST.restoreProject(gone);if(cur)await openProject(id);
     if(made){const q=await ST.getProject(made.id);if(q&&!(q.design.nodes||[]).length)await ST.deleteProject(made.id);}   // el proyecto vacío que se creó para no quedar sin ninguno
@@ -988,10 +1082,11 @@ $('#prjList').addEventListener('click',async e=>{const b=e.target.closest('[data
   else if(a==='dup'){if(id===PID)await flushMirror();const c=await ST.duplicateProject(id);if(c)prjMsg('Copia creada: '+trunc(c.name,40));}
   else if(a==='export')exportProject(id);
   else if(a==='del')removeProject(id);
-  else if(a==='rename'){if(id===PID&&RT){prjMsg('Sal del reto para renombrar el proyecto abierto');return;}
-    inlineRename(row.querySelector('.vname'),40,async name=>{if(id===PID){S.cfg.name=name;refresh();await flushMirror();await renderProjects();}else await ST.renameProject(id,name);});}});
+  else if(a==='rename')inlineRename(row.querySelector('.vname'),40,async name=>{if(id===PID){await renameOpen(name);await renderProjects();}else await ST.renameProject(id,name);});});
+$('#prjFilter').addEventListener('click',e=>{const b=e.target.closest('[data-pf]');if(!b)return;PF=b.dataset.pf;drawProjects();});
 $('#prjQ').addEventListener('input',drawProjects);$('#prjSort').addEventListener('change',drawProjects);
-$('#bPrjNew').addEventListener('click',newProject);$('#bNewProj').addEventListener('click',newProject);$('#bProjects').addEventListener('click',openProjects);
+$('#bPrjNew').addEventListener('click',()=>openNew(PF==='guiado'?'guiado':'libre'));$('#bNewProj').addEventListener('click',()=>openNew('libre'));$('#bProjects').addEventListener('click',openProjects);$('#prjName').addEventListener('click',openProjects);
+$('#bToLibre').addEventListener('click',retoToLibre);
 $('#filePrj').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const p=await importProjectData(JSON.parse(await f.text()),f.name);await renderProjects();prjMsg('Proyecto importado: '+trunc(p.name,40)+(p.versions?' · '+plural(p.versions,'versión','versiones'):''));}catch(err){prjMsg(err instanceof SyntaxError?'El archivo no es un JSON válido':err.message);}e.target.value='';});
 document.querySelectorAll('label[role=button][for]').forEach(l=>l.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();l.click();}}));
 
@@ -1000,15 +1095,15 @@ function refresh(keepFocus){const ae=document.activeElement,inTask=ae&&ae.closes
   ensureDaemon();A=analyze();draw();renderProps();renderTaskDlg();
   if(keepFocus&&k){const i=$((inTask?'#taskBody ':'#tab-props ')+k);if(i){i.focus();try{if(pos!=null&&i.setSelectionRange)i.setSelectionRange(pos,pos);}catch(_){}}}
   if(S.traceSim)S.traceStale=true;
-  $('#rtosSel').value=S.cfg.rtos||'freertos';renderAna();renderProblems();renderOutline();if(typeof RT!=='undefined'&&RT)renderRetoTests();if($('#side-cfg').classList.contains('active')&&!(ae&&ae.closest&&ae.closest('#side-cfg')))renderCfg();renderStatus();renderQ();$('#code').textContent=genCode();syncEditors();document.title=projName()+' · RTOS Lab';{const o=document.querySelector('#tpl option[value=custom]');if(o)o.textContent=projName();}renderCmp();save();pushHist();}
+  $('#rtosSel').value=S.cfg.rtos||'freertos';renderAna();renderProblems();renderOutline();if(typeof RT!=='undefined'&&RT)renderRetoTests();if($('#side-cfg').classList.contains('active')&&!(ae&&ae.closest&&ae.closest('#side-cfg')))renderCfg();renderStatus();renderQ();$('#code').textContent=genCode();syncEditors();document.title=projName()+' · RTOS Lab';updHead();renderCmp();save();pushHist();}
 $('#bConnect').addEventListener('click',e=>{S.connect=!S.connect;S.pendingFrom=null;e.currentTarget.classList.toggle('on',S.connect);toast(S.connect?'Toca el nodo origen':'Modo conectar desactivado');draw();});
 $('#bDel').addEventListener('click',()=>{if(!S.sel)return toast('Nada seleccionado');if(!guard('struct','borrar bloques ni conexiones'))return;let msg='Conexión borrada';if(S.sel.type==='node'){const ids=new Set(S.grp.size>1&&S.grp.has(S.sel.id)?[...S.grp]:[S.sel.id]);[...ids].forEach(i=>{const n=byId(i);if(!n||n.p.daemon)ids.delete(i);});if(!ids.size)return toast('La daemon desaparece sola cuando no hay timers ni eventos desde ISR');S.nodes=S.nodes.filter(n=>!ids.has(n.id));S.edges=S.edges.filter(e=>!ids.has(e.from)&&!ids.has(e.to));msg=ids.size>1?ids.size+' bloques borrados':'Bloque borrado';}else S.edges=S.edges.filter(e=>e.id!==S.sel.id);S.sel=null;S.grp=new Set();refresh();toast(msg,UNDO);});
 $('#bLayout').addEventListener('click',()=>{layout(S.nodes,S.edges,{colW:350,boxW:NW,boxH:NH});fitView();refresh(true);toast('Ordenado por flujo de la señal');});
-$('#tpl').addEventListener('change',e=>{if(RT){toast('Sal del reto para cambiar de plantilla');e.target.value='custom';return;}if(e.target.value==='custom')return;if(S.nodes.length)autoVersion('Antes de importar');setDesign(keepName(spread(clone(TPL[e.target.value]))));if(S.trace)runSim(false);});
+$('#tpl').addEventListener('change',e=>{if(guided()){e.target.value='custom';return;}if(e.target.value==='custom')return;if(S.nodes.length)autoVersion('Antes de importar');setDesign(keepName(spread(clone(TPL[e.target.value]))));if(S.trace)runSim(false);});
 $('#bExport').addEventListener('click',()=>{autoVersion('Exportación');saveFile(slug()+'.json',designJSON(),'application/json',()=>showText('Diseño (JSON)',designJSON())).then(ok=>{if(ok)toast('Diseño exportado');});});
 $('#dlgClose').addEventListener('click',()=>$('#dlg').style.display='none');
 {const m=$('#mFile');document.addEventListener('click',e=>{if(m.open&&!m.contains(e.target))m.open=false;});m.querySelector('.menu-pop').addEventListener('click',()=>{m.open=false;});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&m.open)m.open=false;});}
-$('#tab-props').addEventListener('change',e=>{if(e.target.id!=='pName')return;const v=e.target.value.trim().slice(0,40);if(v)S.cfg.name=v;else delete S.cfg.name;refresh();});
+$('#tab-props').addEventListener('change',e=>{if(e.target.id!=='pName')return;const v=e.target.value.trim().slice(0,40);if(guided()){if(v)renameOpen(v);else refresh();return;}if(v)S.cfg.name=v;else delete S.cfg.name;refresh();});
 /* Exportar: fuera de un marco se descarga; dentro (vista incrustada) las descargas están bloqueadas y se ofrece copiar */
 const FRAMED=(()=>{try{return window.self!==window.top;}catch(_){return true;}})();
 const slugOf=s=>String(s).normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^\w-]+/g,'_').replace(/^_+|_+$/g,'')||'firmware',slug=()=>slugOf(projName());
@@ -1043,27 +1138,30 @@ $('#bPng').addEventListener('click',async()=>{const g=diagramSVG(await fontCss()
   img.onerror=()=>toast('No se pudo generar la imagen');img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(g.text);});
 $('#dlgCopy').addEventListener('click',async()=>{const b=$('#dlgCopy');try{await navigator.clipboard.writeText($('#dlgText').value);b.textContent='Copiado';}catch(_){$('#dlgText').select();b.textContent='Selecciona y copia';}setTimeout(()=>b.textContent='Copiar',1800);});
 $('#bCopyCode').addEventListener('click',async()=>{try{const f=projFiles()[curFile];await navigator.clipboard.writeText(f.text);autoVersion('Exportación');toast(f.name+' copiado');}catch(_){toast('No se pudo copiar');}});
-$('#fileDesign').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;if(RT){toast('Sal del reto para abrir otro diseño');e.target.value='';return;}try{const d=JSON.parse(await f.text());
+$('#fileDesign').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text());
     if(d&&d.format===RTOSStore.FORMAT){const p=await importProjectData(d,f.name);if(await openProject(p.id))toast('Proyecto importado y abierto: '+trunc(p.name,40));e.target.value='';return;}   // un proyecto exportado entra como proyecto nuevo, con su historial
+    if(guided()){toast('Abre el diseño en un proyecto de diseño libre');e.target.value='';return;}
     if(!d.nodes||!d.edges)throw 0;if(S.nodes.length)autoVersion('Antes de importar');setDesign(keepName(d));$('#tpl').value='custom';}catch(_){toast('Archivo de diseño no válido');}e.target.value='';});
 setSrc(SAMPLE);
 $('#bSample2').addEventListener('click',()=>{setSrc(SAMPLE2);$('#parseMsg').textContent='';});
 $('#bSampleZ').addEventListener('click',()=>{const keep={nodes:S.nodes,edges:S.edges,cfg:S.cfg};const d=clone(TPL.defer);S.nodes=d.nodes.filter(n=>!n.p.daemon);S.nodes.forEach(n=>n.p=Object.assign({},DEF[n.kind],n.p));S.edges=d.edges;S.cfg=Object.assign(clone(CFG0),d.cfg||{},{rtos:'zephyr'});analyze();const z=genCode();S.nodes=keep.nodes;S.edges=keep.edges;S.cfg=keep.cfg;analyze();setSrc(z);$('#parseMsg').textContent='';});
-$('#bParse').addEventListener('click',()=>{if(RT){toast('Sal del reto para importar código');return;}const r=parseC($('#src').value);if(!r.nodes.length){$('#parseMsg').textContent='No se encontraron tareas ni objetos de FreeRTOS ni de Zephyr.';return;}S.cfg.rtos=r.rtos||'freertos';
+$('#bParse').addEventListener('click',()=>{if(guided()){toast('Importa el código en un proyecto de diseño libre');return;}const r=parseC($('#src').value);if(!r.nodes.length){$('#parseMsg').textContent='No se encontraron tareas ni objetos de FreeRTOS ni de Zephyr.';return;}S.cfg.rtos=r.rtos||'freertos';
   if(S.nodes.length)autoVersion('Antes de importar');layout(r.nodes,r.edges,{colW:350,boxW:NW,boxH:NH});setDesign({nodes:r.nodes,edges:r.edges,cfg:S.cfg});$('#tpl').value='custom';closeScrim($('#impWrap'));toast(r.nodes.length+' nodos extraídos: completa WCET e interarribos');$('#parseMsg').textContent=r.nodes.length+' nodos y '+r.edges.length+' conexiones. WCET, interarribos de ISR y secciones críticas quedan estimados: complétalos.'+(r.notes.length?' '+r.notes.join(' '):'');});
 function runSim(show){if(show)autoVersion('Simulación');const bs=[$('#bSim'),$('#bSimTop')];bs.forEach(b=>b.disabled=true);$('#bSim').textContent='Simulando…';setTimeout(()=>{try{const tr=simulateDesign({exec:$('#simExec').value,durMs:+$('#simDur').value||0,seed:+$('#simSeed').value||1,name:'Simulación del diseño'});if(show)selectTab('trace');loadTrace(tr,'simulación del diseño ('+fms(tr.meta.duration/1000)+')',true);if(show)toast('Simulados '+fms(tr.meta.duration/1000));}catch(err){toast('No se pudo simular: '+err.message);}bs.forEach(b=>b.disabled=false);$('#bSim').textContent='▶ Simular este diseño';},20);}
 $('#bSim').addEventListener('click',()=>runSim(true));$('#bSimTop').addEventListener('click',()=>runSim(true));
 onBoth('click',e=>{if(e.target.closest('[data-open-task]'))openTask(byId(S.sel.id));});
 $('#bCopyTr').addEventListener('click',()=>{if(!S.trace)return toast('Primero simula o abre una traza');$('#dlgImg').style.display='none';$('#dlgText').style.display='';$('#dlgCopy').style.display='';$('#dlgT').textContent='Traza (JSON del visor de trazas)';$('#dlgText').value=JSON.stringify(S.trace);openScrim('#dlg');});
 $('#fileTrace').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const tr=JSON.parse(await f.text());if(!tr.contexts||!tr.events)throw 0;loadTrace(tr,f.name,false);}catch(_){toast('La traza debe ser el JSON propio del visor');}e.target.value='';});
-function selectTab(t){if(!document.querySelector('#bottom [data-tab="'+t+'"]'))return;document.querySelectorAll('#bottom [role=tab]').forEach(x=>x.setAttribute('aria-selected',x.dataset.tab===t));document.querySelectorAll('#bottom .tabpane').forEach(p=>p.classList.toggle('active',p.id==='tab-'+t));if($('#bottom').classList.contains('min'))$('#bMin').click();if(t==='trace')requestAnimationFrame(drawTimeline);if(t==='ver')renderVersions();}
+function selectTab(t){if(!document.querySelector('#bottom [data-tab="'+t+'"]')||(t==='ver'&&guided()))return;document.querySelectorAll('#bottom [role=tab]').forEach(x=>x.setAttribute('aria-selected',x.dataset.tab===t));document.querySelectorAll('#bottom .tabpane').forEach(p=>p.classList.toggle('active',p.id==='tab-'+t));if($('#bottom').classList.contains('min'))$('#bMin').click();if(t==='trace')requestAnimationFrame(drawTimeline);if(t==='ver')renderVersions();}
 document.querySelectorAll('#bottom [role=tab]').forEach(b=>b.addEventListener('click',()=>selectTab(b.dataset.tab)));
 const ro=new ResizeObserver(()=>{if(!A)return;if(fitView.last===JSON.stringify(S.view))fitView();draw();});ro.observe($('#stage'));
 
 renderRules();
 let start=null;try{const s=JSON.parse(localStorage.getItem('rtos-design-v2')||'null');if(s&&s.nodes&&(s.nodes.length||(Array.isArray(s.edges)&&lsGet(LSP))))start=s;}catch(_){}   // un proyecto vacío sigue vacío al recargar
-renderSideBlocks();renderCfg();updUndo();if(start)$('#tpl').value='custom';document.querySelectorAll('.mseg [data-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode==='diagram'));
-setDesign(start||spread(clone(TPL.inv)));
+if(lsGet(LSM)==='guiado'&&lsGet(LSP))MODE='guiado';   // el proyecto abierto era guiado: se arranca ya en ese modo y initProjects lo confirma
+renderSideBlocks();renderCfg();updUndo();if(start||guided())$('#tpl').value='custom';document.querySelectorAll('.mseg [data-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode==='diagram'));
+setDesign(start&&!(guided()&&start.nodes.length)?start:guided()?homeDesign():spread(clone(TPL.inv)));
+applyMode();
 commitHist();
 runSim(false);
 initMonaco();

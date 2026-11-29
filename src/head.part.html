@@ -78,6 +78,16 @@ header>*{flex:none}
 .menu-pop .mi:hover{background:var(--sel)}
 .menu-pop .mi small{color:var(--faint);font-size:11px}
 .menu-pop hr{border:0;border-top:1px solid var(--line);margin:4px 6px;width:auto;align-self:stretch}
+.menu-pop .mh{font-size:11px;font-weight:600;color:var(--faint);letter-spacing:.02em;padding:9px 10px 3px}
+.menu-pop .mh:first-child{padding-top:4px}
+.menu-pop .mi:disabled{opacity:.45;cursor:default;background:none}
+/* modos de proyecto: lo que es solo de un modo se oculta en el otro */
+body[data-pmode=guiado] .only-libre,body[data-pmode=libre] .only-guiado{display:none!important}
+.mchip{border-radius:9px;padding:0 7px;font-size:11px;line-height:18px;font-weight:600;white-space:nowrap;flex:none;background:var(--surface);color:var(--muted);box-shadow:var(--hair)}
+.mchip.guiado{background:color-mix(in srgb,var(--k-isr) 15%,transparent);color:var(--k-isr);box-shadow:none}
+.crumb #prjName{height:28px;padding:0 6px;margin:0 -2px;color:var(--ink);font-weight:500;max-width:210px;display:block;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto}
+.crumb>b,.crumb>.sl,.crumb>.mchip{flex:none}.crumb>.mchip{display:inline-block}.crumb #tpl{field-sizing:content;flex:0 1 auto}
+.crumb .mchip{margin-right:4px}.crumb .mchip.guiado{color:var(--k-isr)}.crumb .mchip:not(.guiado){color:var(--muted)}
 .pgrp{display:flex;gap:1px;padding:2px;border-radius:11px;background:var(--surface);box-shadow:var(--hair)}
 .pgrp button{width:30px;height:28px;border-radius:9px;color:var(--faint);background:none;box-shadow:none;padding:0;justify-content:center}
 .pgrp button:hover{background:var(--sel);color:var(--ink)}
@@ -93,6 +103,7 @@ header>*{flex:none}
 #rail button:hover{background:var(--sel);color:var(--ink)}
 #rail button[aria-pressed=true]{background:var(--accentTint);color:var(--accentInk)}
 #rail svg{width:20px;height:20px}
+body[data-pmode=libre] #rail [data-side=ruta]{margin-top:auto}
 #side{width:232px;flex:none;display:flex;flex-direction:column;min-height:0;overflow:auto;padding:10px 8px;gap:4px}
 #body.no-side #side,#body.no-right #right{display:none}
 .sh{font-size:11px;font-weight:600;color:var(--faint);letter-spacing:.02em;padding:10px 8px 4px;display:flex;align-items:center}
@@ -121,6 +132,7 @@ details.sec{display:flex;flex-direction:column;gap:1px}
 #seg button[aria-pressed=true]{background:var(--sel);color:var(--ink)}
 #tools.code{justify-content:center}#tools.code #tbL,#tools.code #tbZ{display:none}
 .tg{flex:none}.tg button{flex:none}
+@container (max-width:750px){#tools .tg button:not(.ico){padding:0 8px}}
 @container (max-width:640px){#tools .lbl{display:none}#tools .tg button{padding:0 8px}#tools .zl{display:none}}
 #work{flex:1;display:grid;gap:10px;min-height:0;grid-template-columns:minmax(0,1fr)}
 #work.both{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}
@@ -343,6 +355,34 @@ span.vname{line-height:22px;white-space:nowrap}button.vname:hover{background:var
 .vempty{padding:6px 8px 2px}.vempty b{color:var(--ink);font-size:13px;font-weight:600}.vempty p{margin:0;max-width:640px;font-size:12px;line-height:1.5}
 #prjWrap .dlg{height:min(640px,90vh)}
 #prjTools{flex-wrap:nowrap}#prjSearch{display:flex;flex:1;background:var(--raised)}#prjSort{flex:none}
+#prjFilter{flex:none;background:var(--raised)}#prjFilter button{height:28px}#prjFilter button[aria-pressed=true]{background:var(--surface);color:var(--ink);box-shadow:var(--hair)}
+.pprog{display:inline-flex;align-items:center;gap:8px;vertical-align:middle}.pprog .meter{flex:none;width:72px;height:6px;background:var(--surface)}
+/* proyecto nuevo: dos modos */
+#newWrap{align-items:flex-start;padding-top:max(16px,min(13vh,104px))}
+#newWrap .dlg{width:min(660px,100%);gap:12px;overflow:auto;max-height:100%}
+#newModes{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.mcard{height:auto;padding:14px;border-radius:16px;align-items:flex-start;gap:12px;text-align:left;white-space:normal;background:var(--raised)}
+.mcard .tile{width:36px;height:36px;border-radius:11px;background:var(--surface);color:var(--muted)}.mcard .tile svg{width:18px;height:18px}
+.mcard b{display:block;font-size:15px;font-weight:600;line-height:1.3}
+.mcard .mc>span{display:block;margin-top:3px;color:var(--muted);font-size:12px;font-weight:400;line-height:1.45}
+.mcard[aria-checked=true],.mcard[aria-checked=true]:hover{background:var(--accentTint);box-shadow:0 0 0 2px var(--accent)}
+.mcard[aria-checked=true] .tile{background:var(--accent);color:var(--onAccent)}
+#newForm{display:flex;flex-direction:column;gap:8px}
+#newForm .field{grid-template-columns:128px minmax(0,1fr)}
+#newRuta{display:none;flex-direction:column;gap:6px}
+#newWrap[data-nmode=guiado] #newRuta{display:flex}#newWrap[data-nmode=guiado] #newStartF{display:none}
+.nlv{display:grid;grid-template-columns:1fr 1fr;gap:4px 8px}
+.nlv span{display:flex;align-items:baseline;gap:6px;border-radius:10px;background:var(--raised);padding:5px 10px;font-size:12px;white-space:nowrap;overflow:hidden}
+.nlv b{font-weight:600;flex:none}.nlv i{font-style:normal;color:var(--muted);overflow:hidden;text-overflow:ellipsis}.nlv small{margin-left:auto;color:var(--faint);font-size:11px;flex:none}
+#newFoot{flex-wrap:nowrap}#newMsg{font-size:12px}
+/* proyecto guiado sin reto abierto: punto de partida sobre el lienzo */
+#gHome{position:absolute;inset:0;z-index:2;display:none;place-items:center;padding:16px;overflow:auto}
+body[data-pmode=guiado]:not(.in-reto) #gHome{display:grid}
+.gh{width:min(440px,100%);display:flex;flex-direction:column;gap:10px;padding:18px;border-radius:18px;background:var(--surface);box-shadow:var(--hair)}
+.gh h3{margin:0;font-size:16px;font-weight:600;line-height:1.3}
+.gh .gprog{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--muted)}.gh .gprog span{white-space:nowrap}
+.gh .rt-card{margin:0}.gh .rt-card small{color:var(--muted);font-size:12px;line-height:1.45}
+.rt-prj{display:flex;flex-direction:column;gap:1px}.rt-prj .rt-st b{overflow:hidden;text-overflow:ellipsis}.rt-more{align-self:flex-start;height:auto;min-height:28px;padding:4px 8px;white-space:normal;text-align:left;font-size:12px}
 #prjList{flex:1;min-height:0;overflow:auto;padding:1px}
 #prjMsg{display:none;align-items:center;gap:10px;padding:8px 12px;border-radius:12px;background:var(--accentTint);font-size:13px}#prjMsg.show{display:flex}
 #prjMsg button{height:26px;padding:0 10px;border-radius:8px;background:var(--surface);color:var(--accentInk);font-weight:600;margin-left:auto}
@@ -376,31 +416,34 @@ span.vname{line-height:22px;white-space:nowrap}button.vname:hover{background:var
 @media(max-width:900px){header{flex-wrap:wrap;height:auto;padding:8px 0;gap:6px}.crumb>b,.crumb>span{display:none}#tools{flex-wrap:wrap}#app{height:auto;min-height:100vh}#body{flex-direction:column}#rail{width:auto;flex-direction:row;justify-content:center;padding:4px}#side{width:auto;max-height:260px}#right{width:auto;min-height:420px}#work{min-height:480px}#work.both{grid-template-columns:1fr}#bottom{height:420px}.search{display:none}.crumb select{max-width:150px}#ctx{height:92vh}#ctx .body{grid-template-columns:1fr;grid-template-rows:minmax(0,42%) minmax(0,1fr)}#ctx .list{border-right:0;border-bottom:1px solid var(--line)}}
 </style>
 </head>
-<body>
+<body data-pmode="libre">
 <div id="app">
 <header>
   <div class="logo" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="6" y="6" width="12" height="12" rx="3"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg></div>
   <div class="crumb"><b>RTOS Lab</b><span class="sl">/</span>
-    <select id="tpl" aria-label="Plantilla">
+    <button id="prjName" class="ghost" title="Proyecto abierto: ver mis proyectos">Mi firmware</button><span id="modeChip" class="mchip" title="Proyecto de diseño libre">Libre</span>
+    <select id="tpl" class="only-libre" aria-label="Plantilla" title="Cargar una plantilla en este proyecto">
       <option value="inv">Alarma con mutex I2C</option>
       <option value="defer">Interrupciones diferidas</option>
       <option value="queue">Productor–consumidor</option>
       <option value="dead">Dos mutex en orden cruzado</option>
       <option value="empty">Diseño vacío</option>
-      <option value="custom" hidden>Mi diseño</option>
+      <option value="custom" hidden>Plantillas</option>
     </select><select id="rtosSel" title="RTOS del proyecto" aria-label="RTOS"><option value="freertos">FreeRTOS</option><option value="zephyr">Zephyr</option></select></div>
   <span class="grow"></span>
   <label class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" placeholder="Buscar bloque o problema" aria-label="Buscar bloque o problema" list="qList"><kbd>Ctrl K</kbd><datalist id="qList"></datalist></label>
   <span class="grow"></span>
   <details class="menu" id="mFile"><summary>Archivo<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
     <div class="menu-pop" role="menu">
+      <div class="mh">Proyecto</div>
+      <button class="mi" id="bNewProj" role="menuitem">Nuevo proyecto…</button>
       <button class="mi" id="bProjects" role="menuitem">Mis proyectos…</button>
-      <button class="mi" id="bNewProj" role="menuitem">Nuevo proyecto</button>
-      <hr>
-      <label class="mi" for="fileDesign" role="menuitem" tabindex="0">Abrir diseño…<small>.json</small></label>
+      <button class="mi only-guiado" id="bToLibre" role="menuitem" title="Crea un proyecto de diseño libre con el diseño del reto abierto">Continuar como proyecto libre</button>
+      <div class="mh only-libre">Diseño</div>
+      <label class="mi only-libre" for="fileDesign" role="menuitem" tabindex="0">Abrir diseño…<small>.json</small></label>
+      <button class="mi only-libre" id="bImport" role="menuitem" title="Extraer el diseño desde firmware FreeRTOS o Zephyr">Importar desde código C…</button>
+      <div class="mh">Exportar</div>
       <button class="mi" id="bExport" role="menuitem">Exportar diseño<small>JSON</small></button>
-      <button class="mi" id="bImport" role="menuitem" title="Extraer el diseño desde firmware FreeRTOS o Zephyr">Importar desde código C…</button>
-      <hr>
       <button class="mi" id="bZip" role="menuitem">Descargar proyecto<small>.zip</small></button>
       <button class="mi" id="bSvg" role="menuitem">Exportar diagrama<small>SVG</small></button>
       <button class="mi" id="bPng" role="menuitem">Exportar diagrama<small>PNG</small></button>
@@ -416,11 +459,11 @@ span.vname{line-height:22px;white-space:nowrap}button.vname:hover{background:var
 </header>
 <div id="body">
   <nav id="rail" class="card" aria-label="Vistas">
-    <button data-side="ruta" aria-pressed="false" aria-label="Ruta de aprendizaje" title="Ruta de aprendizaje"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></svg></button>
     <button data-side="blocks" aria-pressed="true" aria-label="Bloques y patrones" title="Bloques y patrones"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.3 10a.7.7 0 0 1-.63-1.08L11.4 3a.7.7 0 0 1 1.2-.04L16.3 8.9a.7.7 0 0 1-.57 1.1Z"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><circle cx="17.5" cy="17.5" r="3.5"/></svg></button>
     <button data-side="outline" aria-pressed="false" aria-label="Esquema del diseño" title="Esquema del diseño"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12h-8M21 6H8M21 18h-8"/><path d="M3 6v4c0 1.1.9 2 2 2h3"/><path d="M3 10v6c0 1.1.9 2 2 2h3"/></svg></button>
     <button data-side="cfg" aria-pressed="false" aria-label="Configuración del RTOS" title="Configuración del RTOS"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></svg></button>
     <button id="bRules" aria-pressed="false" aria-label="Reglas de conexión" title="Reglas de conexión"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></button>
+    <button data-side="ruta" aria-pressed="false" aria-label="Aprender con la Ruta" title="Aprender con la Ruta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></svg></button>
   </nav>
   <aside id="side" class="card" aria-label="Panel lateral">
     <div class="side-view" id="side-ruta" aria-label="Ruta de aprendizaje"></div>
@@ -446,7 +489,7 @@ span.vname{line-height:22px;white-space:nowrap}button.vname:hover{background:var
       </div>
     </div>
     <div id="work" class="diagram">
-      <div id="stage"><svg id="svg" aria-label="Diagrama de interacción de tareas"></svg><div id="toast" role="status"></div>
+      <div id="stage"><svg id="svg" aria-label="Diagrama de interacción de tareas"></svg><div id="toast" role="status"></div><div id="gHome" role="region" aria-label="Aprendizaje guiado"></div>
         <button id="propChip">Propiedades <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
       </div>
       <section id="codePane" class="card" aria-label="Código generado">
@@ -459,7 +502,7 @@ span.vname{line-height:22px;white-space:nowrap}button.vname:hover{background:var
         <button role="tab" data-tab="prob" aria-selected="true">Problemas <span id="anaBadge"></span></button>
         <button role="tab" data-tab="ana" aria-selected="false">Análisis</button>
         <button role="tab" data-tab="trace" aria-selected="false">Simulación <span id="trBadge"></span></button>
-        <button role="tab" data-tab="ver" aria-selected="false">Versiones <span id="verBadge"></span></button>
+        <button role="tab" class="only-libre" data-tab="ver" aria-selected="false">Versiones <span id="verBadge"></span></button>
         <span class="grow"></span>
         <button id="bMin" class="ico ghost" aria-label="Minimizar panel" aria-expanded="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg></button>
       </div>
@@ -474,7 +517,7 @@ span.vname{line-height:22px;white-space:nowrap}button.vname:hover{background:var
         <div id="tlWrap"><canvas id="tl" height="160" aria-label="Línea de tiempo de la simulación"></canvas></div>
         <p class="note">Rueda sobre la línea de tiempo: zoom · arrastrar: desplazar · doble clic: ver todo. Barra sólida: corre · tenue: lista · línea fina: bloqueada.</p><div id="cmp"></div>
       </div>
-      <div class="tabpane" id="tab-ver">
+      <div class="tabpane only-libre" id="tab-ver">
         <div class="row" id="verRow"><input id="verName" class="vin" type="text" maxlength="60" spellcheck="false" placeholder="Nombre de la versión (opcional)" aria-label="Nombre de la versión"><button id="bVerSave" class="primary" title="Guardar una versión del diseño (Ctrl+S)">Guardar versión</button>
           <span class="grow"></span><label class="lf" title="Guardar una versión sola al simular, al exportar y antes de importar o restaurar"><input id="verAuto" type="checkbox" checked> Versiones automáticas</label><button id="bVerClear" class="ghost" title="Borrar las versiones sin fijar de este proyecto">Borrar historial</button></div>
         <div id="verList"></div>
@@ -487,11 +530,26 @@ span.vname{line-height:22px;white-space:nowrap}button.vname:hover{background:var
 </div>
 <div id="ctxWrap"><div id="ctx" role="dialog" aria-modal="true" aria-labelledby="ctxT"></div></div>
 <div id="prjWrap" class="scrim" role="dialog" aria-modal="true" aria-labelledby="prjT"><div class="dlg">
-  <div class="top"><b id="prjT">Mis proyectos</b><span class="note" id="prjCount"></span><span class="grow"></span><button id="bPrjNew" class="primary">Nuevo proyecto</button><label class="btn" for="filePrj" role="button" tabindex="0" title="Importar un proyecto exportado (con su historial) o un diseño .json">Importar…</label><input id="filePrj" type="file" accept=".json" style="display:none"><button data-close aria-label="Cerrar">✕</button></div>
-  <div class="row" id="prjTools"><label class="search" id="prjSearch"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="prjQ" type="search" placeholder="Buscar proyecto" aria-label="Buscar proyecto"></label><select id="prjSort" aria-label="Ordenar proyectos"><option value="recent">Recientes primero</option><option value="name">Por nombre</option></select></div>
+  <div class="top"><b id="prjT">Mis proyectos</b><span class="note" id="prjCount"></span><span class="grow"></span><button id="bPrjNew" class="primary">Nuevo proyecto…</button><label class="btn" for="filePrj" role="button" tabindex="0" title="Importar un proyecto exportado (con su historial) o un diseño .json">Importar…</label><input id="filePrj" type="file" accept=".json" style="display:none"><button data-close aria-label="Cerrar">✕</button></div>
+  <div class="row" id="prjTools"><label class="search" id="prjSearch"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="prjQ" type="search" placeholder="Buscar proyecto" aria-label="Buscar proyecto"></label><div class="tg" id="prjFilter" role="group" aria-label="Filtrar por modo"><button data-pf="all" aria-pressed="true">Todos</button><button data-pf="libre" aria-pressed="false">Diseño libre</button><button data-pf="guiado" aria-pressed="false">Aprendizaje guiado</button></div><select id="prjSort" aria-label="Ordenar proyectos"><option value="recent">Recientes primero</option><option value="name">Por nombre</option></select></div>
   <div id="prjList"></div>
   <div id="prjMsg" role="status"></div>
   <p class="note" id="prjNote"></p>
+</div></div>
+<div id="newWrap" class="scrim" role="dialog" aria-modal="true" aria-labelledby="newT"><div class="dlg">
+  <div class="top"><b id="newT">Nuevo proyecto</b><span class="grow"></span><button data-close aria-label="Cerrar">✕</button></div>
+  <div id="newModes" role="radiogroup" aria-label="Modo del proyecto">
+    <button class="mcard" role="radio" data-nmode="libre" aria-checked="true"><span class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.3 10a.7.7 0 0 1-.63-1.08L11.4 3a.7.7 0 0 1 1.2-.04L16.3 8.9a.7.7 0 0 1-.57 1.1Z"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><circle cx="17.5" cy="17.5" r="3.5"/></svg></span><span class="mc"><b>Diseño libre</b><span>Para tu propio firmware: partes de cero, de una plantilla o de código C, con bloques, análisis, simulación, código generado y versiones.</span></span></button>
+    <button class="mcard" role="radio" data-nmode="guiado" aria-checked="false" tabindex="-1"><span class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></svg></span><span class="mc"><b>Aprendizaje guiado</b><span id="newGuiadoTxt">Para aprender RTOS paso a paso: la Ruta con sus retos, que se califican solos, y un progreso propio de este proyecto.</span></span></button>
+  </div>
+  <div id="newForm">
+    <div class="field"><label for="newName">Nombre</label><input id="newName" type="text" maxlength="40" spellcheck="false" autocomplete="off"></div>
+    <div class="field"><label for="newRtos">RTOS</label><select id="newRtos"><option value="freertos">FreeRTOS</option><option value="zephyr">Zephyr</option></select></div>
+    <div class="field" id="newStartF"><label for="newStart">Punto de partida</label><select id="newStart"></select></div>
+    <p class="note" id="newNote"></p>
+    <div id="newRuta"></div>
+  </div>
+  <div class="row" id="newFoot"><span class="note bad" id="newMsg" role="status"></span><span class="grow"></span><button data-close>Cancelar</button><button id="bNewOk" class="primary">Crear proyecto</button></div>
 </div></div>
 <div id="cmpWrap" class="scrim" role="dialog" aria-modal="true" aria-labelledby="cmpT"><div class="dlg">
   <div class="top"><b id="cmpT">Comparar versiones</b><span class="grow"></span><label class="lf" for="cmpWith">Comparar con</label><select id="cmpWith" aria-label="Comparar con"></select><button id="cmpRestore" title="Reemplazar el diseño por esta versión (se puede deshacer)">Restaurar esta versión</button><button data-close aria-label="Cerrar">✕</button></div>

@@ -112,7 +112,7 @@ test('almacén: se conservan 50 sin fijar por proyecto y nunca se pierden las fi
 test('almacén: proyectos — renombrar, favorito, duplicar sin historial y copia del diseño abierto',async()=>{
   const s=store(),events=[];s.onChange(e=>events.push(e.type));
   const p=await s.createProject({name:'Alarma',design:design()});await s.record(p.id,design(),{mode:'manual'});
-  assert.deepEqual(Object.keys(p).sort(),['createdAt','design','fav','id','name','updatedAt']);
+  assert.deepEqual(Object.keys(p).sort(),['createdAt','design','fav','id','mode','name','updatedAt']);
   const r=await s.renameProject(p.id,'Alarma v2');assert.equal(r.name,'Alarma v2');assert.equal(r.design.cfg.name,'Alarma v2');
   assert.equal((await s.setFav(p.id,true)).fav,true);
   const c=await s.duplicateProject(p.id);assert.equal(c.name,'Alarma v2 (copia)');assert.notEqual(c.id,p.id);assert.equal(c.fav,false);

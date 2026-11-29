@@ -1,5 +1,7 @@
 /* Proyectos y versiones de RTOS Lab, guardados en el navegador.
-   proyectos : {id,name,design,createdAt,updatedAt,fav}
+   proyectos : {id,name,design,createdAt,updatedAt,fav,mode:'libre'|'guiado',ruta?}
+               mode dice para qué es el proyecto: 'libre' (diseño propio; es el valor si falta) o 'guiado' (la Ruta con sus retos).
+               ruta es el progreso de la Ruta de un proyecto guiado: {st:{<reto>:{done,score,hints,pred,…}},teacher?}; cada proyecto guiado lleva el suyo.
    versiones : {id,projectId,at,name,mode:'auto'|'manual',reason,pinned,sig,metrics,design,reto?}
    Una versión es una foto del diseño. Las automáticas no se repiten si el diseño (sin contar posiciones) es igual
    a una de las últimas 10 del proyecto, y de cada proyecto se conservan las 50 más recientes sin fijar.
@@ -12,6 +14,15 @@ const clone=o=>o==null?o:JSON.parse(JSON.stringify(o));
 const newId=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const emptyDesign=()=>({nodes:[],edges:[],cfg:{}});
 const plain=d=>{d=d||{};return {nodes:clone(d.nodes||[]),edges:clone(d.edges||[]),cfg:clone(d.cfg||{})};};
+const MODES=['libre','guiado'];
+const modeOf=p=>p&&p.mode==='guiado'?'guiado':'libre';
+const isObj=o=>!!o&&typeof o==='object'&&!Array.isArray(o);
+/* progreso de la Ruta en limpio: siempre {st:{}} y, si aplica, teacher */
+const cleanRuta=r=>{const o=isObj(r)?clone(r):{};o.st=isObj(o.st)?o.st:{};Object.keys(o.st).forEach(k=>{if(!isObj(o.st[k]))delete o.st[k];});if(o.teacher)o.teacher=true;else delete o.teacher;return o;};
+/* el modo y, en los guiados, el progreso, tal como se guardan en el proyecto */
+const modeFields=o=>{const mode=modeOf(o);return mode==='guiado'?{mode,ruta:cleanRuta(o&&o.ruta)}:{mode};};
+/* un proyecto como sale del almacén: los que se guardaron antes de que hubiera modos son de diseño libre */
+const outP=p=>{if(p){p.mode=modeOf(p);if(p.mode==='guiado')p.ruta=cleanRuta(p.ruta);else delete p.ruta;}return p;};
 
 /* ---------- almacenes ---------- */
 /* Memoria: para las pruebas y como respaldo cuando IndexedDB no está o falla (no persiste al cerrar la pestaña) */
@@ -56,7 +67,7 @@ function createStore(backend){
   const cleanName=(n,def)=>String(n==null?'':n).trim().slice(0,60)||def;
   async function prune(pid){const extra=(await versionsOf(pid)).filter(v=>!v.pinned).slice(MAX_VERSIONS);if(extra.length)await B('del','versions',extra.map(v=>v.id));}
   async function newProject(o){o=o||{};const t=now(),design=plain(o.design||emptyDesign()),name=await uniqueName(cleanName(o.name||design.cfg.name,'Mi firmware'));
-    const p={id:newId('p'),name,design,createdAt:t,updatedAt:t,fav:!!o.fav};await B('put','projects',p);return p;}
+    const p=Object.assign({id:newId('p'),name,design,createdAt:t,updatedAt:t,fav:!!o.fav},modeFields(o));await B('put','projects',p);return p;}
 
   const api={
     MAX_VERSIONS,DEDUPE_WINDOW,
@@ -66,30 +77,35 @@ function createStore(backend){
     onChange(f){listeners.add(f);return ()=>listeners.delete(f);},
 
     /* ----- proyectos ----- */
-    listProjects:()=>Q(async()=>{const [ps,vs]=await Promise.all([B('all','projects'),B('all','versions')]),n={};vs.forEach(v=>{n[v.projectId]=(n[v.projectId]||0)+1;});return ps.sort(byRecent).map(p=>Object.assign(p,{versions:n[p.id]||0}));}),
-    getProject:id=>Q(()=>B('get','projects',id)),
+    listProjects:()=>Q(async()=>{const [ps,vs]=await Promise.all([B('all','projects'),B('all','versions')]),n={};vs.forEach(v=>{n[v.projectId]=(n[v.projectId]||0)+1;});return ps.sort(byRecent).map(p=>Object.assign(outP(p),{versions:n[p.id]||0}));}),
+    getProject:id=>Q(async()=>outP(await B('get','projects',id))),
     createProject:o=>Q(async()=>{const p=await newProject(o);emit({type:'projects',projectId:p.id});return p;}),
     /* guarda (o crea) un proyecto completo; conserva createdAt y marca la fecha de modificación */
     saveProject:p=>Q(async()=>{const old=p.id?await B('get','projects',p.id):null,t=now();
       const rec=Object.assign({fav:false},old,p,{id:p.id||newId('p'),name:cleanName(p.name,old?old.name:'Mi firmware'),design:plain(p.design||(old&&old.design)),createdAt:old?old.createdAt:(p.createdAt||t),updatedAt:t});
+      delete rec.ruta;Object.assign(rec,modeFields(Object.assign({},old,p)));
       await B('put','projects',rec);emit({type:'projects',projectId:rec.id});return rec;}),
     /* copia del diseño abierto en su proyecto: no escribe si nada cambió */
     saveDesign:(id,design,name)=>Q(async()=>{const old=await B('get','projects',id),d=plain(design),nm=cleanName(name,old?old.name:'Mi firmware');
       if(old&&old.name===nm&&JSON.stringify(old.design)===JSON.stringify(d))return false;
       const t=now();await B('put','projects',Object.assign({fav:false,createdAt:t},old,{id,name:nm,design:d,updatedAt:t}));emit({type:'projects',projectId:id});return true;}),
     renameProject:(id,name)=>Q(async()=>{const p=await B('get','projects',id);if(!p)return null;p.name=cleanName(name,p.name);p.design=plain(p.design);p.design.cfg.name=p.name;p.updatedAt=now();await B('put','projects',p);emit({type:'projects',projectId:id});return p;}),
+    /* progreso de la Ruta de un proyecto guiado; en uno de diseño libre no hace nada y devuelve null */
+    saveRuta:(id,ruta)=>Q(async()=>{const p=await B('get','projects',id);if(!p||modeOf(p)!=='guiado')return null;const r=cleanRuta(ruta);
+      if(JSON.stringify(cleanRuta(p.ruta))===JSON.stringify(r))return outP(p);
+      p.ruta=r;p.updatedAt=now();await B('put','projects',p);emit({type:'projects',projectId:id});return outP(p);}),
     setFav:(id,fav)=>Q(async()=>{const p=await B('get','projects',id);if(!p)return null;p.fav=!!fav;await B('put','projects',p);emit({type:'projects',projectId:id});return p;}),
-    /* copia del proyecto sin su historial */
-    duplicateProject:id=>Q(async()=>{const p=await B('get','projects',id);if(!p)return null;const name=await uniqueName(p.name+' (copia)'),d=plain(p.design);d.cfg.name=name;const c=await newProject({name,design:d});emit({type:'projects',projectId:c.id});return c;}),
+    /* copia del proyecto sin su historial; conserva el modo y, en los guiados, el progreso */
+    duplicateProject:id=>Q(async()=>{const p=await B('get','projects',id);if(!p)return null;const name=await uniqueName(p.name+' (copia)'),d=plain(p.design);d.cfg.name=name;const c=await newProject({name,design:d,mode:p.mode,ruta:p.ruta});emit({type:'projects',projectId:c.id});return c;}),
     /* borra el proyecto y todas sus versiones; devuelve lo borrado (sirve para deshacer con restoreProject) */
     deleteProject:id=>Q(async()=>{const p=await B('get','projects',id);if(!p)return null;const vs=await versionsOf(id);await B('del','versions',vs.map(v=>v.id));await B('del','projects',id);emit({type:'projects',projectId:id});return {project:p,versions:vs};}),
     restoreProject:b=>Q(async()=>{if(!b||!b.project)return null;await B('put','projects',b.project);if(b.versions&&b.versions.length)await B('put','versions',b.versions);emit({type:'projects',projectId:b.project.id});return b.project;}),
-    exportProject:id=>Q(async()=>{const p=await B('get','projects',id);if(!p)return null;return {format:FORMAT,v:1,exportedAt:Date.now(),project:p,versions:await versionsOf(id)};}),
-    /* importa un proyecto exportado, con su historial; todo recibe ids nuevos */
+    exportProject:id=>Q(async()=>{const p=await B('get','projects',id);if(!p)return null;return {format:FORMAT,v:1,exportedAt:Date.now(),project:outP(p),versions:await versionsOf(id)};}),
+    /* importa un proyecto exportado, con su historial, su modo y su progreso; todo recibe ids nuevos */
     importProject:data=>Q(async()=>{if(!data||data.format!==FORMAT||!data.project||!data.project.design||!Array.isArray(data.project.design.nodes))throw new Error('No es un proyecto de RTOS Lab');
       if(+data.v>1)throw new Error('El archivo es de una versión más nueva de RTOS Lab');
       const src=data.project,t=now(),name=await uniqueName(cleanName(src.name,'Proyecto importado')),design=plain(src.design);design.cfg.name=name;
-      const p={id:newId('p'),name,design,createdAt:+src.createdAt||t,updatedAt:t,fav:false};await B('put','projects',p);
+      const p=Object.assign({id:newId('p'),name,design,createdAt:+src.createdAt||t,updatedAt:t,fav:false},modeFields(src));await B('put','projects',p);
       const vs=(Array.isArray(data.versions)?data.versions:[]).filter(v=>v&&v.design&&Array.isArray(v.design.nodes)).map(v=>{const d=plain(v.design);
         return Object.assign({},v,{id:newId('v'),projectId:p.id,at:+v.at||t,name:cleanName(v.name,'Versión'),mode:v.mode==='manual'?'manual':'auto',reason:String(v.reason||''),pinned:!!v.pinned,design:d,sig:CORE.designSig(d),metrics:v.metrics||CORE.designMetrics(d)});});
       if(vs.length)await B('put','versions',vs);await prune(p.id);emit({type:'projects',projectId:p.id});return Object.assign(p,{versions:vs.length});}),
@@ -115,6 +131,6 @@ function createStore(backend){
   };
   return api;}
 
-const RTOSStore={createStore,memBackend,idbBackend,MAX_VERSIONS,DEDUPE_WINDOW,FORMAT};
+const RTOSStore={createStore,memBackend,idbBackend,MAX_VERSIONS,DEDUPE_WINDOW,FORMAT,MODES,modeOf,cleanRuta};
 if(typeof module==='object'&&module.exports)module.exports=RTOSStore;else root.RTOSStore=RTOSStore;
 })(typeof globalThis!=='undefined'?globalThis:this);
