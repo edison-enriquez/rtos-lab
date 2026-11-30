@@ -64,7 +64,7 @@ header>*{flex:none}
 .crumb select{background:none;box-shadow:none;color:var(--muted);padding:0 6px;max-width:220px;text-overflow:ellipsis}
 .crumb #rtosSel{flex:none;color:var(--ink);background:var(--surface);box-shadow:var(--hair);padding:0 8px}
 .crumb select:hover{background:var(--sel);color:var(--ink)}
-.search{display:flex;align-items:center;gap:8px;height:34px;flex:0 1 320px;min-width:130px;padding:0 12px;border-radius:17px;background:var(--surface);box-shadow:var(--hair);color:var(--faint)}
+.search{display:flex;align-items:center;gap:8px;height:34px;flex:0 1000 320px;min-width:130px;padding:0 12px;border-radius:17px;background:var(--surface);box-shadow:var(--hair);color:var(--faint)}
 .search input{flex:1;border:0;background:none;color:var(--ink);font:inherit;font-size:13px;outline:none;height:100%}
 .search kbd{font:11px var(--sans);color:var(--faint);border-radius:6px;padding:1px 6px;background:var(--raised)}
 .pill{border-radius:17px;height:34px;padding:0 16px}
@@ -132,7 +132,7 @@ details.sec{display:flex;flex-direction:column;gap:1px}
 #seg button[aria-pressed=true]{background:var(--sel);color:var(--ink)}
 #tools.code{justify-content:center}#tools.code #tbL,#tools.code #tbZ{display:none}
 .tg{flex:none}.tg button{flex:none}
-@container (max-width:750px){#tools .tg button:not(.ico){padding:0 8px}}
+@container (max-width:750px){#tools .tg button:not(.ico){padding:0 8px}}@container (max-width:800px){#tools #tbZ .lbl{display:none}#tools .tg button:not(.ico){padding:0 7px}}
 @container (max-width:640px){#tools .lbl{display:none}#tools .tg button{padding:0 8px}#tools .zl{display:none}}
 #work{flex:1;display:grid;gap:10px;min-height:0;grid-template-columns:minmax(0,1fr)}
 #work.both{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}
@@ -258,6 +258,7 @@ svg text{font-family:var(--sans)}
 .nlabel{font-size:13.5px;font-weight:600;fill:var(--ink)}
 .ntype{font-size:11px;font-weight:600;letter-spacing:.02em}
 .nsub{font-size:11px;fill:var(--muted);font-family:var(--mono)}
+.bindt{font-size:10px;font-weight:600;font-family:var(--mono)}
 .elabel{font-size:11px;fill:var(--muted);font-family:var(--sans);font-weight:500}
 .port-empty{opacity:.35;transition:opacity .15s}
 /* ruta de aprendizaje */
@@ -446,6 +447,52 @@ body[data-pmode=guiado]:not(.in-reto) #gHome{display:grid}
 .dl .dgo{display:inline;height:auto;padding:0;border-radius:4px;background:none;box-shadow:none;font-size:12px;text-align:left;white-space:normal;color:inherit}.dl .dgo:hover{background:none;text-decoration:underline}
 .dl .dp{grid-column:2;display:flex;justify-content:space-between;gap:10px;color:var(--muted)}.dl .dp span:last-child{font-family:var(--mono);color:var(--ink);text-align:right;overflow-wrap:anywhere}
 @media(max-width:900px){#cmpBody{grid-template-columns:1fr;grid-template-rows:minmax(0,34%) minmax(0,1fr)}#cmpSum{border-right:0;border-bottom:1px solid var(--line)}}
+/* circuito: el editor del emulador (vendor/emulador-circuito) con los colores de la app, el mapa de pines y la repetición de una corrida */
+.bchip{height:28px;display:inline-flex;align-items:center;gap:4px;padding:0 10px;border-radius:10px;font-size:12px;color:var(--muted);background:var(--surface);box-shadow:var(--hair);white-space:nowrap;flex:none;cursor:default}
+.bchip b{font-weight:500;color:var(--ink)}
+@media(max-width:1520px){.bchip .bl{display:none}}@media(max-width:1180px){.bchip{display:none}}
+#work.circuit{grid-template-columns:minmax(0,1fr)}
+#work.circuit #stage,#work.circuit #codePane{display:none}
+#circPane{display:none;position:relative;container:circ/inline-size;border-radius:18px;overflow:hidden;background:var(--canvas);box-shadow:var(--hair);min-height:200px}
+#work.circuit #circPane{display:block}
+#circHost{position:absolute;inset:0;
+  --emc-bg:var(--canvas);--emc-dot:var(--dot);--emc-border:transparent;--emc-radius:18px;--emc-panel:var(--surface);--emc-surface:var(--surface);--emc-card:var(--raised);--emc-card-hover:var(--sel);--emc-well:var(--raised);--emc-line:var(--line);
+  --emc-ink:var(--ink);--emc-muted:var(--muted);--emc-label:var(--muted);--emc-accent:var(--accent);--emc-accent-strong:var(--accent);--emc-on-accent:var(--onAccent);--emc-accent-tint:var(--accentTint);--emc-accent-ink:var(--accentInk);--emc-hover:var(--sel);
+  --emc-danger:var(--bad);--emc-danger-tint:var(--badT);--emc-warn:var(--warn);--emc-warn-tint:var(--warnT);--emc-font:var(--sans);--emc-font-mono:var(--mono)}
+.circmsg{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font-size:13px;padding:24px;text-align:center}
+.circmsg[hidden],.circcard[hidden],.replay[hidden]{display:none}
+.circcard{position:absolute;left:14px;top:14px;z-index:3;max-width:min(380px,calc(100% - 28px));padding:12px 14px;border-radius:14px;background:var(--surface);box-shadow:var(--float);display:flex;flex-direction:column;gap:8px}
+.circcard b{font-weight:600}.circcard p{margin:0;color:var(--muted);font-size:12px}.circcard .row{display:flex;gap:6px;flex-wrap:wrap}
+.replay{position:absolute;left:14px;top:14px;z-index:3;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:8px 8px 6px 12px;border-radius:14px;background:var(--surface);box-shadow:var(--float);width:min(560px,calc(100% - 228px))}
+.replay .rlbl{flex:1 1 100%;display:flex;align-items:baseline;gap:8px;line-height:1.3;min-width:0}
+.replay .rlbl b{font-size:12px;font-weight:600;white-space:nowrap;flex:none}.replay .rlbl small{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.replay input[type=range]{flex:1;accent-color:var(--accent);min-width:60px}
+.replay .rt{font:12px var(--mono);color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums;flex:none;text-align:right}
+.replay select{height:28px;padding:0 6px;border-radius:9px;font-size:12px;flex:none}
+.replay button{height:28px;flex:none}.replay button.ico{width:28px}
+.replay.stale .rlbl small{color:var(--warn)}
+#right.pins #tab-props{display:none}#right:not(.pins) #tab-pins{display:none}
+#tab-pins{display:flex;flex-direction:column;gap:8px;overflow:auto;padding:14px 14px 16px;flex:1}
+#tab-pins>*{flex:none}
+.pinsec{display:flex;flex-direction:column;gap:4px}
+.pinrow{display:grid;grid-template-columns:46px minmax(0,1fr);gap:2px 8px;align-items:baseline;width:100%;height:auto;padding:7px 10px;border-radius:12px;background:var(--raised);box-shadow:none;text-align:left;font-weight:400;cursor:pointer;color:var(--ink)}
+.pinrow:hover{background:var(--sel)}.pinrow.on{box-shadow:inset 0 0 0 2px var(--accent)}
+.pinrow>b{font:600 12px var(--mono);color:var(--ink)}
+.pinrow .use{font-size:12px;font-weight:600;color:var(--ink);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.pinrow small{grid-column:2;color:var(--muted);font-size:12px;line-height:1.4}
+.pinrow ul{grid-column:2;margin:2px 0 0;padding-left:14px;color:var(--muted);font-size:12px;line-height:1.4}
+.pinrow.res{cursor:default;background:none;box-shadow:inset 0 0 0 1px var(--line)}.pinrow.res:hover{background:none}
+.bchips{grid-column:2;display:flex;gap:4px;flex-wrap:wrap;margin-top:3px}
+.bchips button,.bindgo{height:22px;padding:0 8px;border-radius:8px;font-size:11px;font-weight:600;background:var(--accentTint);color:var(--accentInk);box-shadow:none}
+.selcard{padding:10px 12px;border-radius:14px;background:var(--accentTint);display:flex;flex-direction:column;gap:6px}
+.selcard .sh2{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}.selcard .sh2 b{font-weight:600;font-size:14px;overflow-wrap:anywhere}.selcard .sh2 small{color:var(--muted);font-size:12px}
+.selcard ul{margin:0;padding-left:16px;font-size:12px;line-height:1.45}
+.selcard .bchips{margin:0}.selcard .bchips button{background:var(--surface)}
+.bindbox{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border-radius:12px;background:var(--raised)}
+.bindbox ul{margin:0;padding-left:16px;font-size:12px;color:var(--muted);line-height:1.45}
+.bindbox .st{font-size:12px;font-weight:600}.bindbox .st.warn{color:var(--warn)}.bindbox .st.bad{color:var(--bad)}.bindbox .st.ok{color:var(--ok)}
+.bindchip{cursor:pointer}
+#tools.circuit #bLayout,#tools.circuit #bConnect,#tools.circuit #bDel,#tools.circuit #tbL .sep,#tools.circuit #zoomLbl{display:none}
 /* simulación */
 #tlWrap{position:relative;border-radius:14px;background:var(--raised);overflow:hidden;flex:none}
 #tl{display:block;width:100%;cursor:grab;touch-action:none}
@@ -454,6 +501,54 @@ body[data-pmode=guiado]:not(.in-reto) #gHome{display:grid}
 #status b{font-weight:500}
 @media(max-width:1180px){#side{width:204px}#right{width:280px}.search kbd{display:none}.crumb>b,.crumb>.sl{display:none}#taskBody{grid-template-columns:1fr}#taskBody>section+section{border-left:0;border-top:1px solid var(--line)}#taskWrap .dlg{overflow:auto}#taskBody>section{overflow:visible}}
 @media(max-width:900px){header{flex-wrap:wrap;height:auto;padding:8px 0;gap:6px}.crumb>b,.crumb>span{display:none}#tools{flex-wrap:wrap}#app{height:auto;min-height:100vh}#body{flex-direction:column}#rail{width:auto;flex-direction:row;justify-content:center;padding:4px}#side{width:auto;max-height:260px}#right{width:auto;min-height:420px}#work{min-height:480px}#work.both{grid-template-columns:1fr}#bottom{height:420px}.search{display:none}.crumb select{max-width:150px}#ctx{height:92vh}#ctx .body{grid-template-columns:1fr;grid-template-rows:minmax(0,42%) minmax(0,1fr)}#ctx .list{border-right:0;border-bottom:1px solid var(--line)}}
+/* panel inferior ampliado: cubre el diagrama para leer líneas de tiempo y tablas largas */
+#center{position:relative}
+#center.maxb #bottom{position:absolute;inset:0;height:auto;z-index:6}
+#center.maxb #toast{position:fixed;top:66px;z-index:40}
+#bMax[aria-pressed=true]{color:var(--accentInk);background:var(--accentTint)}
+/* Emulador: simulación real en un Pico emulado */
+.echip{height:28px;padding:0 10px 0 9px;border-radius:14px;gap:6px;font-size:12px;color:var(--muted);background:var(--surface)}
+.echip i{width:7px;height:7px;border-radius:50%;background:var(--faint);flex:none}
+.echip small{font-size:12px;font-weight:400;color:var(--faint)}
+.echip[data-st=on] i{background:var(--ok)}.echip[data-st=err] i{background:var(--bad)}.echip[data-st=busy] i{background:var(--warn)}
+.echip[data-st=on] small{color:var(--ok)}.echip[data-st=err] small{color:var(--bad)}
+@media (max-width:1300px){.echip small{display:none}}
+#simRow[data-eng=emulador] .eng-model{display:none}
+#emuRun{flex:none;display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:14px;background:var(--raised)}
+#emuRun[hidden]{display:none}
+#emuRun .ehead{display:flex;align-items:center;gap:10px;min-height:28px}
+#emuRun .ehead b{font-weight:600}
+#emuRun .ehead button{height:28px;font-size:12px;border-radius:9px;background:var(--surface)}
+.esteps{display:flex;align-items:center;gap:4px;margin:0;padding:0;list-style:none;font-size:12px;color:var(--faint);flex:none}
+.esteps li{display:flex;align-items:center;gap:6px;padding:0 9px;height:24px;border-radius:12px;white-space:nowrap}
+.esteps li::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;opacity:.5}
+.esteps li.done{color:var(--ok)}.esteps li.done::before{opacity:1}
+.esteps li.on{background:var(--accentTint);color:var(--accentInk);font-weight:600}.esteps li.on::before{opacity:1;animation:epulse 1s ease-in-out infinite}
+@keyframes epulse{50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.esteps li.on::before{animation:none}}
+#emuMsg{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.ebar{height:4px;border-radius:2px;background:var(--line);overflow:hidden;flex:none}.ebar i{display:block;height:100%;width:0;background:var(--accent);border-radius:2px;transition:width .2s}
+pre.elog{flex:none;min-height:0;max-height:96px;padding:8px 10px;border-radius:10px;font-size:11px;line-height:1.45;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}
+pre.elog:empty{display:none}
+.ediag{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:8px 10px;border-radius:10px;background:var(--surface);font-size:12px}
+.ediag code{font-size:11px;color:var(--muted)}.ediag .emsg{grid-column:1/-1;color:var(--ink);overflow-wrap:anywhere}.ediag .esrc{grid-column:1/-1;font-family:var(--mono);font-size:11px;color:var(--muted);white-space:pre;overflow:hidden;text-overflow:ellipsis}
+.ediag button{height:26px;font-size:12px;border-radius:8px;background:var(--accentTint);color:var(--accentInk)}
+#emuRun details,#cmp details{font-size:12px}#emuRun summary,#cmp summary{cursor:pointer;color:var(--muted);font-weight:600;padding:2px 0}
+#cmp details{display:flex;flex-direction:column;gap:8px}#cmp details[open]>summary{margin-bottom:8px}#cmp details .icard{margin-bottom:8px}
+#cmp h2 small{font-weight:400;color:var(--faint);margin-left:6px}#cmp .scroll+.note{margin-top:8px}
+table.mvc th{vertical-align:bottom;line-height:1.3}table.mvc tbody tr{cursor:pointer}table.mvc tr:not(.sub) td{border-bottom:0;padding-bottom:2px}table.mvc tr.sub td{white-space:normal;color:var(--muted);padding-top:0;padding-bottom:8px}
+#emuRun .icard{background:var(--surface)}
+pre.eserial{flex:none;min-height:0;max-height:140px;padding:8px 10px;border-radius:10px;font-size:11px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+#cmp .eempty{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:12px;background:var(--raised);font-size:12px;color:var(--muted)}
+#cmp .eempty button{height:28px;font-size:12px;border-radius:9px}
+#emuWrap .dlg{width:min(560px,100%)}
+#emuForm{display:flex;flex-direction:column;gap:8px}#emuForm .field{grid-template-columns:84px minmax(0,1fr)}
+#emuRes{display:flex;flex-direction:column;gap:6px}#emuRes:empty{display:none}
+#emuRes .eres{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:12px;background:var(--raised);font-size:12px}
+#emuRes .eres .ic{width:20px;height:20px;border-radius:7px;display:grid;place-items:center;font-size:11px;font-weight:700;flex:none}
+#emuRes .eres.ok .ic{background:var(--okT);color:var(--ok)}#emuRes .eres.fail .ic{background:var(--badT);color:var(--bad)}#emuRes .eres.warn .ic{background:var(--warnT);color:var(--warn)}#emuRes .eres.info .ic{background:var(--accentTint);color:var(--accentInk)}
+#emuRes .eres b{display:block;font-weight:600}#emuRes .eres p{margin:2px 0 0;color:var(--muted)}
+#emuRes dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 12px;margin:6px 0 0}#emuRes dt{color:var(--faint)}#emuRes dd{margin:0;color:var(--ink)}
 </style>
 </head>
 <body data-pmode="libre">
@@ -469,7 +564,7 @@ body[data-pmode=guiado]:not(.in-reto) #gHome{display:grid}
       <option value="dead">Dos mutex en orden cruzado</option>
       <option value="empty">Diseño vacío</option>
       <option value="custom" hidden>Plantillas</option>
-    </select><select id="rtosSel" title="RTOS del proyecto" aria-label="RTOS"><option value="freertos">FreeRTOS</option><option value="zephyr">Zephyr</option></select></div>
+    </select><select id="rtosSel" title="RTOS del proyecto" aria-label="RTOS"><option value="freertos">FreeRTOS</option><option value="zephyr">Zephyr</option></select><span id="boardChip" class="bchip only-libre" title="Placa: Raspberry Pi Pico (RP2040). Es la del circuito del proyecto y la de la corrida real en el emulador">Placa: <b><span class="bl">Raspberry Pi </span>Pico</b></span></div>
   <span class="grow"></span>
   <label class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" placeholder="Buscar bloque o problema" aria-label="Buscar bloque o problema" list="qList"><kbd>Ctrl K</kbd><datalist id="qList"></datalist></label>
   <span class="grow"></span>
@@ -487,6 +582,9 @@ body[data-pmode=guiado]:not(.in-reto) #gHome{display:grid}
       <button class="mi" id="bZip" role="menuitem">Descargar proyecto<small>.zip</small></button>
       <button class="mi" id="bSvg" role="menuitem">Exportar diagrama<small>SVG</small></button>
       <button class="mi" id="bPng" role="menuitem">Exportar diagrama<small>PNG</small></button>
+      <button class="mi only-libre" id="bZipEmu" role="menuitem" title="Firmware del Pico, platformio.ini y diagram.json, para abrir el proyecto en el emulador">Descargar proyecto para el emulador<small>.zip</small></button>
+      <div class="mh only-libre">Simulación real</div>
+      <button class="mi only-libre" id="bEmuCfg" role="menuitem" title="Servidor del emulador: compila el firmware y lo ejecuta en un Pico emulado">Emulador…<small id="emuMiSt">sin configurar</small></button>
     </div></details>
   <input id="fileDesign" type="file" accept=".json" style="display:none">
   <div class="pgrp" role="group" aria-label="Mostrar u ocultar paneles">
@@ -495,6 +593,7 @@ body[data-pmode=guiado]:not(.in-reto) #gHome{display:grid}
     <button id="pRight" aria-pressed="true" aria-label="Propiedades" title="Propiedades (Ctrl+I)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect class="fillp" x="15" y="4" width="6" height="16" rx="1"/><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/></svg></button>
   </div>
   <button id="bTheme" class="ico ghost" aria-label="Cambiar tema claro u oscuro"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button>
+  <button id="bEmulador" class="echip only-libre" data-st="off" title="Emulador: simulación real en un Pico emulado. Sin configurar." aria-label="Emulador: sin configurar"><i aria-hidden="true"></i><span>Emulador</span><small>sin configurar</small></button>
   <button id="bSimTop" class="pill"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5v14l12-7z"/></svg>Simular</button>
 </header>
 <div id="body">
@@ -522,7 +621,7 @@ body[data-pmode=guiado]:not(.in-reto) #gHome{display:grid}
         <button id="bDel" class="ico" aria-label="Borrar selección" title="Borrar selección (Supr)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
       </div>
       <div class="tg" id="seg" role="group" aria-label="Vista">
-        <button data-mode="diagram" aria-pressed="true">Diagrama</button><button data-mode="code" aria-pressed="false">Código</button><button data-mode="both" aria-pressed="false">Ambos</button>
+        <button data-mode="diagram" aria-pressed="true">Diagrama</button><button data-mode="code" aria-pressed="false">Código</button><button data-mode="both" aria-pressed="false">Ambos</button><button data-mode="circuit" class="only-libre" aria-pressed="false" title="Circuito del proyecto: la placa, las piezas y sus cables">Circuito</button>
       </div>
       <div class="tg" id="tbZ">
         <button id="bZo" class="ico" aria-label="Alejar">−</button><span id="zoomLbl" class="zl">100 %</span><button id="bZi" class="ico" aria-label="Acercar">+</button><span class="sep"></span><button id="bFit" title="Ajustar el diagrama a la vista" aria-label="Ajustar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 9V5a1 1 0 0 1 1-1h4M20 9V5a1 1 0 0 0-1-1h-4M4 15v4a1 1 0 0 0 1 1h4M20 15v4a1 1 0 0 1-1 1h-4"/></svg><span class="lbl">Ajustar</span></button>
@@ -532,6 +631,12 @@ body[data-pmode=guiado]:not(.in-reto) #gHome{display:grid}
       <div id="stage"><svg id="svg" aria-label="Diagrama de interacción de tareas"></svg><div id="toast" role="status"></div><div id="gHome" role="region" aria-label="Aprendizaje guiado"></div>
         <button id="propChip">Propiedades <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
       </div>
+      <section id="circPane" aria-label="Circuito del proyecto">
+        <div id="circHost"></div>
+        <div id="circMsg" class="circmsg" role="status" hidden></div>
+        <div id="circEmpty" class="circcard" hidden></div>
+        <div id="replayBar" class="replay" role="group" aria-label="Repetición de la corrida real" hidden></div>
+      </section>
       <section id="codePane" class="card" aria-label="Código generado">
         <div class="ph"><div id="fileTabs" role="tablist" aria-label="Archivos del proyecto"></div><span id="codeSub">generado · FreeRTOS</span><span class="grow"></span><span id="lintSum" aria-live="polite"></span><button id="bWrap" class="ico ghost" aria-pressed="false" aria-label="Ajuste de línea" title="Ajuste de línea: partir las líneas largas (Alt+Z)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h13a3 3 0 0 1 0 6h-4"/><path d="m15 16-2 2 2 2M4 18h5"/></svg></button><button id="bCopyCode" class="ico ghost" aria-label="Copiar este archivo" title="Copiar este archivo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg></button></div>
         <pre id="code"></pre><div id="codeEd" class="ed" aria-label="Código generado"></div>
@@ -544,16 +649,19 @@ body[data-pmode=guiado]:not(.in-reto) #gHome{display:grid}
         <button role="tab" data-tab="trace" aria-selected="false">Simulación <span id="trBadge"></span></button>
         <button role="tab" class="only-libre" data-tab="ver" aria-selected="false">Versiones <span id="verBadge"></span></button>
         <span class="grow"></span>
+        <button id="bMax" class="ico ghost" aria-label="Ampliar el panel" aria-pressed="false" title="Ampliar el panel sobre el diagrama"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4H5a1 1 0 0 0-1 1v3M16 4h3a1 1 0 0 1 1 1v3M8 20H5a1 1 0 0 1-1-1v-3M16 20h3a1 1 0 0 0 1-1v-3"/></svg></button>
         <button id="bMin" class="ico ghost" aria-label="Minimizar panel" aria-expanded="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg></button>
       </div>
       <div class="tabpane active" id="tab-prob"></div>
       <div class="tabpane" id="tab-ana"></div>
       <div class="tabpane" id="tab-trace">
-        <div class="row" id="simRow"><button id="bSim" class="primary">▶ Simular</button>
-          <select id="simExec" aria-label="Tiempo de ejecución de cada trabajo" title="Tiempo de ejecución de cada trabajo"><option value="var">C variable (60–100 %)</option><option value="wcet">C = WCET</option></select>
+        <div class="row" id="simRow" data-eng="model"><button id="bSim" class="primary">▶ Simular</button>
+          <div class="tg sw only-libre" id="simEng" role="group" aria-label="Motor de simulación"><button data-eng="model" aria-pressed="true" title="Simulador del modelo: corre en el navegador, sin conexión">Modelo</button><button data-eng="emulador" aria-pressed="false" title="Emulador: compila el firmware y lo ejecuta en un Raspberry Pi Pico emulado">Emulador</button></div>
+          <select id="simExec" class="eng-model" aria-label="Tiempo de ejecución de cada trabajo" title="Tiempo de ejecución de cada trabajo"><option value="var">C variable (60–100 %)</option><option value="wcet">C = WCET</option></select>
           <label class="lf" title="0 = duración automática">Duración (ms)<input id="simDur" class="num" type="number" min="0" step="100" value="0"></label>
-          <label class="lf">Semilla<input id="simSeed" class="num" type="number" min="1" step="1" value="1"></label>
+          <label class="lf eng-model">Semilla<input id="simSeed" class="num" type="number" min="1" step="1" value="1"></label>
           <span class="grow"></span><button id="bCopyTr" class="ico ghost" aria-label="Copiar traza" title="Copiar la traza (JSON del visor de trazas)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg></button><label class="btn ico ghost" for="fileTrace" style="background:none;box-shadow:none;color:var(--muted)" aria-label="Abrir traza" title="Abrir una traza (.json)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V6a1 1 0 0 1 1-1h4l2 2h8a1 1 0 0 1 1 1v2"/><path d="M4 19l2.5-7a1 1 0 0 1 1-.7H21l-2.7 7.1a1 1 0 0 1-1 .6z"/></svg></label><input id="fileTrace" type="file" accept=".json" style="display:none"></div>
+        <div id="emuRun" hidden></div>
         <div id="tlWrap"><canvas id="tl" height="160" aria-label="Línea de tiempo de la simulación"></canvas></div>
         <p class="note">Rueda sobre la línea de tiempo: zoom · arrastrar: desplazar · doble clic: ver todo. Barra sólida: corre · tenue: lista · línea fina: bloqueada.</p><div id="cmp"></div>
       </div>
@@ -564,7 +672,7 @@ body[data-pmode=guiado]:not(.in-reto) #gHome{display:grid}
       </div>
     </section>
   </main>
-  <aside id="right" class="card" aria-label="Inspector"><div id="tab-props"></div></aside>
+  <aside id="right" class="card" aria-label="Inspector"><div id="tab-props"></div><div id="tab-pins" aria-label="Mapa de pines"></div></aside>
 </div>
 <footer id="status" aria-live="polite"></footer>
 </div>
@@ -625,6 +733,17 @@ body[data-pmode=guiado]:not(.in-reto) #gHome{display:grid}
   <textarea id="src" spellcheck="false" aria-label="Código fuente C"></textarea><div id="srcEd" class="ed" style="border-radius:12px" aria-label="Editor de código fuente"></div>
   <div class="row"><button id="bParse" class="primary">Extraer diseño</button><button id="bSample2">Ejemplo con ISR diferidas</button><button id="bSampleZ">Ejemplo Zephyr</button><span class="grow"></span><span id="srcLint" style="display:inline-flex;gap:6px;align-items:center"></span><span id="parseMsg" class="note"></span></div>
 </div></div>
+<div id="emuWrap" class="scrim" role="dialog" aria-modal="true" aria-labelledby="emuT"><div class="dlg">
+  <div class="top"><b id="emuT">Emulador</b><span class="grow"></span><button data-close aria-label="Cerrar">✕</button></div>
+  <p class="note">El emulador es un servidor que compila el firmware de este diseño (pico-sdk y FreeRTOS) y lo ejecuta en un Raspberry Pi Pico emulado. Sirve para comparar los tiempos que mide el firmware real con los que calcula el análisis. El simulador del modelo sigue funcionando sin conexión.</p>
+  <div id="emuForm">
+    <div class="field"><label for="emuUrl">Servidor</label><input id="emuUrl" type="text" inputmode="url" placeholder="http://127.0.0.1:8080" spellcheck="false" autocomplete="off" aria-describedby="emuHelp"></div>
+    <div class="field"><label for="emuActor">Actor</label><input id="emuActor" type="text" maxlength="64" spellcheck="false" autocomplete="off" aria-describedby="emuHelp"></div>
+  </div>
+  <p class="note" id="emuHelp">El actor identifica tus proyectos en el servidor; se genera uno por navegador. Si esta página se sirve por HTTPS, el servidor debe ser HTTPS o local (http://127.0.0.1), y debe permitir este origen en EMULADOR_CORS_ORIGINS.</p>
+  <div id="emuRes" role="status" aria-live="polite"></div>
+  <div class="row" id="emuFoot"><button id="emuForget" class="ghost" title="Olvidar el servidor en este navegador">Quitar servidor</button><span class="grow"></span><button id="emuTest">Probar conexión</button><button id="emuSave" class="primary">Guardar</button></div>
+</div></div>
 <div id="rulesWrap" class="scrim" role="dialog" aria-modal="true" aria-labelledby="rulesT"><div class="dlg">
   <div class="top"><b id="rulesT">Qué puede conectarse con qué</b><span class="grow"></span><button data-close aria-label="Cerrar">✕</button></div>
   <div id="tab-rules" style="display:flex;flex-direction:column;gap:10px"></div>
@@ -634,7 +753,10 @@ body[data-pmode=guiado]:not(.in-reto) #gHome{display:grid}
   <div id="taskBody"></div>
 </div></div>
 
+<script src="emulador-circuito-logica.js"></script>   <!-- UMD: va antes del cargador AMD de Monaco, que si no se queda con su define() -->
 <script src="vs/loader.js"></script>
 <script src="core.js"></script>
+<script src="circuito.js"></script>
+<script src="emulador.js"></script>
 <script src="store.js"></script>
 <script src="ruta.js"></script>

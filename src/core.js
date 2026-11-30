@@ -351,6 +351,123 @@ function traceAnalyze(D,tr){
   return out;
 }
 
+/* ---------- Emulador: límites del API, costos medidos, lectura de la traza real y comparación con el análisis ----------
+   Los costos salen de docs/rtos-lab.md (sección 9) y de medirlos con el firmware que genera genEmulador:
+   cada tick de 1 ms que cae sobre una tarea le suma ~35 µs (+3,5 %), el par de marcadores ~10 µs, tomar y soltar un
+   candado ~35 µs, una señal a otro objeto ~45 µs, vaciar una entrada sin esperar ~35 µs y cada interrupción trazada entre 60 y 85 µs
+   además de su WCET (más unos 12 µs de despacho que no se ven en la traza). */
+const EMU={maxMs:10000,softMs:2000,stimMax:256,evMax:150000,pins:[2,3,4,5,6,7,10,11,12,13,14,15,16,17,18,19,20,21,22],alarms:16,origin:3,heap:60*1024,
+  hw:['gpio','uart','i2c','adc','pwm','timer'],cpuPct:0.035,markUs:10,lockUs:35,outUs:45,drainUs:35,isrUs:85,jobUs:100,cmdUs:180,preUs:25,minJobs:3,tolPct:0.03,tolUs:60};
+const EMU_RESERVED=('auto break case char const continue default do double else enum extern float for goto if inline int long register restrict return short signed sizeof static struct switch typedef union unsigned void volatile while '+
+  'main printf puts putchar panic assert abort exit errno stdin stdout stderr time clock rand signal index read write open close link remove rename true false bool uint NULL arg woken wake dato n rt events gpio '+
+  'i2c0 i2c1 uart0 uart1 spi0 spi1 pio0 pio1 pwm adc em_dato em_ok em_gpio_irq em_arranque em_spin_us em_mark_start em_mark_stop em_isr_enter em_isr_exit em_board_init EM_ORIGEN xTimer').split(' ');
+const EMU_TCOL=['#F85149','#E3B341','#58A6FF','#3FB950','#DB61A2','#F0883E','#A371F7','#56D4DD'],EMU_ICOL=['#BC8CFF','#D2A8FF','#A371F7','#F778BA'];
+/* Traza classbots-trace v1 de una corrida del emulador → la traza que consume la línea de tiempo y measure():
+   el instante 0 es el origen común del firmware (tick 1 + EM_ORIGEN); los contextos llevan los nombres y prioridades del diseño;
+   los marcadores de cada tarea pasan a ser ACT (con su instante de liberación) y JOB; los objetos recuperan su nombre.
+   En meta.emulador quedan las activaciones, los pendientes y el tiempo medido de cada ISR. */
+function emuladorTrace(raw,map){
+  const RC=(raw&&raw.contexts)||[],EV=(raw&&raw.events)||[],first=EV.find(e=>e.type==='RUN'),t0=first?first.t:0,tz=t0+20+map.origin*1000,endRaw=raw&&raw.meta?+raw.meta.duration||0:0;
+  const Tm=t=>Math.max(0,Math.round((t-tz)*10)/10),byT={},byIsr={},byMark={},objBy={},prio={};
+  map.tasks.forEach(t=>byT[t.tname]=t);map.isrs.forEach(i=>{byIsr['isr'+i.num]=i;if(i.mark)byMark[i.mark]=i;});map.objs.forEach(o=>objBy[o.cname]=o);(map.prios||[]).forEach(p=>prio[p[0]]=p[1]);
+  const order=map.tasks.slice().sort((a,b)=>b.prio-a.prio),ctx=[],keep={},st={},stByT={};let ic=0;
+  RC.forEach(c=>{let o=null;
+    if(c.type==='isr'){const i=byIsr[c.id];o={id:c.id,name:i?i.name:c.name,type:'isr',prio:1000-(i?i.nvic:0),color:EMU_ICOL[ic++%EMU_ICOL.length]};}
+    else if(c.type==='idle')o={id:c.id,name:'Idle',type:'idle',prio:0,color:'#6E7681'};
+    else if(byT[c.name]){const t=byT[c.name];o={id:c.id,name:t.name,type:'task',prio:t.prio,color:EMU_TCOL[order.indexOf(t)%EMU_TCOL.length]};st[c.id]=stByT[t.tname]={t,ctx:c.id,arr:[],arrN:0,lost:0,jobs:0,k:0,job:null,blocked:false,wake:null,lastEnd:0};}
+    else if(c.name==='Tmr Svc'&&(map.daemon||EV.some(e=>e.ctx===c.id&&e.type==='RUN'&&e.t>tz)))o={id:c.id,name:map.daemon?map.daemon.name:'Tmr Svc',type:'task',prio:map.daemon?map.daemon.prio:c.prio,color:'#79C0FF'};   // la daemon del kernel, si el diseño la tiene o si llegó a correr
+    if(o){ctx.push(o);keep[c.id]=o;}});
+  const out=[],isr={},nameOf=d=>{const o=objBy[d];return o?o.name:d;};let cur=null;
+  const release=(s,t)=>{const r=s.t.rel||{mode:'merge'},a=s.arr;let v=null;
+    if(r.mode==='periodic')return tz+(s.k++)*s.t.T*1000;
+    if(r.mode==='fifo'){if(a.length)v=a.shift();}
+    else if(r.mode==='thr'){if(a.length){v=a[Math.min(a.length,r.n||1)-1];a.length=0;}}
+    else if(a.length){v=a[0];a.length=0;}
+    if(v==null)v=s.wake!=null&&s.wake>=s.lastEnd?s.wake:t;return Math.min(v,t);};
+  for(const e of EV){const c=keep[e.ctx],s=st[e.ctx];
+    if(e.type==='MARK_START'||e.type==='MARK_STOP'){const m=e.mark||e.detail||'';
+      if(m.slice(0,2)==='R:'){const w=stByT[m.slice(2)];if(w&&e.type==='MARK_START'){w.arrN++;const cap=w.t.rel&&w.t.rel.cap;if(cap&&c&&c.type==='isr'&&w.arr.length>=cap)w.lost++;else w.arr.push(e.t);}continue;}   // desde una ISR, lo que no cabe se descarta
+      if(byMark[m]){if(c)out.push({t:Tm(e.t),type:e.type,ctx:e.ctx,detail:byMark[m].name,mark:byMark[m].name});continue;}
+      const w=stByT[m];if(!w||w.ctx!==e.ctx)continue;
+      if(e.type==='MARK_START'){const rel=release(w,e.t);w.job={rel,ix:out.length};out.push({t:Tm(e.t),type:'ACT',ctx:e.ctx,detail:w.t.periodic?'periodo':w.t.waitName||'notificación',rel:Tm(rel)});}
+      else if(w.job){if(e.t>tz){out.push({t:Tm(e.t),type:'JOB',ctx:e.ctx,detail:'fin de trabajo'});w.jobs++;}else out[w.job.ix]=null;w.job=null;w.lastEnd=e.t;}
+      continue;}
+    if(!c||e.type==='MALLOC'||e.type==='FREE')continue;
+    const o=Object.assign({},e,{t:Tm(e.t)});let d=e.detail||'';
+    if(e.type==='RUN')cur=e.ctx;
+    if(e.type==='ISR_ENTER'){o.detail=c.name;(isr[c.name]=isr[c.name]||{n:0,tot:0,max:0,s:0}).s=e.t;}
+    else if(e.type==='ISR_EXIT'){const x=isr[c.name];if(x&&x.s){const v=e.t-x.s;x.n++;x.tot+=v;if(v>x.max)x.max=v;x.s=0;}}
+    else if(e.type==='READY'){if(s){if(cur===e.ctx&&s.t.evwait&&!s.job){o.type='BLOCK';o.detail='esperando '+(s.t.waitName||'bits');s.blocked=true;}else if(s.blocked){s.wake=e.t;s.blocked=false;}}if(cur===e.ctx)cur=null;}
+    else if(e.type==='BLOCK'||e.type==='DELAY'){if(cur===e.ctx)cur=null;if(s)s.blocked=true;
+      if(e.type==='BLOCK'){const mm=/^(mutex|cola) (.+)$/.exec(d);if(mm){const ob=objBy[mm[2]];o.detail=ob&&ob.signal?'esperando '+ob.name:mm[1]+' '+nameOf(mm[2]);}else if(d==='espera'&&s&&!s.job&&s.t.waitName)o.detail='esperando '+s.t.waitName;}}
+    else if(e.type==='TAKE'||e.type==='GIVE'||e.type==='Q_SEND'||e.type==='Q_RECV'){const ob=objBy[d];if(ob&&ob.signal&&e.type==='TAKE')continue;o.detail=nameOf(d);}
+    if(o.prio!=null&&prio[o.prio]!=null){const p=prio[o.prio];if(e.type==='INHERIT')o.detail='prio '+c.prio+' → '+p;else if(e.type==='RESTORE')o.detail='prio → '+p;o.prio=p;}
+    out.push(o);}
+  const tasks={},isrs={};
+  Object.keys(st).forEach(id=>{const s=st[id];let pend=null;
+    if(s.job)pend=s.job.rel;else if(s.t.rel&&s.t.rel.mode==='periodic'){const r=tz+s.k*s.t.T*1000;if(r<endRaw)pend=r;}else if(s.t.rel&&s.t.rel.mode==='thr'){if(s.arr.length>=(s.t.rel.n||1))pend=s.arr[(s.t.rel.n||1)-1];}else if(s.arr.length)pend=s.arr[0];
+    tasks[s.t.name]={jobs:s.jobs,arrivals:s.arrN,lost:s.lost,pendingRel:pend==null?null:Tm(pend)};});
+  Object.keys(isr).forEach(k=>{const x=isr[k];isrs[k]={n:x.n,avg:x.n?x.tot/x.n:0,max:x.max};});
+  return {format:'classbots-trace',version:1,meta:{name:(raw&&raw.meta&&raw.meta.name)||map.name||'Emulador',source:'Emulador · Raspberry Pi Pico emulado (firmware real)',duration:Math.max(1,Math.round(endRaw-tz)),unit:'us',rules:map.rules||[],
+    emulador:{real:true,t0,tz,tasks,isrs,missing:map.tasks.filter(t=>!stByT[t.tname]).map(t=>t.name)}},contexts:ctx,events:out.filter(Boolean)};}
+/* Medido contra calculado. A es el resultado de analyze() del diseño, map el de genEmulador y tr la traza ya convertida;
+   res son los datos sueltos de la corrida ({halted, truncated, serialTruncated}). Devuelve una fila por tarea con su lectura
+   (verdict: match | within | exceeds | miss | few | absent), lo que la corrida reveló (finds) y la tolerancia aplicada. */
+function emuladorCompare(A,map,tr,res){
+  res=res||{};const M=measure(tr),D=traceDerive(tr,null),Li=(tr.meta&&tr.meta.emulador)||{tasks:{},isrs:{}},end=tr.meta.duration,rows=[],finds=[],f=us=>fmt(us);
+  const AR=A.rows.filter(r=>!r.t.p.daemon),isrs=(A.isr||[]).filter(x=>map.isrs.some(i=>i.id===x.i.id));
+  AR.forEach(r=>{const mt=map.tasks.find(x=>x.id===r.t.id),m=M[r.t.name],li=Li.tasks[r.t.name]||{},Dus=r.D*1000,C=r.C*1000;
+    const row={id:r.t.id,name:r.t.name,P:r.P,C:r.C,T:r.T,D:r.D,Rcalc:r.R,ok:r.ok,jobs:m?m.jobs:0,cpuAvg:null,cpuMax:null,Rmax:null,Ravg:null,cpuSt:'',verdict:'absent',text:''};rows.push(row);
+    if(!mt||!m){row.text='No aparece en la traza de la corrida.';return;}
+    const ex=stat(m.exec),rs=stat(m.resp),extra=(mt.extra||0)*1000;
+    row.cpuExp=C*(1+EMU.cpuPct)+(mt.ovhUs||EMU.markUs);
+    // la cota calculada, con lo que cuesta medir: +3.5 % de ticks; las llamadas al RTOS de la propia tarea y de cada trabajo de igual o mayor
+    // prioridad que cabe en R (sus señales y candados más ~100 µs de despertar y volver a esperar); y ~85 µs por interrupción
+    const fin=isFinite(r.R)&&r.R<=Math.max(r.D,1)*50;let nj=1,ni=0,ov=(mt.ovhUs||EMU.markUs)+EMU.jobUs+(mt.cmdUs||0);
+    if(fin){A.rows.forEach(k=>{if(k===r||k.P<r.P||!isFinite(k.T)||!(k.T>0))return;const n=Math.ceil(r.R/k.T-1e-9),mk=map.tasks.find(x=>x.id===k.t.id);nj+=n;ov+=n*(mk?mk.ovhUs+EMU.jobUs+(mk.cmdUs||0):EMU.cmdUs);/* sin entrada en el mapa: la daemon de timers */});isrs.forEach(x=>{if(x.T>0)ni+=Math.ceil(r.R/x.T-1e-9);});}
+    row.cpuTol=Math.max(EMU.tolUs,EMU.tolPct*C)+(fin?(nj-1+ni)*EMU.preUs:0);
+    row.Rbound=fin?(r.R*1000+extra)*(1+EMU.cpuPct)+ov+ni*EMU.isrUs+EMU.tolUs:Infinity;row.extra=mt.extra||0;
+    if(ex){row.cpuAvg=ex.avg;row.cpuMax=ex.max;row.cpuMin=ex.min;row.cpuSt=ex.min>row.cpuExp+row.cpuTol?'alto':ex.avg<C*0.9-EMU.tolUs?'bajo':'ok';}
+    if(rs){row.Rmax=rs.max;row.Ravg=rs.avg;}
+    const pend=li.pendingRel!=null?end-li.pendingRel:0;row.pending=pend>Dus?pend:0;
+    const worst=Math.max(row.Rmax||0,row.pending||0),late=worst>Dus;
+    if(late){row.verdict='miss';row.text=(row.pending>=(row.Rmax||0)?'Plazo incumplido: una activación llevaba '+f(row.pending)+' sin terminar al final de la corrida':'Plazo incumplido: tardó hasta '+f(row.Rmax))+' y el plazo es de '+fms(r.D)+'. '+(r.ok?'El análisis no lo anticipaba.':'El análisis ya lo anticipaba.');}
+    else if(row.jobs<EMU.minJobs){row.verdict='few';row.text=(row.jobs?'Solo '+row.jobs+' activaci'+(row.jobs===1?'ón':'ones'):'Ninguna activación completa')+' en '+f(end)+': no alcanza para juzgar.';}
+    else if(row.Rmax>row.Rbound){row.verdict='exceeds';row.text='Supera la cota calculada: respondió en hasta '+f(row.Rmax)+' y el peor caso calculado es '+f(r.R*1000+extra)+' ('+f(row.Rbound)+' con el margen de medición). Algo bloquea o interfiere más de lo que dice el diseño.';}
+    else if(row.Rmax>=0.9*(r.R*1000+extra)){row.verdict='match';row.text=row.Rmax>(r.R*1000+extra)*1.02?'Coincide dentro del margen de medición: respondió en hasta '+f(row.Rmax)+'; el peor caso calculado es '+f(r.R*1000+extra)+', y '+f(row.Rbound)+' con lo que cuesta medirlo en el Pico emulado.':'Coincide: la respuesta medida ('+f(row.Rmax)+') llega al peor caso calculado ('+f(r.R*1000+extra)+').';}
+    else{row.verdict='within';row.text='Dentro del peor caso: respondió en hasta '+f(row.Rmax)+' y la cota es '+f(r.R*1000+extra)+'.';}
+    if(row.cpuSt==='alto')row.text+=' Gasta más CPU de la declarada: '+f(row.cpuMin)+' como mínimo frente a '+f(C)+'.';
+    if(row.cpuSt==='bajo')row.text+=' Gasta menos CPU de la declarada: '+f(row.cpuAvg)+' en promedio frente a '+f(C)+'.';
+    if(row.extra&&row.verdict!=='miss'&&row.verdict!=='few')row.text+=' La cota incluye la espera de la daemon Tmr Svc, que aplica los bits puestos desde la ISR.';});
+  /* lo que la corrida real reveló y el análisis no decía */
+  if(res.halted)finds.push({st:'fail',title:'El firmware se detuvo a los '+f((res.halted.atMs||0)*1000),text:(res.halted.reason||'Saltó un assert, un panic o un HardFault.')+' La traza llega hasta ahí; revisa la salida serie.'});
+  if(res.truncated)finds.push({st:'warn',title:'La traza se cortó',text:res.truncatedReason||'La corrida superó los 200 000 eventos y se detuvo antes de tiempo: las medidas cubren solo la parte ejecutada.'});
+  (Li.missing||[]).forEach(n=>finds.push({st:'fail',title:'Tarea que no llegó a crearse: '+n,text:'No aparece en la traza: probablemente no hubo memoria para su pila.'}));
+  const un=rows.filter(r=>r.verdict==='miss'&&r.ok),an=rows.filter(r=>r.verdict==='miss'&&!r.ok);
+  if(un.length)finds.push({st:'fail',title:'Plazos incumplidos que el análisis no anticipaba',text:un.map(r=>r.name+' ('+f(Math.max(r.Rmax||0,r.pending||0))+' > '+fms(r.D)+')').join(' · ')+'. El análisis las daba por planificables: revisa bloqueos, esperas mutuas o parámetros que no reflejan el diseño.',ids:un.map(r=>r.id)});
+  if(an.length)finds.push({st:'warn',title:'Plazos incumplidos, como anticipaba el análisis',text:an.map(r=>r.name+' ('+f(Math.max(r.Rmax||0,r.pending||0))+' > '+fms(r.D)+')').join(' · ')+'.',ids:an.map(r=>r.id)});
+  const ex=rows.filter(r=>r.verdict==='exceeds');
+  if(ex.length)finds.push({st:'warn',title:'Respuestas mayores que la cota calculada',text:ex.map(r=>r.name+': '+f(r.Rmax)+' medido, '+f(r.Rcalc*1000+(r.extra||0)*1000)+' calculado').join(' · ')+'.',ids:ex.map(r=>r.id)});
+  // bloqueo por candados: el más largo de cada tarea contra el B del análisis
+  const blk=[];D.C.forEach((c,i)=>{if(c.type!=='task')return;const r=AR.find(x=>x.t.name===c.name);if(!r)return;let mx=0,what='';D.blocked[i].forEach(([s,e,d])=>{if(/^mutex /.test(d)&&e-s>mx){mx=e-s;what=d.slice(6);}});
+    if(mx>r.B*1000*(1+EMU.cpuPct)+150)blk.push({r,mx,what});});
+  if(blk.length)finds.push({st:'warn',title:'Bloqueo más largo que el calculado',text:blk.map(b=>b.r.t.name+' esperó '+f(b.mx)+' por '+b.what+(b.r.B>0?' (calculado: '+fms(b.r.B)+')':' (el análisis no contaba bloqueo)')).join(' · ')+'.',ids:blk.map(b=>b.r.t.id)});
+  const inh={};tr.events.forEach(e=>{if(e.type!=='INHERIT')return;const c=D.C[D.idx[e.ctx]];if(!c)return;const k=c.name+' a prioridad '+e.prio;inh[k]=(inh[k]||0)+1;});
+  if(Object.keys(inh).length)finds.push({st:'info',title:'Herencia de prioridad en acción',text:Object.keys(inh).map(k=>k+' ('+inh[k]+(inh[k]===1?' vez':' veces')+')').join(' · ')+': el dueño de un mutex subió mientras una tarea más prioritaria lo esperaba.'});
+  const merged=map.tasks.filter(t=>{const li=Li.tasks[t.name];return li&&!t.periodic&&li.arrivals-li.jobs>=2&&(!t.rel||t.rel.mode==='merge'||li.lost>0);});
+  if(merged.length)finds.push({st:'warn',title:'Señales que se juntaron o se perdieron',text:merged.map(t=>{const li=Li.tasks[t.name];return t.name+' recibió '+li.arrivals+' señales y completó '+li.jobs+' activaciones';}).join(' · ')+': varias llegaron mientras la tarea seguía ocupada.',ids:merged.map(t=>t.id)});
+  const cpu=rows.filter(r=>r.cpuSt==='alto'||r.cpuSt==='bajo');
+  if(cpu.length)finds.push({st:'warn',title:'CPU medida distinta de la declarada',text:cpu.map(r=>r.name+': '+f(r.cpuAvg)+' en promedio, C = '+fms(r.C)).join(' · ')+'.',ids:cpu.map(r=>r.id)});
+  const iv=map.isrs.map(i=>({i,m:Li.isrs[i.name]})).filter(x=>x.m&&x.m.n);
+  if(iv.length)finds.push({st:'info',title:'Costo real de las interrupciones',text:iv.map(x=>x.i.name+': '+x.m.n+' disparos, '+f(x.m.avg)+' en promedio (WCET declarado '+f(x.i.C*1000)+')').join(' · ')+'. La diferencia es lo que cuesta trazar cada interrupción en el Pico emulado.'});
+  let busy=0;D.C.forEach((c,i)=>{if(c.type!=='idle')D.run[i].forEach(([s,e])=>busy+=e-s);});
+  finds.push({st:'info',title:'Uso de CPU medido',text:(100*busy/end).toFixed(1)+' % en '+f(end)+'; el diseño calcula U = '+(A.U*100).toFixed(1)+' %.'});
+  if(!finds.some(x=>x.st==='fail'||x.st==='warn'))finds.unshift({st:'ok',title:'La corrida real no contradice el análisis',text:'Ningún plazo incumplido ni respuesta por encima de la cota calculada.'});
+  return {rows,finds,
+    tol:'Tolerancia: en el Pico emulado una activación gasta ≈ 1.035 × C + '+EMU.markUs+' µs (el tick de 1 ms y los marcadores), más ~'+EMU.lockUs+' µs por candado y ~'+EMU.outUs+' µs por señal; la CPU se da por buena dentro de ±'+Math.round(EMU.tolPct*100)+' % o '+EMU.tolUs+' µs. La cota calculada se compara con ese 3.5 % aplicado, más las llamadas al RTOS de la propia tarea y de cada trabajo de igual o mayor prioridad que cabe en ella (~'+EMU.jobUs+' µs y sus señales y candados; ~'+EMU.cmdUs+' µs por cada orden que atiende la daemon de timers) y ~'+EMU.isrUs+' µs por interrupción.'};}
+/* Proyecto del emulador de un diseño guardado, en un estado aislado */
+function designEmulador(d,opt){const S=designState(d),C=createCore(S);return C.genEmulador(Object.assign({name:S.cfg.name},opt||{}));}
+
 function createCore(S){
 let uid=100;
 const nid=p=>{let id;do{id=p+(++uid);}while(S.nodes.some(n=>n.id===id)||S.edges.some(e=>e.id===id));return id;};
@@ -1043,7 +1160,231 @@ function genProject(name){
   if(ZEP())return [{name:'src/main.c',lang:'cpp',text:genZephyr()},{name:'prj.conf',lang:'plaintext',text:genZephyrConf()},{name:'CMakeLists.txt',lang:'plaintext',text:genZephyrCMake(name)}];
   return [{name:'main.c',lang:'cpp',text:genFreeRTOS()},{name:'FreeRTOSConfig.h',lang:'cpp',text:genFreeRTOSConfig()}];}
 
-return {isTick,nid,byId,kindOf,outs,ins,daemonNeeded,daemon,genFreeRTOS,genZephyr,genFreeRTOSConfig,genZephyrConf,genZephyrCMake,genProject,zephyrToFreeRTOS,rate,TM,TSRC,Tof,actLabel,analyze,genCode,parseC,layout,derivedSteps,stepsOf,modelOf,syncSteps,stepLabel,lockEdges,outEdges,simulateDesign};
+/* ---------- Emulador: el diseño como firmware real para el Raspberry Pi Pico emulado ----------
+   El emulador (docs/rtos-lab.md de embedded_sim) compila pico-sdk + FreeRTOS y ejecuta el firmware en un Pico emulado.
+   genEmulador arma los archivos del proyecto y la petición de corrida de modo que el firmware reproduzca el modelo
+   temporal del diseño: cada tarea gasta su C con em_spin_us, marca cada activación y espera lo que dice el diagrama.
+   Devuelve {ok, issues:[{st,title,text,ids}], files:[{name,text,lang}], run:{durationMs,name,stimuli,watchPins}, map}.
+   map lleva lo que hace falta para leer la traza (nombres, modo de activación, pines) y el bloque dueño de cada línea. */
+function genEmulador(opt){
+  opt=Object.assign({durMs:0,maxMs:EMU.maxMs,softMs:EMU.softMs,name:''},opt||{});
+  const issues=[],issue=(st,title,text,ids)=>{issues.push({st,title,text,ids:ids||[]});},none=()=>({ok:false,issues,files:[],run:null,map:null});
+  if(ZEP()){issue('fail','Zephyr no corre en el emulador','El emulador compila el diseño con pico-sdk y FreeRTOS para un Raspberry Pi Pico. Cambia el RTOS del proyecto a FreeRTOS para ejecutarlo, o usa el simulador del modelo.');return none();}
+  const A=analyze(),num=v=>{v=+v;return isFinite(v)?v:0;},ms=v=>fms(v);
+  const T=S.nodes.filter(n=>n.kind==='task'&&!n.p.daemon).sort((a,b)=>b.p.prio-a.p.prio),d=daemon(),O=k=>S.nodes.filter(n=>n.kind===k);
+  if(!T.length){issue('fail','El diseño no tiene tareas','Agrega al menos una tarea: sin tareas no hay nada que ejecutar ni que medir.');return none();}
+  const I=S.nodes.filter(n=>n.kind==='isr'&&!isTick(n)).sort((a,b)=>num(a.p.nvic)-num(b.p.nvic)),tickN=S.nodes.find(isTick);
+  /* el circuito del proyecto: ISR enlazadas a una entrada, salidas que maneja el diseño y pines que el circuito ya ocupa */
+  const CB=CIRC&&CIRC.has()&&(S.circuit||S.nodes.some(n=>n.p&&n.p.pin))?CIRC.emuBindings(S,opt.pinMap||CIRC.pinMap(S.circuit)):null;
+  const BIN=CB?CB.inputs:{},BOUT=CB?CB.outputs:{},BPO=CB?CB.periphOut:{},freeP=EMU.pins.filter(g=>!(CB&&CB.used.includes(g)));
+  const maxMs=Math.max(1,Math.floor(num(opt.maxMs)||EMU.maxMs));
+  /* nombres: identificadores de C únicos y nombres de tarea de hasta 15 caracteres ASCII (así salen en la traza) */
+  const usedC=new Set(EMU_RESERVED),usedT=new Set(['IDLE','Tmr Svc','main','arranque']);
+  const uniq=b=>{let s=String(b).replace(/[^A-Za-z0-9_]/g,'_').replace(/^(?=\d)/,'_')||'obj',k=s,i=2;while(usedC.has(k))k=s+'_'+(i++);usedC.add(k);return k;};
+  const ascii=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\x20-\x7E]|["\\]/g,'_');
+  const tnameOf=n=>{let s=ascii(n.name).trim().slice(0,15)||'tarea',k=s,i=2;while(usedT.has(k)){const suf='~'+(i++);k=s.slice(0,15-suf.length)+suf;}usedT.add(k);return k;};
+  const cstr=s=>'"'+String(s).replace(/\\/g,'\\\\').replace(/"/g,'\\"').replace(/[\r\n]+/g,' ').replace(/\?\?/g,'?\\?')+'"';
+  const CN={},H={},FN={};
+  S.nodes.forEach(n=>{if(!n.p.daemon&&n.kind!=='periph'&&n!==tickN)CN[n.id]=uniq(cid(n.name));});
+  T.forEach(t=>{H[t.id]=uniq('h_'+CN[t.id]);FN[t.id]=uniq('tarea_'+CN[t.id]);});I.forEach(i=>FN[i.id]=uniq('isr_'+CN[i.id]));O('timer').forEach(t=>FN[t.id]=uniq('cb_'+CN[t.id]));
+  /* prioridades: FreeRTOS del emulador tiene 8 niveles; 0 es de IDLE y 7 queda para la tarea de arranque */
+  const lv=[...new Set(T.map(t=>num(t.p.prio)).concat(d?[num(d.p.prio)]:[]))].sort((a,b)=>a-b),same=lv.every(p=>Number.isInteger(p)&&p>=1&&p<=6);
+  if(lv.length>6)issue('fail','Demasiados niveles de prioridad','El diseño usa '+lv.length+' prioridades distintas y el FreeRTOS del emulador tiene 8 niveles (0 a 7), con el 0 para IDLE y el 7 para el arranque: caben 6. Agrupa tareas en un mismo nivel.',T.map(t=>t.id));
+  const fp=p=>same?num(p):lv.indexOf(num(p))+1;
+  if(!same&&lv.length<=6)issue('info','Prioridades reasignadas','El emulador admite prioridades de 1 a 6. Se conserva el orden: '+lv.map(p=>p+' → '+fp(p)).join(', ')+'.',[]);
+  if(num(S.cfg.tick)!==1)issue('warn','El tick del emulador es de 1 ms','El diseño usa un tick de '+ms(num(S.cfg.tick))+' y el FreeRTOS del emulador lo fija en 1 ms (configTICK_RATE_HZ = 1000): los retardos y la espera al tick de una ISR sin yield se miden con 1 ms.',[]);
+  /* activación de cada tarea */
+  const consumers=o=>S.edges.filter(e=>e.from===o.id).map(e=>byId(e.to)).filter(n=>n&&n.kind==='task'&&!n.p.daemon);
+  const chunkOf=b=>Math.max(1,Math.round(num(b.p.chunk)||1)),thrOf=b=>Math.max(1,Math.round(trig(b)))*chunkOf(b);
+  const bitsOf=g=>{const b=S.edges.filter(e=>e.to===g.id&&e.bits&&/^(0x[0-9a-f]+|\d+)$/i.test(String(e.bits).trim())).map(e=>String(e.bits).trim());return b.length?[...new Set(b)].join(' | '):'0x01';};
+  const bitOf=e=>e.bits&&/^(0x[0-9a-f]+|\d+)$/i.test(String(e.bits).trim())?String(e.bits).trim():'0x01';
+  const TI={};
+  T.forEach(t=>{const a=ins(t),per=actLabel(t)==='periodic',ks=a.map(x=>kindOf(x.e)),st=stepsOf(t).slice(1),info={id:t.id,name:t.name,tname:tnameOf(t),prio:num(t.p.prio),fprio:fp(t.p.prio),periodic:per,T:per?num(t.p.T):TM[t.id],C:num(t.p.C),extra:0,
+      ovhUs:EMU.markUs+EMU.lockUs*st.filter(s=>s.k==='lock').length+EMU.outUs*st.filter(s=>s.k==='out').length+60*st.filter(s=>s.k==='print').length+(per?EMU.drainUs*a.length:0),
+      cmdUs:d&&num(d.p.prio)>=num(t.p.prio)?EMU.cmdUs*st.filter(s=>{const e=s.k==='out'&&S.edges.find(x=>x.id===s.e);return e&&kindOf(e)==='start';}).length:0};TI[t.id]=info;
+    if(per){info.rel={mode:'periodic'};info.wait=null;
+      if(!(Number.isInteger(info.T)&&info.T>=1))issue('fail','Periodo que el emulador no puede marcar: '+t.name,'T = '+ms(info.T)+'. El FreeRTOS del emulador tiene un tick de 1 ms y vTaskDelayUntil solo admite periodos enteros de 1 ms o más.',[t.id]);return;}
+    const allN=ks.every(k=>k==='notify'||k==='callback');
+    if(allN){info.rel=a.some(x=>kindOf(x.e)==='notify'&&x.e.mode==='count')?{mode:'fifo',cap:0}:{mode:'merge'};info.wait={k:'notify'};return;}
+    if(a.length>1){issue('fail','Varias fuentes de activación distintas: '+t.name,'Espera a la vez '+a.map(x=>x.n.name+' ('+EK[kindOf(x.e)].label+')').join(' y ')+'. El FreeRTOS del emulador no tiene conjuntos de colas (configUSE_QUEUE_SETS = 0), así que una tarea solo puede bloquearse en un objeto: deja una fuente, o combínalas en una cola o en notificaciones.',[t.id]);info.rel={mode:'merge'};info.wait={k:'none'};return;}
+    const o=a[0].n,k=ks[0];info.wait={k,o:o.id};
+    if(k==='recv')info.rel={mode:'fifo',cap:Math.max(1,Math.round(num(o.p.len)||1))};
+    else if(k==='take')info.rel=o.p.type==='counting'?{mode:'fifo',cap:Math.max(1,Math.round(num(o.p.max)||1))}:{mode:'merge'};
+    else if(k==='read')info.rel={mode:'thr',n:Math.max(1,Math.round(trig(o)))};
+    else{info.rel={mode:'merge'};if(d&&S.edges.some(e=>e.to===o.id&&(byId(e.from)||{}).kind==='isr'))info.extra=num(A.R[d.id]);}});
+  /* objetos */
+  O('sbuf').forEach(b=>{const size=Math.round(num(b.p.size)||64);if(thrOf(b)>size||(b.p.type==='message'&&chunkOf(b)+4>size))issue('fail','Buffer más pequeño que su nivel de disparo: '+b.name,'Tiene '+size+' B y el lector espera '+thrOf(b)+' B'+(b.p.type==='message'?' (cada mensaje ocupa además 4 B de cabecera)':'')+': nunca despertaría. Agranda el buffer o baja el nivel de disparo.',[b.id]);});
+  O('timer').forEach(t=>{if(!(Number.isInteger(num(t.p.T))&&num(t.p.T)>=1))issue('fail','Periodo que el emulador no puede marcar: '+t.name,'El timer tiene T = '+ms(num(t.p.T))+' y con el tick de 1 ms solo caben periodos enteros de 1 ms o más.',[t.id]);});
+  /* ISR: cada una cuesta su C más la instrumentación de la traza (hasta ~85 µs medidos en el Pico emulado) */
+  let isrLoad=0,isrOvh=0;
+  I.forEach(i=>{const Ti=num(i.p.T),C=num(i.p.C);if(!(Ti>0)){issue('fail','ISR sin interarribo: '+i.name,'Hace falta un interarribo mínimo mayor que cero para generar sus disparos.',[i.id]);return;}
+    const load=(C*1000+EMU.isrUs)/(Ti*1000);isrLoad+=load;isrOvh+=EMU.isrUs/(Ti*1000);
+    if(load>0.5)issue('fail','ISR demasiado frecuente para el Pico emulado: '+i.name,'Se dispara cada '+ms(Ti)+'. En el emulador cada interrupción trazada cuesta unos '+EMU.isrUs+' µs además de su WCET, así que ocuparía el '+Math.round(load*100)+' % de la CPU y el resto del diseño no correría como se diseñó. Sube el interarribo (por ejemplo, una interrupción por ráfaga en vez de una por byte) o usa el simulador del modelo.',[i.id]);});
+  if(isrLoad>0.7&&!issues.some(x=>/^ISR demasiado frecuente/.test(x.title)))issue('fail','Las ISR saturan el Pico emulado','Entre todas ocuparían el '+Math.round(isrLoad*100)+' % de la CPU contando los ~'+EMU.isrUs+' µs que cuesta trazar cada interrupción en el emulador.',I.map(i=>i.id));
+  else if(isrOvh>0.03&&isrLoad<=0.7)issue('warn','Las ISR pesan más en la corrida real','Trazar cada interrupción cuesta unos '+EMU.isrUs+' µs en el Pico emulado: con estos interarribos son '+(isrOvh*100).toFixed(1)+' % de CPU que el diseño no cuenta. Los tiempos medidos saldrán algo mayores.',I.map(i=>i.id));
+  if(tickN&&num(tickN.p.T)!==1)issue('warn','El tick del emulador es de 1 ms',tickN.name+' declara '+ms(num(tickN.p.T))+'; en el firmware el tick lo pone el kernel cada 1 ms.',[tickN.id]);
+  if(I.some(i=>num(i.p.nvic)<num(S.cfg.maxSys)&&S.edges.some(e=>e.from===i.id&&kindOf(e)&&kindOf(e)!=='use')))issue('info','configMAX_SYSCALL_INTERRUPT_PRIORITY no existe en el Pico','El Cortex-M0+ del Pico no tiene ese límite: una ISR más urgente que configMAX_SYSCALL que llama al RTOS funciona aquí, pero fallaría en un Cortex-M3 o superior. El análisis lo sigue marcando.',[]);
+  if(I.length>1)issue('info','Las ISR no se anidan en el Pico','Todas las interrupciones de GPIO comparten una línea: se atienden una tras otra, por orden de urgencia, como en el simulador del modelo.',[]);
+  const noHw=O('periph').filter(p=>!EMU.hw.includes(hwType(p)));
+  if(O('periph').length)issue('info','Los periféricos no se emulan','El firmware del emulador no toca el hardware: de cada periférico cuenta el tiempo de las secciones críticas, que sí se reproduce con em_spin_us.'+(noHw.length?' Sin equivalente en el Pico emulado: '+noHw.map(p=>p.name+' ('+HW[hwType(p)].label.split(' (')[0]+')').join(', ')+'.':''),[]);
+  /* memoria: pilas y objetos salen de un heap de 64 KB */
+  const stackOf=t=>Math.max(stepsOf(t).some(s=>s.k==='print')?512:256,Math.round(num(t.p.stack)||256));
+  const needArr=!!(d||I.length||O('timer').some(t=>t.p.auto));
+  let heap=(256+1024)*4+2*160+(needArr?256*4+160:0);T.forEach(t=>heap+=stackOf(t)*4+160);O('queue').forEach(q=>heap+=Math.max(1,num(q.p.len))*Math.max(1,num(q.p.size))+96);O('sbuf').forEach(b=>heap+=num(b.p.size)+64);heap+=(O('sem').length+O('mutex').length)*96+O('evgroup').length*48+O('timer').length*64;
+  if(heap>EMU.heap)issue('fail','El diseño no cabe en la memoria del emulador','Pilas y objetos suman unos '+Math.ceil(heap/1024)+' KB y el heap del FreeRTOS del emulador es de 64 KB (configTOTAL_HEAP_SIZE). Reduce las pilas (van en palabras de 4 B) o las colas.',T.filter(t=>stackOf(t)>1024).map(t=>t.id));
+  /* duración: varias activaciones de la tarea más lenta y, si cabe, hiperperiodos completos */
+  const perT=T.filter(t=>TI[t.id].periodic).map(t=>TI[t.id].T).filter(x=>Number.isInteger(x)&&x>=1),allT=T.map(t=>TM[t.id]).filter(x=>isFinite(x)&&x>0),Tmax=allT.length?Math.max(...allT):100;
+  const gcd=(a,b)=>b?gcd(b,a%b):a,hyper=perT.reduce((h,x)=>h&&h<=1e6?h/gcd(h,x)*x:0,1),lead=Math.max(10,Math.ceil(4+0.2*(T.length+S.nodes.length))+EMU.origin+3);
+  let dur=Math.round(num(opt.durMs));const auto=!(dur>0),soft=Math.max(100,num(opt.softMs)||EMU.softMs);
+  if(auto){dur=Math.min(soft,Math.max(100,Math.ceil(5*Tmax)));if(perT.length&&hyper>=1&&hyper<=soft)dur=Math.min(Math.floor(soft/hyper)*hyper,Math.ceil(Math.max(dur,hyper)/hyper)*hyper);dur=Math.max(dur,Math.ceil(Math.min(3*Tmax,maxMs)));}
+  if(lead+dur>maxMs){if(!auto)issue('warn','Duración recortada al límite del servidor','Se pidieron '+dur+' ms y el servidor del emulador admite corridas de hasta '+maxMs+' ms emulados (contando '+lead+' ms de arranque).',[]);dur=Math.max(1,maxMs-lead);}
+  let evRate=0;T.forEach(t=>{const Tt=TM[t.id];if(isFinite(Tt)&&Tt>0)evRate+=(8+2*stepsOf(t).filter(s=>s.k==='lock'||s.k==='out').length)/Tt;});I.forEach(i=>{if(num(i.p.T)>0)evRate+=5/num(i.p.T);});
+  if(evRate*dur>EMU.evMax){const cut=Math.max(20,Math.floor(EMU.evMax/evRate));issue('warn','Corrida acortada por el tamaño de la traza','El emulador guarda hasta 200 000 eventos por corrida y este diseño produce unos '+Math.round(evRate*1000)+' por segundo: se ejecutan '+cut+' ms en vez de '+dur+' ms.',[]);dur=cut;}
+  T.forEach(t=>{const Tt=TM[t.id];if(!isFinite(Tt))issue('info','Nada activa a '+t.name,'Ninguna fuente la despierta en el diseño: en la corrida no tendrá activaciones.',[t.id]);else if(dur/Tt<EMU.minJobs)issue('warn','Pocas activaciones: '+t.name,'Se activa cada '+ms(Tt)+' y la corrida dura '+dur+' ms: no habrá las '+EMU.minJobs+' activaciones que hacen falta para juzgarla.'+(lead+dur<maxMs&&!auto?' Sube la duración (hasta '+(maxMs-lead)+' ms).':' El servidor no admite corridas más largas.'),[t.id]);});
+  const total=lead+dur;
+  /* ISR: pin GPIO con estímulos mientras quepan en los 256 de una corrida; si no, una alarma de hardware del Pico */
+  /* una ISR enlazada a un pulsador con flanco definido recibe dos estímulos por disparo (presionar y soltar); las demás, uno por flanco */
+  const pairs=i=>!!BIN[i.id]&&(BIN[i.id].edge==='falling'||BIN[i.id].edge==='rising');
+  const stimN=i=>Math.floor((total-lead)/num(i.p.T))+1,cost=i=>stimN(i)*(pairs(i)?2:1),gp=new Set();let left=EMU.stimMax,pinsLeft=freeP.length;
+  I.filter(i=>num(i.p.T)>0&&BIN[i.id]).sort((a,b)=>cost(a)-cost(b)).forEach(i=>{const n=cost(i);if(n<=left){left-=n;gp.add(i.id);}});   // primero las del circuito, en su pin
+  I.filter(i=>num(i.p.T)>0&&!BIN[i.id]).sort((a,b)=>stimN(a)-stimN(b)).forEach(i=>{const n=stimN(i);if(n<=left&&pinsLeft>0){left-=n;pinsLeft--;gp.add(i.id);}});
+  const II={},stimuli=[];let pk=0,ak=0;
+  I.forEach(i=>{const gpio=gp.has(i.id),Ti=num(i.p.T),b=gpio?BIN[i.id]:null,info={id:i.id,name:i.name,T:Ti,C:num(i.p.C),nvic:num(i.p.nvic),E:num(i.p.E),driver:gpio?'gpio':'alarm',num:gpio?(b?b.gpio:freeP[pk++]):100+(ak++),mark:null,debounce:Math.max(0,num(i.p.debounce))};II[i.id]=info;
+    if(b){info.bound=b;info.edge=b.edge;info.pull=b.pull;}
+    if(gpio){info.pin=info.num;
+      if(b&&pairs(i)){const press=b.activeLevel!=='low',hold=Math.max(0.05,Math.min(Ti/2,20));info.hold=hold;
+        for(let k=0,t=lead;t<=total+1e-9;k++,t=lead+k*Ti){stimuli.push({atMs:Math.round(t*1000)/1000,pin:info.pin,value:press});if(t+hold<=total)stimuli.push({atMs:Math.round((t+hold)*1000)/1000,pin:info.pin,value:!press});}}
+      else for(let k=0,t=lead;t<=total+1e-9;k++,t=lead+k*Ti)stimuli.push({atMs:Math.round(t*1000)/1000,pin:info.pin,value:k%2===0});
+      if(info.debounce>0&&info.debounce>=Ti)issue('warn','Antirrebote más largo que el interarribo: '+i.name,'La ISR ignora los flancos que llegan antes de '+ms(info.debounce)+' y su interarribo mínimo es '+ms(Ti)+': en la corrida se perderán disparos. Baja el antirrebote o sube el interarribo.',[i.id]);}
+    else if(Ti>0)issue(BIN[i.id]?'warn':'info','ISR generada con una alarma: '+i.name,(BIN[i.id]?'Está enlazada a '+BIN[i.id].pin+' en el circuito, pero sus '+cost(i)+' estímulos no caben en los '+EMU.stimMax+' que el emulador admite por corrida':pinsLeft>0||stimN(i)>EMU.stimMax?'Sus '+stimN(i)+' disparos no caben en los '+EMU.stimMax+' estímulos que el emulador admite por corrida':'No quedan pines libres')+': la dispara una alarma de hardware del Pico cada '+ms(Ti)+' en vez de un pin GPIO.',[i.id]);});
+  if(ak>EMU.alarms)issue('fail','Más ISR de las que caben en el Pico','El diseño tiene '+I.length+' ISR. El Pico del emulador tiene '+EMU.pins.length+' pines libres para interrupciones externas (GP2–GP7 y GP10–GP22) y '+EMU.alarms+' alarmas para las que no caben en pines: sobran '+(ak-EMU.alarms)+'.',I.map(i=>i.id));
+  stimuli.sort((a,b)=>a.atMs-b.atMs||a.pin-b.pin);
+  const srcTxt=i=>{const x=II[i.id];if(x.driver!=='gpio')return 'alarma';if(x.bound)return 'GP'+x.pin+' ('+x.bound.part+' en el circuito'+(CIRC&&CIRC.EDGE[x.edge]?', '+CIRC.EDGE[x.edge]:'')+')';return 'GP'+x.pin+(CB?' (pin libre elegido)':'');};
+  if(I.length)issue('info','De dónde salen las interrupciones','Cada ISR se dispara desde un pin GPIO con estímulos a su interarribo mínimo'+(ak?' (o desde una alarma)':'')+', no desde el periférico original: '+I.map(i=>i.name+' → '+srcTxt(i)).join(', ')+'.'+(I.some(i=>II[i.id].bound&&pairs(i))?' En los pines del circuito cada disparo es presionar y soltar la pieza.':''),[]);
+  /* salidas del circuito que maneja el diseño: el LED (o zumbador) de una tarea se activa mientras la tarea trabaja; el de un periférico, mientras se usa */
+  const OUTS={};const outOf=(x,who)=>{const k=x.gpio;(OUTS[k]=OUTS[k]||{gpio:k,pin:x.pin,part:x.part,activeLevel:x.activeLevel,kind:x.kind,ids:[]}).ids.push(who);};
+  T.forEach(t=>{if(BOUT[t.id])outOf(BOUT[t.id],t.id);});O('periph').forEach(p=>{if(BPO[p.id])outOf(BPO[p.id],p.id);});
+  const lv1=x=>x.activeLevel==='low'?0:1,on=x=>'gpio_put('+x.gpio+', '+lv1(x)+');',off=x=>'gpio_put('+x.gpio+', '+(1-lv1(x))+');';
+  const protects=m=>O('periph').filter(p=>BPO[p.id]&&S.edges.some(e=>e.from===m.id&&e.to===p.id)).map(p=>BPO[p.id]);
+  const directOut=t=>O('periph').filter(p=>BPO[p.id]&&S.edges.some(e=>e.from===t.id&&e.to===p.id)).map(p=>BPO[p.id]);
+  if(Object.keys(OUTS).length)issue('info','Salidas del circuito en la corrida','El firmware maneja los pines que el diseño tiene enlazados: '+Object.values(OUTS).map(x=>x.part+' (GP'+x.gpio+') con '+x.ids.map(id=>byId(id).name).join(' y ')).join('; ')+'. Cada tarea activa su salida mientras trabaja y cada periférico mientras alguien lo usa: la corrida deja esos flancos en el registro de GPIO y el circuito los repite.',Object.values(OUTS).reduce((a,x)=>a.concat(x.ids),[]));
+  /* marcadores de extremo a extremo: de la ISR con plazo a la tarea que la atiende */
+  const eStop={};I.forEach((i,ix)=>{const outsI=S.edges.filter(e=>e.from===i.id&&kindOf(e)&&kindOf(e)!=='use');if(!(num(i.p.E)>0)||!outsI.length)return;II[i.id].mark='E:'+ix;
+    outsI.forEach(e=>{const k=kindOf(e),to=byId(e.to);(k==='notify'?[to]:k==='start'?[]:consumers(to)).forEach(t=>{if(TI[t.id]&&!TI[t.id].periodic)(eStop[t.id]=eStop[t.id]||new Set()).add('E:'+ix);});});});
+  /* ---- main.c ---- */
+  const L=[],own=[],put=(s,id)=>{String(s).split('\n').forEach(x=>{L.push(x);own.push(id||null);});};
+  const relMarks=(k,to)=>(k==='notify'||k==='callback'?[to]:['send','give','write','setbits'].includes(k)?consumers(to):[]).filter(n=>TI[n.id]&&!TI[n.id].periodic).map(n=>'em_mark_start("R:'+TI[n.id].tname+'");');
+  const sig=(e,isr)=>{const k=kindOf(e),to=byId(e.to),nm=CN[to.id];
+    if(k==='notify')return isr?'vTaskNotifyGiveFromISR('+H[to.id]+', &woken);':'xTaskNotifyGive('+H[to.id]+');';
+    if(k==='send')return isr?'xQueueSendFromISR('+nm+', em_dato, &woken);':'xQueueSend('+nm+', em_dato, portMAX_DELAY);';
+    if(k==='give')return isr?'xSemaphoreGiveFromISR('+nm+', &woken);':'xSemaphoreGive('+nm+');';
+    if(k==='setbits')return isr?'xEventGroupSetBitsFromISR('+nm+', '+bitOf(e)+', &woken);   /* lo aplica la daemon */':'xEventGroupSetBits('+nm+', '+bitOf(e)+');';
+    if(k==='write'){const fn=to.p.type==='message'?'xMessageBufferSend':'xStreamBufferSend';return isr?fn+'FromISR('+nm+', em_dato, '+chunkOf(to)+', &woken);':fn+'('+nm+', em_dato, '+chunkOf(to)+', portMAX_DELAY);';}
+    if(k==='start')return isr?'xTimerStartFromISR('+nm+', &woken);':'xTimerStart('+nm+', 0);';return '';};
+  const spin=C=>{const us=Math.min(34000000,Math.round(num(C)*1000));return us>0?'em_spin_us('+us+');':'';};
+  const name=String(opt.name||S.cfg.name||'Mi firmware').replace(/[\r\n]+/g,' ').trim().slice(0,80)||'Mi firmware';
+  const datoN=Math.max(1,...O('queue').map(q=>Math.round(num(q.p.size)||1)),...O('sbuf').map(chunkOf));
+  put('/* Generado por RTOS Lab para el emulador: '+name.replace(/\*\//g,'* /')+'\n * Raspberry Pi Pico emulado · pico-sdk + FreeRTOS. Reproduce el modelo temporal del diseño:\n * cada tarea gasta su tiempo de cómputo con em_spin_us y marca cada activación con su nombre.\n * No lo edites a mano: se vuelve a generar desde el diagrama. */');
+  put('#include <stdio.h>\n#include "FreeRTOS.h"\n#include "task.h"\n#include "queue.h"\n#include "semphr.h"');
+  if(O('evgroup').length)put('#include "event_groups.h"');if(O('sbuf').length)put('#include "stream_buffer.h"\n#include "message_buffer.h"');if(O('timer').length||d)put('#include "timers.h"');
+  put('#include "emulador.h"\n');
+  put('#define EM_ORIGEN '+EMU.origin+'   /* ticks de arranque: en el tick 1 + EM_ORIGEN se liberan todas las tareas periódicas a la vez (instante crítico) */\n');
+  put('/* Un manejador global por objeto: su nombre es el que aparece en la traza. */');
+  O('queue').forEach(q=>put('static QueueHandle_t '+CN[q.id]+';   /* cola · '+Math.max(1,Math.round(num(q.p.len)||1))+' × '+Math.max(1,Math.round(num(q.p.size)||1))+' B */',q.id));
+  O('sem').forEach(s=>put('static SemaphoreHandle_t '+CN[s.id]+';   /* señal '+(s.p.type==='counting'?'contador, máx '+Math.max(1,Math.round(num(s.p.max)||1)):'binaria')+' */',s.id));
+  O('mutex').forEach(m=>put('static SemaphoreHandle_t '+CN[m.id]+';   /* candado: '+(m.p.type==='mutex'?'mutex con herencia de prioridad':'semáforo binario, sin herencia')+' */',m.id));
+  O('evgroup').forEach(g=>put('static EventGroupHandle_t '+CN[g.id]+';',g.id));
+  O('sbuf').forEach(b=>put('static '+(b.p.type==='message'?'MessageBufferHandle_t':'StreamBufferHandle_t')+' '+CN[b.id]+';   /* '+Math.round(num(b.p.size)||64)+' B · despierta al lector con '+thrOf(b)+' B */',b.id));
+  O('timer').forEach(t=>put('static TimerHandle_t '+CN[t.id]+';',t.id));
+  T.forEach(t=>put('static TaskHandle_t '+H[t.id]+';',t.id));
+  if(O('queue').length||O('sbuf').length)put('static const uint8_t em_dato['+datoN+'];   /* contenido de relleno de colas y buffers */');
+  put('');
+  put('static void em_ok(int ok, const char *que)\n{\n    if (!ok) panic("RTOS Lab: no hay memoria para %s", que);\n}\n');
+  O('timer').forEach(t=>{put('/* '+t.name+': callback del timer de software (corre en la daemon Tmr Svc) */\nstatic void '+FN[t.id]+'(TimerHandle_t xTimer)\n{\n    (void)xTimer;',t.id);
+    if(d&&spin(d.p.C))put('    '+spin(d.p.C)+'   /* C de la daemon */',t.id);
+    outs(t,'callback').forEach(x=>{relMarks('callback',x.n).forEach(m=>put('    '+m,t.id));put('    xTaskNotifyGive('+H[x.n.id]+');',t.id);});put('}\n',t.id);});
+  I.forEach(i=>{const ii=II[i.id],outsI=S.edges.filter(e=>e.from===i.id&&kindOf(e)&&kindOf(e)!=='use');
+    put('/* '+i.name+': '+(ii.driver==='gpio'?'interrupción del pin GP'+ii.pin+(ii.bound?' ('+ii.bound.part+' en el circuito, '+({falling:'flanco de bajada',rising:'flanco de subida'}[ii.edge]||'un disparo por flanco')+')':' (un disparo por flanco)'):'alarma de hardware cada '+Math.max(20,Math.round(ii.T*1000))+' µs')+' · WCET '+ms(ii.C)+' */\nstatic void '+FN[i.id]+'(void)\n{\n    BaseType_t woken = pdFALSE;',i.id);
+    if(ii.debounce>0)put('    static uint32_t ultimo = 0;   /* antirrebote: '+ms(ii.debounce)+' */\n    uint32_t ahora = time_us_32();\n    if (ultimo != 0 && ahora - ultimo < '+Math.round(ii.debounce*1000)+'u) return;\n    ultimo = ahora;',i.id);
+    put('    em_isr_enter('+ii.num+');',i.id);
+    if(spin(ii.C))put('    '+spin(ii.C),i.id);if(ii.mark)put('    em_mark_start("'+ii.mark+'");   /* plazo de extremo a extremo: '+ms(ii.E)+' */',i.id);
+    outsI.forEach(e=>{relMarks(kindOf(e),byId(e.to)).forEach(m=>put('    '+m,i.id));put('    '+sig(e,true),i.id);});
+    put('    em_isr_exit('+ii.num+');\n    '+(i.p.yield?'portYIELD_FROM_ISR(woken);':'(void)woken;   /* sin portYIELD_FROM_ISR: la tarea despertada espera al siguiente tick */')+'\n}\n',i.id);
+    if(ii.driver==='alarm'){ii.fn=uniq('alarma_'+CN[i.id]);ii.rt=uniq('rt_'+CN[i.id]);put('static repeating_timer_t '+ii.rt+';\nstatic bool '+ii.fn+'(repeating_timer_t *rt)\n{\n    (void)rt;\n    '+FN[i.id]+'();\n    return true;\n}\n',i.id);}});
+  const GP=I.filter(i=>II[i.id].driver==='gpio');
+  if(GP.length){put('/* El Pico tiene una sola interrupción para todos los pines: se reparte por número de GPIO. */\nstatic void em_gpio_irq(uint gpio, uint32_t events)\n{\n    (void)events;\n    switch (gpio) {');GP.forEach(i=>put('    case '+II[i.id].pin+': '+FN[i.id]+'(); break;',i.id));put('    default: break;\n    }\n}\n');}
+  T.forEach(t=>{const ti=TI[t.id],a=ins(t),w=ti.wait,mk=cstr(ti.tname);
+    put('/* '+t.name+': prioridad '+ti.fprio+(ti.fprio!==ti.prio?' (en el diseño, '+ti.prio+')':'')+' · '+(ti.periodic?'periódica, T '+ms(ti.T):'por eventos, T '+ms(TM[t.id]))+' · C '+ms(ti.C)+' */\nstatic void '+FN[t.id]+'(void *arg)\n{\n    (void)arg;',t.id);
+    a.forEach(x=>{const k=kindOf(x.e);if(k==='recv')put('    static uint8_t dato_'+CN[x.n.id]+'['+Math.max(1,Math.round(num(x.n.p.size)||1))+'];',t.id);if(k==='read')put('    static uint8_t buf_'+CN[x.n.id]+'['+Math.max(1,Math.round(num(x.n.p.size)||64))+'];',t.id);});
+    if(ti.periodic)put('    TickType_t wake = 1;\n    vTaskDelayUntil(&wake, EM_ORIGEN);   /* origen común a todas las tareas */',t.id);
+    put('    for (;;) {',t.id);
+    if(ti.periodic){put('        em_mark_start('+mk+');',t.id);
+      a.forEach(x=>{const k=kindOf(x.e),nm=CN[x.n.id];   // periódica con entradas: las vacía sin esperar
+        if(k==='recv')put('        while (xQueueReceive('+nm+', dato_'+nm+', 0) == pdPASS) { }',t.id);
+        if(k==='read')put('        (void)'+(x.n.p.type==='message'?'xMessageBufferReceive':'xStreamBufferReceive')+'('+nm+', buf_'+nm+', sizeof buf_'+nm+', 0);',t.id);
+        if(k==='take')put('        while (xSemaphoreTake('+nm+', 0) == pdPASS) { }',t.id);
+        if(k==='waitbits')put('        (void)xEventGroupWaitBits('+nm+', '+bitsOf(x.n)+', pdTRUE, pdFALSE, 0);',t.id);});
+      if(a.some(x=>['notify','callback'].includes(kindOf(x.e))))put('        (void)ulTaskNotifyTake(pdTRUE, 0);',t.id);}
+    else{const o=w.o&&byId(w.o),nm=o&&CN[o.id];
+      if(w.k==='notify')put('        ulTaskNotifyTake('+(ti.rel.mode==='fifo'?'pdFALSE':'pdTRUE')+', portMAX_DELAY);',t.id);
+      else if(w.k==='recv')put('        xQueueReceive('+nm+', dato_'+nm+', portMAX_DELAY);',t.id);
+      else if(w.k==='take')put('        xSemaphoreTake('+nm+', portMAX_DELAY);',t.id);
+      else if(w.k==='waitbits')put('        (void)xEventGroupWaitBits('+nm+', '+bitsOf(o)+', pdTRUE, pdFALSE, portMAX_DELAY);',t.id);
+      else if(w.k==='read')put('        { size_t n = 0;   /* junta el nivel de disparo: '+thrOf(o)+' B */\n          while (n < '+thrOf(o)+') n += '+(o.p.type==='message'?'xMessageBufferReceive':'xStreamBufferReceive')+'('+nm+', buf_'+nm+', sizeof buf_'+nm+', portMAX_DELAY); }',t.id);
+      else put('        vTaskSuspend(NULL);',t.id);
+      put('        em_mark_start('+mk+');',t.id);}
+    const myOut=(BOUT[t.id]?[BOUT[t.id]]:[]).concat(directOut(t));
+    myOut.forEach(x=>put('        '+on(x)+'   /* '+x.part+' activo mientras '+t.name.replace(/\*\//g,'* /')+' trabaja */',t.id));
+    let dep=0;const ind=()=>'        '+'    '.repeat(dep);
+    stepsOf(t).slice(1).forEach(st=>{
+      if(st.k==='run'){if(spin(st.C))put(ind()+spin(st.C),t.id);}
+      else if(st.k==='lock'){const m=byId(st.m);if(!m)return;put(ind()+'xSemaphoreTake('+CN[m.id]+', portMAX_DELAY);',t.id);dep++;protects(m).forEach(x=>put(ind()+on(x)+'   /* '+x.part+': '+m.name.replace(/\*\//g,'* /')+' tomado */',t.id));}
+      else if(st.k==='unlock'){const m=byId(st.m);if(!m)return;protects(m).forEach(x=>put(ind()+off(x),t.id));dep=Math.max(0,dep-1);put(ind()+'xSemaphoreGive('+CN[m.id]+');',t.id);}
+      else if(st.k==='print')put(ind()+'puts('+cstr(st.text||'')+');',t.id);
+      else if(st.k==='out'){const e=S.edges.find(x=>x.id===st.e);if(!e||!byId(e.to)||!kindOf(e))return;relMarks(kindOf(e),byId(e.to)).forEach(m=>put(ind()+m,t.id));put(ind()+sig(e,false),t.id);}});
+    myOut.forEach(x=>put('        '+off(x),t.id));
+    [...(eStop[t.id]||[])].forEach(m=>put('        em_mark_stop("'+m+'");',t.id));
+    put('        em_mark_stop('+mk+');',t.id);
+    if(ti.periodic)put('        vTaskDelayUntil(&wake, pdMS_TO_TICKS('+ti.T+'));',t.id);
+    put('    }\n}\n',t.id);});
+  if(needArr){put('/* Arranque: deja la daemon con la prioridad del diseño, habilita las interrupciones un tick antes del origen\n * y arranca los timers periódicos justo en el origen. Después se borra. */\nstatic void em_arranque(void *arg)\n{\n    TickType_t wake = 1;\n    (void)arg;');
+    if(d)put('    vTaskPrioritySet(xTimerGetTimerDaemonTaskHandle(), '+fp(d.p.prio)+');   /* configTIMER_TASK_PRIORITY del diseño */',d.id);
+    put('    vTaskDelayUntil(&wake, EM_ORIGEN - 1);');
+    const edgeC=i=>({falling:'GPIO_IRQ_EDGE_FALL',rising:'GPIO_IRQ_EDGE_RISE'}[II[i.id].bound&&II[i.id].edge]||'GPIO_IRQ_EDGE_RISE | GPIO_IRQ_EDGE_FALL');
+    GP.forEach((i,k)=>put('    '+(k?'gpio_set_irq_enabled('+II[i.id].pin+', '+edgeC(i)+', true);':'gpio_set_irq_enabled_with_callback('+II[i.id].pin+', '+edgeC(i)+', true, em_gpio_irq);'),i.id));
+    I.filter(i=>II[i.id].driver==='alarm').forEach(i=>put('    add_repeating_timer_us(-'+Math.max(20,Math.round(II[i.id].T*1000))+', '+II[i.id].fn+', NULL, &'+II[i.id].rt+');',i.id));
+    if(O('timer').some(t=>t.p.auto))put('    vTaskDelayUntil(&wake, 1);   /* origen: los timers periódicos arrancan con las tareas */');
+    O('timer').filter(t=>t.p.auto).forEach(t=>put('    xTimerStart('+CN[t.id]+', 0);',t.id));
+    put('    vTaskDelete(NULL);\n}\n');}
+  put('int main(void)\n{\n    stdio_init_all();\n    puts('+cstr('RTOS Lab: '+name+' · '+T.length+' tarea'+(T.length===1?'':'s')+', '+I.length+' ISR')+');');
+  O('queue').forEach(q=>put('    '+CN[q.id]+' = xQueueCreate('+Math.max(1,Math.round(num(q.p.len)||1))+', '+Math.max(1,Math.round(num(q.p.size)||1))+');\n    em_ok('+CN[q.id]+' != NULL, '+cstr(q.name)+');',q.id));
+  O('sem').forEach(s=>put('    '+CN[s.id]+' = '+(s.p.type==='counting'?'xSemaphoreCreateCounting('+Math.max(1,Math.round(num(s.p.max)||1))+', 0);':'xSemaphoreCreateBinary();')+'\n    em_ok('+CN[s.id]+' != NULL, '+cstr(s.name)+');',s.id));
+  O('mutex').forEach(m=>put('    '+CN[m.id]+' = '+(m.p.type==='mutex'?'xSemaphoreCreateMutex();':'xSemaphoreCreateBinary();')+'\n    em_ok('+CN[m.id]+' != NULL, '+cstr(m.name)+');'+(m.p.type==='mutex'?'':'\n    xSemaphoreGive('+CN[m.id]+');   /* candado sin herencia: empieza libre */'),m.id));
+  O('evgroup').forEach(g=>put('    '+CN[g.id]+' = xEventGroupCreate();\n    em_ok('+CN[g.id]+' != NULL, '+cstr(g.name)+');',g.id));
+  O('sbuf').forEach(b=>put('    '+CN[b.id]+' = '+(b.p.type==='message'?'xMessageBufferCreate('+Math.round(num(b.p.size)||64)+');':'xStreamBufferCreate('+Math.round(num(b.p.size)||64)+', '+thrOf(b)+');')+'\n    em_ok('+CN[b.id]+' != NULL, '+cstr(b.name)+');',b.id));
+  O('timer').forEach(t=>put('    '+CN[t.id]+' = xTimerCreate('+cstr(ascii(t.name).slice(0,15))+', pdMS_TO_TICKS('+Math.max(1,Math.round(num(t.p.T)))+'), '+(t.p.auto?'pdTRUE':'pdFALSE')+', NULL, '+FN[t.id]+');\n    em_ok('+CN[t.id]+' != NULL, '+cstr(t.name)+');',t.id));
+  T.forEach(t=>put('    em_ok(xTaskCreate('+FN[t.id]+', '+cstr(TI[t.id].tname)+', '+stackOf(t)+', NULL, '+TI[t.id].fprio+', &'+H[t.id]+') == pdPASS, '+cstr(t.name)+');',t.id));
+  if(needArr)put('    em_ok(xTaskCreate(em_arranque, "arranque", 256, NULL, configMAX_PRIORITIES - 1, NULL) == pdPASS, "arranque");');
+  GP.forEach(i=>{const x=II[i.id];put('    gpio_init('+x.pin+');\n    gpio_set_dir('+x.pin+', GPIO_IN);',i.id);if(x.bound)put('    '+(x.pull==='up'?'gpio_pull_up('+x.pin+');   /* '+x.bound.part+' cierra a GND: pull-up interno */':x.pull==='down'?'gpio_pull_down('+x.pin+');   /* '+x.bound.part+' cierra a 3V3: pull-down interno */':'gpio_disable_pulls('+x.pin+');   /* el circuito ya tiene resistencia de pull */'),i.id);});
+  Object.values(OUTS).forEach(x=>put('    gpio_init('+x.gpio+');   /* '+x.part+' (activo en '+(x.activeLevel==='low'?'bajo':'alto')+') */\n    gpio_set_dir('+x.gpio+', GPIO_OUT);\n    '+off(x),x.ids[0]));
+  put('    vTaskStartScheduler();\n    for (;;) { }\n}');
+  const main=L.join('\n')+'\n';
+  const ini='; Generado por RTOS Lab para el emulador (proyecto libre: Raspberry Pi Pico, pico-sdk + FreeRTOS).\n[env:rpi_pico]\nboard = pico\nframework = pico-sdk\nbuild_flags = -DEMULADOR_TRACE=1\n';
+  const diagram=CIRC&&S.circuit?CIRC.text(S.circuit):JSON.stringify({version:1,author:'RTOS Lab',editor:'emulador',parts:[{type:'wokwi-pi-pico',id:'pico',top:10,left:330,attrs:{}}],connections:[]},null,2)+'\n';
+  const circIn=I.filter(i=>II[i.id].bound&&II[i.id].driver==='gpio').map(i=>({gpio:II[i.id].pin,part:II[i.id].bound.part,activeLevel:II[i.id].bound.activeLevel,isr:i.id}));
+  const watch=[...new Set([25].concat(circIn.map(x=>x.gpio),Object.keys(OUTS).map(Number)))].sort((a,b)=>a-b);
+  const signal=new Set(O('sem').map(s=>s.id));
+  const map={v:1,name,origin:EMU.origin,leadMs:lead,designMs:dur,durationMs:total,
+    tasks:T.map(t=>TI[t.id]),isrs:I.map(i=>II[i.id]),
+    objs:S.nodes.filter(n=>CN[n.id]&&!['task','isr'].includes(n.kind)).map(n=>({id:n.id,name:n.name,cname:CN[n.id],kind:n.kind,signal:signal.has(n.id)})),
+    daemon:d?{id:d.id,name:d.name,prio:num(d.p.prio),fprio:fp(d.p.prio)}:null,prios:lv.map(p=>[fp(p),p]),
+    rules:I.filter(i=>II[i.id].mark).map(i=>({kind:'marker',id:i.name,maxUs:II[i.id].E*1000,label:'Respuesta a '+i.name+' en menos de '+fms(II[i.id].E)})),
+    lines:{'src/main.c':own},circuit:{inputs:circIn,outputs:Object.values(OUTS).map(x=>({gpio:x.gpio,part:x.part,activeLevel:x.activeLevel,kind:x.kind,ids:x.ids})),auto:I.filter(i=>II[i.id].driver==='gpio'&&!II[i.id].bound).map(i=>({isr:i.id,gpio:II[i.id].pin}))}};
+  T.forEach(t=>{const w=TI[t.id].wait;if(w&&w.o){const o=byId(w.o);TI[t.id].waitName=o?o.name:null;TI[t.id].evwait=w.k==='waitbits';}});
+  return {ok:!issues.some(i=>i.st==='fail'),issues,files:[{name:'src/main.c',lang:'cpp',text:main},{name:'platformio.ini',lang:'plaintext',text:ini},{name:'diagram.json',lang:'json',text:diagram}],
+    run:{durationMs:total,name,stimuli,watchPins:watch},map};}
+
+return {genEmulador,isTick,nid,byId,kindOf,outs,ins,daemonNeeded,daemon,genFreeRTOS,genZephyr,genFreeRTOSConfig,genZephyrConf,genZephyrCMake,genProject,zephyrToFreeRTOS,rate,TM,TSRC,Tof,actLabel,analyze,genCode,parseC,layout,derivedSteps,stepsOf,modelOf,syncSteps,stepLabel,lockEdges,outEdges,simulateDesign};
 }
 
 /* ---------- linter de C para FreeRTOS y Zephyr ----------
@@ -1143,10 +1484,31 @@ function zipStore(files,date){
 const stable=v=>Array.isArray(v)?'['+v.map(stable).join(',')+']':v&&typeof v==='object'?'{'+Object.keys(v).filter(k=>v[k]!==undefined).sort().map(k=>JSON.stringify(k)+':'+stable(v[k])).join(',')+'}':JSON.stringify(v===undefined?null:v);
 const propsOf=n=>Object.assign({},DEF[n.kind],n.p);
 const edgeProps=e=>{const o={};for(const k in e)if(!['id','from','to','via'].includes(k))o[k]=e[k];return o;};
-/* Firma del diseño sin posiciones, vista, selección ni orden: mover bloques no cambia la firma */
+/* ---------- el circuito del proyecto (diagram.json del Pico) en las versiones ----------
+   La lógica que entiende el circuito vive en circuito.js, que se registra aquí con useCircuit (si no está, el circuito se guarda y se compara igual,
+   pero sin mapa de pines). Lo de aquí es puro: firma y diferencias por pieza y por cable, sin posiciones ni trazado ni color de los cables. */
+let CIRC=null;
+function useCircuit(h){CIRC=h||null;}
+const cParts=c=>c&&Array.isArray(c.parts)?c.parts:[],cWires=c=>c&&Array.isArray(c.connections)?c.connections:[];
+const wireKey=w=>[String(w[0]),String(w[1])].sort().join(' ↔ ');
+/* null si no hay circuito o si solo está la placa, sin cables: así un diseño sin circuito conserva la firma de siempre */
+function circuitCanon(c){const P=cParts(c),W=cWires(c);if(!P.some(p=>p.type!=='wokwi-pi-pico')&&!W.length)return null;
+  return [P.map(p=>stable([p.id,p.type,p.attrs||{}])).sort(),W.map(wireKey).sort()];}
+/* Diferencias del circuito de a (antes) a b (después): piezas por id (tipo y atributos), cables por sus dos extremos (color aparte); moved: piezas que solo se movieron */
+function circuitDiff(a,b){const A=new Map(cParts(a).map(p=>[p.id,p])),B=new Map(cParts(b).map(p=>[p.id,p])),brief=p=>Object.assign({id:p.id,type:p.type},p.attrs&&Object.keys(p.attrs).length?{attrs:clone(p.attrs)}:{});
+  const res={partsAdded:cParts(b).filter(p=>!A.has(p.id)).map(brief),partsRemoved:cParts(a).filter(p=>!B.has(p.id)).map(brief),partsChanged:[],wiresAdded:[],wiresRemoved:[],wiresChanged:[],moved:0};
+  cParts(b).forEach(p=>{const o=A.get(p.id);if(!o)return;const props=[];if(o.type!==p.type)props.push({k:'type',from:o.type,to:p.type});
+    diffProps(o.attrs||{},p.attrs||{}).forEach(x=>props.push({k:'attr:'+x.k,from:x.from,to:x.to}));if(props.length)res.partsChanged.push(Object.assign(brief(p),{props}));
+    else if((o.top||0)!==(p.top||0)||(o.left||0)!==(p.left||0)||(o.rotate||0)!==(p.rotate||0))res.moved++;});
+  const WA=new Map(cWires(a).map(w=>[wireKey(w),w])),WB=new Map(cWires(b).map(w=>[wireKey(w),w])),we=w=>({key:wireKey(w),from:String(w[0]),to:String(w[1]),color:w[2]||''});
+  WB.forEach((w,k)=>{const o=WA.get(k);if(!o)res.wiresAdded.push(we(w));else if((o[2]||'')!==(w[2]||''))res.wiresChanged.push(Object.assign(we(w),{props:[{k:'color',from:o[2]||'',to:w[2]||''}]}));});
+  WA.forEach((w,k)=>{if(!WB.has(k))res.wiresRemoved.push(we(w));});
+  res.n=res.partsAdded.length+res.partsRemoved.length+res.partsChanged.length+res.wiresAdded.length+res.wiresRemoved.length+res.wiresChanged.length;
+  return res;}
+/* Firma del diseño sin posiciones, vista, selección ni orden: mover bloques (o piezas del circuito) no cambia la firma */
 function designSig(d){d=d||{};
-  const N=(d.nodes||[]).map(n=>stable([n.id,n.kind,n.name,propsOf(n)])).sort(),E=(d.edges||[]).map(e=>stable([e.from,e.to,edgeProps(e)])).sort();
-  return stable([N,E,d.cfg||{}]);}
+  const N=(d.nodes||[]).map(n=>stable([n.id,n.kind,n.name,propsOf(n)])).sort(),E=(d.edges||[]).map(e=>stable([e.from,e.to,edgeProps(e)])).sort(),C=circuitCanon(d.circuit);
+  return C?stable([N,E,d.cfg||{},C]):stable([N,E,d.cfg||{}]);}
 function diffProps(a,b){const out=[];[...new Set(Object.keys(a).concat(Object.keys(b)))].sort().forEach(k=>{if(stable(a[k])!==stable(b[k]))out.push({k,from:a[k],to:b[k]});});return out;}
 /* Diferencias de a (antes) a b (después): los bloques se emparejan por id; x, y y el trazado de las conexiones no cuentan */
 function designDiff(a,b){a=a||{};b=b||{};const an=a.nodes||[],bn=b.nodes||[],ae=a.edges||[],be=b.edges||[];
@@ -1158,6 +1520,7 @@ function designDiff(a,b){a=a||{};b=b||{};const an=a.nodes||[],bn=b.nodes||[],ae=
   const ent=(e,M)=>{const x=M.get(e.from),y=M.get(e.to);return {id:e.id,from:e.from,to:e.to,fromName:x?x.name:e.from,toName:y?y.name:e.to,kind:x&&y?edgeKind(x,y):null};};
   be.forEach(e=>{const o=EA.get(key(e));if(!o){res.edgesAdded.push(ent(e,B));return;}const props=diffProps(edgeProps(o),edgeProps(e));if(props.length)res.edgesChanged.push(Object.assign(ent(e,B),{props}));});
   ae.forEach(e=>{if(!EB.has(key(e)))res.edgesRemoved.push(ent(e,A));});
+  if(a.circuit||b.circuit)res.circuit=circuitDiff(a.circuit,b.circuit);   // solo si alguno tiene circuito: los diseños de siempre comparan igual que antes
   return res;}
 /* Marca de cada bloque y conexión para dibujar la comparación: en a (antes) 'del' | 'chg' | 'same'; en b (después) 'add' | 'chg' | 'same'.
    Las conexiones se emparejan por origen→destino y se marcan por su id en cada lado. moved: bloques comunes que cambiaron de posición;
@@ -1166,13 +1529,16 @@ function diffMarks(a,b,D){a=a||{};b=b||{};D=D||designDiff(a,b);
   const ids=L=>new Set(L.map(x=>x.id)),key=e=>e.from+'→'+e.to,keys=L=>new Set(L.map(key)),add=ids(D.added),del=ids(D.removed),chg=ids(D.changed),ea=keys(D.edgesAdded),er=keys(D.edgesRemoved),ec=keys(D.edgesChanged);
   const side=(d,only,onlyE,st)=>{const nodes={},edges={};(d.nodes||[]).forEach(n=>{nodes[n.id]=only.has(n.id)?st:chg.has(n.id)?'chg':'same';});(d.edges||[]).forEach(e=>{edges[e.id]=onlyE.has(key(e))?st:ec.has(key(e))?'chg':'same';});return {nodes,edges};};
   const B=new Map((b.nodes||[]).map(n=>[n.id,n])),moved=(a.nodes||[]).filter(n=>{const o=B.get(n.id);return !!o&&(o.x!==n.x||o.y!==n.y);}).length;
-  const counts={added:D.added.length,removed:D.removed.length,changed:D.changed.length,edgesAdded:D.edgesAdded.length,edgesRemoved:D.edgesRemoved.length,edgesChanged:D.edgesChanged.length,cfg:D.cfg.length};
+  const counts={added:D.added.length,removed:D.removed.length,changed:D.changed.length,edgesAdded:D.edgesAdded.length,edgesRemoved:D.edgesRemoved.length,edgesChanged:D.edgesChanged.length,cfg:D.cfg.length};if(D.circuit)counts.circuit=D.circuit.n;
   return {a:side(a,del,er,'del'),b:side(b,add,ea,'add'),counts,moved,same:!(counts.added+counts.removed+counts.changed+counts.edgesAdded+counts.edgesRemoved+counts.edgesChanged)};}
 /* Estado de trabajo aislado a partir de un diseño guardado: sirve para analizar o generar código sin tocar el diseño abierto */
-function designState(d){d=d||{};const S={nodes:clone(d.nodes||[]),edges:clone(d.edges||[]),cfg:Object.assign(clone(CFG0),clone(d.cfg||{}))};S.nodes.forEach(n=>n.p=Object.assign({},DEF[n.kind],n.p));return S;}
-/* Resumen ligero con el mismo análisis de la barra de estado: errores, avisos y utilización */
-function designMetrics(d){const S=designState(d);let A=null;try{A=createCore(S).analyze();}catch(_){}
-  return {rtos:S.cfg.rtos||'freertos',blocks:S.nodes.length,edges:S.edges.length,errors:A?A.issues.filter(i=>i.st==='fail').length:0,warnings:A?A.issues.filter(i=>i.st==='warn').length:0,U:A&&isFinite(A.U)?A.U:0};}
+function designState(d){d=d||{};const S={nodes:clone(d.nodes||[]),edges:clone(d.edges||[]),cfg:Object.assign(clone(CFG0),clone(d.cfg||{})),circuit:d.circuit?clone(d.circuit):null};S.nodes.forEach(n=>n.p=Object.assign({},DEF[n.kind],n.p));return S;}
+/* Problemas del circuito de un diseño (vacío si no hay circuito o si circuito.js no está cargado) */
+function circuitIssues(d){if(!CIRC||!CIRC.has())return [];try{return CIRC.issues(d,CIRC.pinMap(d.circuit));}catch(_){return [];}}
+/* Resumen ligero con el mismo análisis de la barra de estado: errores, avisos (también los del circuito), utilización, piezas y cables */
+function designMetrics(d){const S=designState(d);let A=null;try{A=createCore(S).analyze();}catch(_){}const CI=circuitIssues(S),P=cParts(S.circuit).filter(p=>p.type!=='wokwi-pi-pico');
+  const m={rtos:S.cfg.rtos||'freertos',blocks:S.nodes.length,edges:S.edges.length,errors:(A?A.issues.filter(i=>i.st==='fail').length:0)+CI.filter(i=>i.st==='fail').length,warnings:(A?A.issues.filter(i=>i.st==='warn').length:0)+CI.filter(i=>i.st==='warn').length,U:A&&isFinite(A.U)?A.U:0};
+  if(S.circuit){m.parts=P.length;m.wires=cWires(S.circuit).length;}return m;}
 /* Archivos generados de un diseño guardado (main.c primero), también en un estado aislado */
 function designFiles(d,name){const S=designState(d),C=createCore(S);try{C.analyze();return C.genProject(name||S.cfg.name||'Mi firmware');}catch(_){return [];}}
 
@@ -1185,6 +1551,6 @@ function lineDiff(a,b){const A=String(a==null?'':a).split('\n'),B=String(b==null
   while(i<n)lines.push({t:'-',s:X[i++]});while(j<m)lines.push({t:'+',s:Y[j++]});A.slice(ea).forEach(x=>lines.push({t:' ',s:x}));
   return {lines,added:lines.filter(l=>l.t==='+').length,removed:lines.filter(l=>l.t==='-').length};}
 
-const RTOS={HW,hwType,hwVal,hwSummary,isrEvent,lintC,zipStore,fmt,lb,TYPE,GROUP,GLYPH,traceDerive,traceAnalyze,KIND,PRIOC,r2,fms,SRC,OBJ,EK,edgeKind,whyNot,CFG0,TPL,clone,DEF,cid,SAMPLE,SAMPLE2,mulberry32,measure,stat,createCore,designSig,designDiff,diffMarks,designMetrics,designState,designFiles,lineDiff};
+const RTOS={HW,hwType,hwVal,hwSummary,isrEvent,lintC,zipStore,fmt,lb,TYPE,GROUP,GLYPH,traceDerive,traceAnalyze,KIND,PRIOC,r2,fms,SRC,OBJ,EK,edgeKind,whyNot,CFG0,TPL,clone,DEF,cid,SAMPLE,SAMPLE2,mulberry32,measure,stat,createCore,designSig,designDiff,diffMarks,designMetrics,designState,designFiles,lineDiff,EMU,emuladorTrace,emuladorCompare,designEmulador,useCircuit,circuitCanon,circuitDiff,circuitIssues};
 if(typeof module==='object'&&module.exports)module.exports=RTOS;else root.RTOS=RTOS;
 })(typeof globalThis!=='undefined'?globalThis:this);
