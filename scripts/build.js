@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* Arma dist/: index.html (cabecera + app), core.js, emulador.js, ruta.js, store.js y el subconjunto de Monaco que usa el editor. */
+/* Arma dist/: index.html (cabecera + app), core.js, circuito.js, emulador.js, ruta.js, store.js, el circuito del emulador (vendor/) y el subconjunto de Monaco que usa el editor. */
 'use strict';
 const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..'), SRC = path.join(ROOT, 'src'), DIST = path.join(ROOT, 'dist');
@@ -8,7 +8,12 @@ fs.mkdirSync(DIST, { recursive: true });
 
 const html = fs.readFileSync(path.join(SRC, 'head.part.html'), 'utf8') + fs.readFileSync(path.join(SRC, 'app.part.html'), 'utf8');
 fs.writeFileSync(path.join(DIST, 'index.html'), html);
-for (const f of ['core.js', 'emulador.js', 'ruta.js', 'store.js']) fs.copyFileSync(path.join(SRC, f), path.join(DIST, f));
+for (const f of ['core.js', 'circuito.js', 'emulador.js', 'ruta.js', 'store.js']) fs.copyFileSync(path.join(SRC, f), path.join(DIST, f));
+// el circuito del emulador (archivos de terceros con versión fija, ver vendor/emulador-circuito/LEEME.md):
+// la lógica se carga al arrancar; el editor, solo al abrir la vista Circuito
+const VENDOR = path.join(ROOT, 'vendor', 'emulador-circuito');
+for (const f of ['emulador-circuito.js', 'emulador-circuito-logica.js']) fs.copyFileSync(path.join(VENDOR, f), path.join(DIST, f));
+const circVer = JSON.parse(fs.readFileSync(path.join(VENDOR, 'version.json'), 'utf8')).version;
 
 const VS = path.join(ROOT, 'node_modules', 'monaco-editor', 'min', 'vs');
 if (!fs.existsSync(VS)) { console.error('Falta monaco-editor: corre "npm ci" primero.'); process.exit(1); }
@@ -32,4 +37,4 @@ const FONTS = [
 fs.mkdirSync(path.join(DIST, 'fonts'), { recursive: true });
 for (const [from, to] of FONTS) fs.copyFileSync(path.join(ROOT, 'node_modules', from), path.join(DIST, 'fonts', to));
 fs.writeFileSync(path.join(DIST, '.nojekyll'), '');
-console.log('dist/ listo: index.html (' + Math.round(html.length / 1024) + ' KB) + core.js + emulador.js + ruta.js + store.js + fonts/ (2) + vs/ (' + files.length + ' archivos)');
+console.log('dist/ listo: index.html (' + Math.round(html.length / 1024) + ' KB) + core.js + circuito.js + emulador.js + ruta.js + store.js + emulador-circuito ' + circVer + ' (2) + fonts/ (2) + vs/ (' + files.length + ' archivos)');

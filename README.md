@@ -40,6 +40,32 @@ De cada versión se ve el motivo, la fecha y un resumen (errores, avisos, utiliz
 
 Los proyectos guiados no llevan versiones: el diseño de un reto no se guarda y el progreso se guarda solo. Si el navegador no permite IndexedDB, la app sigue funcionando con los proyectos en memoria y lo avisa. El proyecto exportado es un JSON con formato `rtos-lab-project` (el proyecto con su modo, sus versiones y, si es guiado, su progreso de la Ruta); al importarlo conserva el modo y el progreso. Un diseño suelto exportado con **Exportar diseño** se sigue abriendo igual que antes, como proyecto de diseño libre.
 
+## Circuito
+
+En un proyecto de diseño libre, la tercera vista del lienzo, **Circuito** (junto a Diagrama, Código y Ambos), muestra la placa del proyecto (**Placa: Raspberry Pi Pico**, en la cabecera) con sus piezas y cables. El editor es el del propio emulador: se carga solo la primera vez que se abre la vista (`emulador-circuito.js`, ≈ 390 KB), así que la app arranca igual de rápido y funciona sin él. En los proyectos de aprendizaje guiado la vista no aparece: cada reto trae su propia placa.
+
+- **Editar.** «+ Pieza» agrega piezas del catálogo del emulador (las marcadas *visual* se dibujan y se cablean, pero el firmware emulado no las ve); un clic en un pin y otro en otro pin tiende un cable. El circuito sigue el tema claro u oscuro de la app.
+- **Circuito inicial.** Un proyecto nuevo empieza con la placa sola. Con el circuito vacío, **Crear circuito inicial** lo arma desde el diseño: un pulsador por cada ISR de GPIO, un LED con su resistencia de 220 Ω por cada tarea, una EEPROM 24C32 por el periférico I2C, un potenciómetro por el ADC y un zumbador por el PWM, en pines libres y ya enlazados a sus bloques. Es una acción explícita y se deshace con `Ctrl+Z`.
+- **Mapa de pines.** Mientras la vista está abierta, el inspector muestra el mapa de pines, deducido de los cables (no se llena a mano): cada pin en uso con su función, lo que tiene conectado y lo que implica para el firmware (pull interno, flanco de la interrupción, rebote, nivel activo de un LED, resistencia en serie, canal del ADC, dirección I2C), los bloques enlazados, los buses, la alimentación y los pines reservados (GP8 y GP9 son de la traza del emulador). Un clic en un pin lo señala en el circuito; al seleccionar una pieza o un cable aparecen sus detalles y sus consecuencias para el firmware, y los bloques del diseño que la usan.
+- **Enlaces.** En el inspector de una ISR de GPIO, una tarea o un periférico (I2C, ADC, UART, PWM o GPIO), la sección **Circuito** elige su pin o su bus entre lo que hay en el circuito: una ISR toma un pin de entrada y hereda su flanco y su pull (con la nota del rebote y el campo **Antirrebote**); una tarea, un LED o un zumbador; un periférico I2C, el bus con sus dispositivos y direcciones. El enlace se ve en el bloque (`GP2 · btn1`); un clic ahí lleva al circuito, y desde el mapa de pines se vuelve al bloque. Si una pieza enlazada cambia de pin, el enlace la sigue; si se borra, el bloque lo dice en Problemas.
+- **Problemas del circuito.** Entran a la lista de Problemas, con «Ver en el circuito» y arreglo rápido cuando existe: los avisos del mapa de pines (entrada flotante → llevar el terminal libre a GND; LED sin resistencia → 220 Ω en serie; dirección I2C repetida; conflictos; pieza solo visual que el diseño usa) y los cruces que solo RTOS Lab puede hacer: un bus o dispositivo que usan dos o más tareas sin un mutex común (→ proteger el bus con un mutex); una ISR de un contacto mecánico sin antirrebote en el diseño (→ antirrebote de 20 ms); una ISR o un periférico sin contraparte en el circuito (→ enlazar, o agregar la pieza) y una entrada que ningún bloque escucha (→ enlazar o crear la ISR); un bloque en un pin reservado o un enlace roto (→ enlazar a otro pin o quitar el enlace).
+- **El circuito es del proyecto.** Se guarda con el diseño (en este navegador, en el proyecto, en las versiones y en sus exportaciones), cuenta en la firma de las versiones (mover piezas no) y en sus métricas (piezas, cables y los problemas del circuito), y **Comparar** lista las piezas y cables agregados, quitados y cambiados. El historial es uno solo: `Ctrl+Z` deshace por igual un cable, un bloque o una propiedad, tenga el foco el circuito o el diagrama. **Descargar proyecto** incluye `diagram.json`.
+
+### El circuito en la corrida real
+
+El proyecto que se envía al emulador lleva el circuito como `diagram.json` y el firmware usa los pines del circuito:
+
+| En el circuito | En el firmware y en la corrida |
+| --- | --- |
+| ISR enlazada a un pulsador | Interrupción en su pin con el flanco y el pull del mapa de pines (`GPIO_IRQ_EDGE_FALL` y `gpio_pull_up` para un pulsador a GND); cada disparo son dos estímulos, presionar y soltar. Con antirrebote, la ISR ignora los flancos más cercanos que ese tiempo |
+| ISR sin enlace | Un pin libre que el circuito no usa (GP2–GP7, GP10–GP22), como antes; la nota «De dónde salen las interrupciones» dice cuál |
+| Tarea enlazada a un LED o zumbador | `gpio_put` al nivel activo mientras la tarea trabaja, y al inactivo al terminar |
+| Periférico de salida enlazado | Activo mientras una tarea tiene el mutex que lo protege (o mientras lo usa sin candado) |
+
+Al terminar la corrida, la vista Circuito muestra la barra **Repetición de la corrida real**: reproducir o pausar, deslizar, velocidad (de 0,01× a 1×). Repite lo que midió el emulador —los LED encendidos por las salidas de `gpio.changes`, los pulsadores presionados por los estímulos y la frecuencia de los zumbadores—, no es una simulación en vivo. Va sincronizada con el cursor de la línea de tiempo de Simulación (un clic en la traza real lleva la repetición a ese instante), y mientras dura el circuito queda bloqueado para editar.
+
+Las piezas del circuito vienen de `vendor/emulador-circuito/` (ver su `LEEME.md` para actualizarlas); la lógica del mapa de pines (`emulador-circuito-logica.js`, ≈ 54 KB) se carga al arrancar porque alimenta los problemas aunque la vista no esté abierta. Lo que RTOS Lab cruza con el diseño está en `src/circuito.js`.
+
 ## Simulación real con el emulador
 
 El **emulador** es un simulador aparte (un servidor con un API) que compila firmware real con pico-sdk y FreeRTOS y lo ejecuta en un **Raspberry Pi Pico emulado**, sin navegador, devolviendo la traza del RTOS. RTOS Lab lo usa para responder una pregunta: ¿el firmware real se comporta como dice el análisis?
@@ -53,7 +79,7 @@ El botón de cada motor también elige qué traza se ve, y la línea de tiempo d
 
 ### Qué hace
 
-1. **Genera el proyecto del Pico** a partir del diseño: `src/main.c`, `platformio.ini` y un `diagram.json` mínimo, más la petición de corrida (duración y estímulos). El firmware reproduce el modelo temporal del diseño:
+1. **Genera el proyecto del Pico** a partir del diseño: `src/main.c`, `platformio.ini` y el `diagram.json` del [circuito](#circuito) (o uno con la placa sola), más la petición de corrida (duración y estímulos). El firmware reproduce el modelo temporal del diseño:
 
    | En el diseño | En el firmware |
    | --- | --- |
@@ -62,7 +88,7 @@ El botón de cada motor también elige qué traza se ve, y la línea de tiempo d
    | Pasos de la tarea | En su orden: cómputo, tomar y soltar cada candado con su tiempo dentro, mensajes (`puts`) y salidas |
    | Mutex o semáforo binario como candado | `xSemaphoreCreateMutex` (con herencia) o semáforo binario que empieza libre |
    | Cola, semáforo, grupo de eventos, stream buffer | El objeto de FreeRTOS con sus parámetros y su nombre, que es el que sale en la traza |
-   | ISR | Interrupción de un pin GPIO libre (GP2–GP7, GP10–GP22), con un estímulo por disparo a su interarribo mínimo. Si sus disparos no caben en los 256 estímulos de una corrida, una alarma de hardware del Pico. Difiere como en el diseño (`…FromISR`), con o sin `portYIELD_FROM_ISR` |
+   | ISR | Interrupción en su pin del circuito, si está enlazada; si no, de un pin GPIO libre (GP2–GP7, GP10–GP22), con un estímulo por disparo a su interarribo mínimo. Si sus disparos no caben en los 256 estímulos de una corrida, una alarma de hardware del Pico. Difiere como en el diseño (`…FromISR`), con o sin `portYIELD_FROM_ISR` |
    | Timer de software | `xTimerCreate`; su callback corre en la daemon, que toma la prioridad del diseño |
    | Tick del RTOS, periféricos | El tick lo pone el kernel (1 ms). Los periféricos no se emulan: cuenta el tiempo de sus secciones críticas |
 
@@ -111,14 +137,16 @@ El indicador de la cabecera dice **sin configurar**, **conectado** o **sin conex
 
 | Carpeta | Contenido |
 | --- | --- |
-| `src/core.js` | Núcleo sin interfaz: modelo, reglas de conexión, análisis, simulador, generadores de código y de archivos de configuración, linter de C, parser e importador, ordenamiento del diagrama; para el emulador, el generador del proyecto del Pico, la conversión de la traza real y la comparación de lo medido con lo calculado |
+| `src/core.js` | Núcleo sin interfaz: modelo, reglas de conexión, análisis, simulador, generadores de código y de archivos de configuración, linter de C, parser e importador, ordenamiento del diagrama; para el emulador, el generador del proyecto del Pico, la conversión de la traza real y la comparación de lo medido con lo calculado; firma y diferencias del circuito |
+| `src/circuito.js` | El circuito del proyecto sin interfaz: mapa de pines (con la lógica del emulador), enlaces de bloques a pines y buses, problemas del circuito y sus arreglos, circuito inicial, pines de la corrida real y repetición de una corrida |
+| `vendor/emulador-circuito/` | El editor de circuitos y la lógica del mapa de pines del emulador, con versión fija (archivos de terceros, no se editan) |
 | `src/emulador.js` | Cliente del API del emulador: configuración, estado del servidor, proyecto libre, compilación, corrida y cancelación, con mensajes de error en claro |
 | `src/ruta.js` | Niveles, pasos y retos de la Ruta, con sus pruebas y soluciones de referencia |
 | `src/store.js` | Proyectos (con su modo y, en los guiados, su progreso de la Ruta) y versiones: almacén sobre IndexedDB con respaldo en memoria |
 | `src/head.part.html`, `src/app.part.html` | La interfaz (se concatenan en `dist/index.html`) |
 | `tests/` | Pruebas con `node:test` y los diseños de referencia |
 | `examples/` | Diseños listos para abrir en la app (botón **Abrir…**) |
-| `scripts/build.js` | Arma `dist/` con la app, las tipografías (Inter y JetBrains Mono, licencia OFL) y el subconjunto de Monaco que usa el editor de código |
+| `scripts/build.js` | Arma `dist/` con la app, el circuito del emulador, las tipografías (Inter y JetBrains Mono, licencia OFL) y el subconjunto de Monaco que usa el editor de código |
 | `scripts/emulador-check.js` | Contra un servidor del emulador: genera, compila y ejecuta cada plantilla y diseño de ejemplo, y compara lo medido con lo calculado |
 | `scripts/fw-check.js` | Genera el firmware FreeRTOS de un diseño (`main.c` y `FreeRTOSConfig.h`), lo compila con el puerto POSIX y lo corre |
 

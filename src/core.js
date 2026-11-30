@@ -1174,6 +1174,9 @@ function genEmulador(opt){
   const T=S.nodes.filter(n=>n.kind==='task'&&!n.p.daemon).sort((a,b)=>b.p.prio-a.p.prio),d=daemon(),O=k=>S.nodes.filter(n=>n.kind===k);
   if(!T.length){issue('fail','El diseño no tiene tareas','Agrega al menos una tarea: sin tareas no hay nada que ejecutar ni que medir.');return none();}
   const I=S.nodes.filter(n=>n.kind==='isr'&&!isTick(n)).sort((a,b)=>num(a.p.nvic)-num(b.p.nvic)),tickN=S.nodes.find(isTick);
+  /* el circuito del proyecto: ISR enlazadas a una entrada, salidas que maneja el diseño y pines que el circuito ya ocupa */
+  const CB=CIRC&&CIRC.has()&&(S.circuit||S.nodes.some(n=>n.p&&n.p.pin))?CIRC.emuBindings(S,opt.pinMap||CIRC.pinMap(S.circuit)):null;
+  const BIN=CB?CB.inputs:{},BOUT=CB?CB.outputs:{},BPO=CB?CB.periphOut:{},freeP=EMU.pins.filter(g=>!(CB&&CB.used.includes(g)));
   const maxMs=Math.max(1,Math.floor(num(opt.maxMs)||EMU.maxMs));
   /* nombres: identificadores de C únicos y nombres de tarea de hasta 15 caracteres ASCII (así salen en la traza) */
   const usedC=new Set(EMU_RESERVED),usedT=new Set(['IDLE','Tmr Svc','main','arranque']);
@@ -1240,15 +1243,31 @@ function genEmulador(opt){
   T.forEach(t=>{const Tt=TM[t.id];if(!isFinite(Tt))issue('info','Nada activa a '+t.name,'Ninguna fuente la despierta en el diseño: en la corrida no tendrá activaciones.',[t.id]);else if(dur/Tt<EMU.minJobs)issue('warn','Pocas activaciones: '+t.name,'Se activa cada '+ms(Tt)+' y la corrida dura '+dur+' ms: no habrá las '+EMU.minJobs+' activaciones que hacen falta para juzgarla.'+(lead+dur<maxMs&&!auto?' Sube la duración (hasta '+(maxMs-lead)+' ms).':' El servidor no admite corridas más largas.'),[t.id]);});
   const total=lead+dur;
   /* ISR: pin GPIO con estímulos mientras quepan en los 256 de una corrida; si no, una alarma de hardware del Pico */
-  const stimN=i=>Math.floor((total-lead)/num(i.p.T))+1,gp=new Set();let left=EMU.stimMax,pinsLeft=EMU.pins.length;
-  I.filter(i=>num(i.p.T)>0).sort((a,b)=>stimN(a)-stimN(b)).forEach(i=>{const n=stimN(i);if(n<=left&&pinsLeft>0){left-=n;pinsLeft--;gp.add(i.id);}});
+  /* una ISR enlazada a un pulsador con flanco definido recibe dos estímulos por disparo (presionar y soltar); las demás, uno por flanco */
+  const pairs=i=>!!BIN[i.id]&&(BIN[i.id].edge==='falling'||BIN[i.id].edge==='rising');
+  const stimN=i=>Math.floor((total-lead)/num(i.p.T))+1,cost=i=>stimN(i)*(pairs(i)?2:1),gp=new Set();let left=EMU.stimMax,pinsLeft=freeP.length;
+  I.filter(i=>num(i.p.T)>0&&BIN[i.id]).sort((a,b)=>cost(a)-cost(b)).forEach(i=>{const n=cost(i);if(n<=left){left-=n;gp.add(i.id);}});   // primero las del circuito, en su pin
+  I.filter(i=>num(i.p.T)>0&&!BIN[i.id]).sort((a,b)=>stimN(a)-stimN(b)).forEach(i=>{const n=stimN(i);if(n<=left&&pinsLeft>0){left-=n;pinsLeft--;gp.add(i.id);}});
   const II={},stimuli=[];let pk=0,ak=0;
-  I.forEach(i=>{const gpio=gp.has(i.id),Ti=num(i.p.T),info={id:i.id,name:i.name,T:Ti,C:num(i.p.C),nvic:num(i.p.nvic),E:num(i.p.E),driver:gpio?'gpio':'alarm',num:gpio?EMU.pins[pk++]:100+(ak++),mark:null};II[i.id]=info;
-    if(gpio){info.pin=info.num;for(let k=0,t=lead;t<=total+1e-9;k++,t=lead+k*Ti)stimuli.push({atMs:Math.round(t*1000)/1000,pin:info.pin,value:k%2===0});}
-    else if(Ti>0)issue('info','ISR generada con una alarma: '+i.name,(pinsLeft>0||stimN(i)>EMU.stimMax?'Sus '+stimN(i)+' disparos no caben en los '+EMU.stimMax+' estímulos que el emulador admite por corrida':'No quedan pines libres')+': la dispara una alarma de hardware del Pico cada '+ms(Ti)+' en vez de un pin GPIO.',[i.id]);});
+  I.forEach(i=>{const gpio=gp.has(i.id),Ti=num(i.p.T),b=gpio?BIN[i.id]:null,info={id:i.id,name:i.name,T:Ti,C:num(i.p.C),nvic:num(i.p.nvic),E:num(i.p.E),driver:gpio?'gpio':'alarm',num:gpio?(b?b.gpio:freeP[pk++]):100+(ak++),mark:null,debounce:Math.max(0,num(i.p.debounce))};II[i.id]=info;
+    if(b){info.bound=b;info.edge=b.edge;info.pull=b.pull;}
+    if(gpio){info.pin=info.num;
+      if(b&&pairs(i)){const press=b.activeLevel!=='low',hold=Math.max(0.05,Math.min(Ti/2,20));info.hold=hold;
+        for(let k=0,t=lead;t<=total+1e-9;k++,t=lead+k*Ti){stimuli.push({atMs:Math.round(t*1000)/1000,pin:info.pin,value:press});if(t+hold<=total)stimuli.push({atMs:Math.round((t+hold)*1000)/1000,pin:info.pin,value:!press});}}
+      else for(let k=0,t=lead;t<=total+1e-9;k++,t=lead+k*Ti)stimuli.push({atMs:Math.round(t*1000)/1000,pin:info.pin,value:k%2===0});
+      if(info.debounce>0&&info.debounce>=Ti)issue('warn','Antirrebote más largo que el interarribo: '+i.name,'La ISR ignora los flancos que llegan antes de '+ms(info.debounce)+' y su interarribo mínimo es '+ms(Ti)+': en la corrida se perderán disparos. Baja el antirrebote o sube el interarribo.',[i.id]);}
+    else if(Ti>0)issue(BIN[i.id]?'warn':'info','ISR generada con una alarma: '+i.name,(BIN[i.id]?'Está enlazada a '+BIN[i.id].pin+' en el circuito, pero sus '+cost(i)+' estímulos no caben en los '+EMU.stimMax+' que el emulador admite por corrida':pinsLeft>0||stimN(i)>EMU.stimMax?'Sus '+stimN(i)+' disparos no caben en los '+EMU.stimMax+' estímulos que el emulador admite por corrida':'No quedan pines libres')+': la dispara una alarma de hardware del Pico cada '+ms(Ti)+' en vez de un pin GPIO.',[i.id]);});
   if(ak>EMU.alarms)issue('fail','Más ISR de las que caben en el Pico','El diseño tiene '+I.length+' ISR. El Pico del emulador tiene '+EMU.pins.length+' pines libres para interrupciones externas (GP2–GP7 y GP10–GP22) y '+EMU.alarms+' alarmas para las que no caben en pines: sobran '+(ak-EMU.alarms)+'.',I.map(i=>i.id));
   stimuli.sort((a,b)=>a.atMs-b.atMs||a.pin-b.pin);
-  if(I.length)issue('info','De dónde salen las interrupciones','Cada ISR se dispara desde un pin GPIO con estímulos a su interarribo mínimo'+(ak?' (o desde una alarma)':'')+', no desde el periférico original: '+I.map(i=>i.name+' → '+(II[i.id].driver==='gpio'?'GP'+II[i.id].pin:'alarma')).join(', ')+'.',[]);
+  const srcTxt=i=>{const x=II[i.id];if(x.driver!=='gpio')return 'alarma';if(x.bound)return 'GP'+x.pin+' ('+x.bound.part+' en el circuito'+(CIRC&&CIRC.EDGE[x.edge]?', '+CIRC.EDGE[x.edge]:'')+')';return 'GP'+x.pin+(CB?' (pin libre elegido)':'');};
+  if(I.length)issue('info','De dónde salen las interrupciones','Cada ISR se dispara desde un pin GPIO con estímulos a su interarribo mínimo'+(ak?' (o desde una alarma)':'')+', no desde el periférico original: '+I.map(i=>i.name+' → '+srcTxt(i)).join(', ')+'.'+(I.some(i=>II[i.id].bound&&pairs(i))?' En los pines del circuito cada disparo es presionar y soltar la pieza.':''),[]);
+  /* salidas del circuito que maneja el diseño: el LED (o zumbador) de una tarea se activa mientras la tarea trabaja; el de un periférico, mientras se usa */
+  const OUTS={};const outOf=(x,who)=>{const k=x.gpio;(OUTS[k]=OUTS[k]||{gpio:k,pin:x.pin,part:x.part,activeLevel:x.activeLevel,kind:x.kind,ids:[]}).ids.push(who);};
+  T.forEach(t=>{if(BOUT[t.id])outOf(BOUT[t.id],t.id);});O('periph').forEach(p=>{if(BPO[p.id])outOf(BPO[p.id],p.id);});
+  const lv1=x=>x.activeLevel==='low'?0:1,on=x=>'gpio_put('+x.gpio+', '+lv1(x)+');',off=x=>'gpio_put('+x.gpio+', '+(1-lv1(x))+');';
+  const protects=m=>O('periph').filter(p=>BPO[p.id]&&S.edges.some(e=>e.from===m.id&&e.to===p.id)).map(p=>BPO[p.id]);
+  const directOut=t=>O('periph').filter(p=>BPO[p.id]&&S.edges.some(e=>e.from===t.id&&e.to===p.id)).map(p=>BPO[p.id]);
+  if(Object.keys(OUTS).length)issue('info','Salidas del circuito en la corrida','El firmware maneja los pines que el diseño tiene enlazados: '+Object.values(OUTS).map(x=>x.part+' (GP'+x.gpio+') con '+x.ids.map(id=>byId(id).name).join(' y ')).join('; ')+'. Cada tarea activa su salida mientras trabaja y cada periférico mientras alguien lo usa: la corrida deja esos flancos en el registro de GPIO y el circuito los repite.',Object.values(OUTS).reduce((a,x)=>a.concat(x.ids),[]));
   /* marcadores de extremo a extremo: de la ISR con plazo a la tarea que la atiende */
   const eStop={};I.forEach((i,ix)=>{const outsI=S.edges.filter(e=>e.from===i.id&&kindOf(e)&&kindOf(e)!=='use');if(!(num(i.p.E)>0)||!outsI.length)return;II[i.id].mark='E:'+ix;
     outsI.forEach(e=>{const k=kindOf(e),to=byId(e.to);(k==='notify'?[to]:k==='start'?[]:consumers(to)).forEach(t=>{if(TI[t.id]&&!TI[t.id].periodic)(eStop[t.id]=eStop[t.id]||new Set()).add('E:'+ix);});});});
@@ -1285,7 +1304,9 @@ function genEmulador(opt){
     if(d&&spin(d.p.C))put('    '+spin(d.p.C)+'   /* C de la daemon */',t.id);
     outs(t,'callback').forEach(x=>{relMarks('callback',x.n).forEach(m=>put('    '+m,t.id));put('    xTaskNotifyGive('+H[x.n.id]+');',t.id);});put('}\n',t.id);});
   I.forEach(i=>{const ii=II[i.id],outsI=S.edges.filter(e=>e.from===i.id&&kindOf(e)&&kindOf(e)!=='use');
-    put('/* '+i.name+': '+(ii.driver==='gpio'?'interrupción del pin GP'+ii.pin+' (un disparo por flanco)':'alarma de hardware cada '+Math.max(20,Math.round(ii.T*1000))+' µs')+' · WCET '+ms(ii.C)+' */\nstatic void '+FN[i.id]+'(void)\n{\n    BaseType_t woken = pdFALSE;\n    em_isr_enter('+ii.num+');',i.id);
+    put('/* '+i.name+': '+(ii.driver==='gpio'?'interrupción del pin GP'+ii.pin+(ii.bound?' ('+ii.bound.part+' en el circuito, '+({falling:'flanco de bajada',rising:'flanco de subida'}[ii.edge]||'un disparo por flanco')+')':' (un disparo por flanco)'):'alarma de hardware cada '+Math.max(20,Math.round(ii.T*1000))+' µs')+' · WCET '+ms(ii.C)+' */\nstatic void '+FN[i.id]+'(void)\n{\n    BaseType_t woken = pdFALSE;',i.id);
+    if(ii.debounce>0)put('    static uint32_t ultimo = 0;   /* antirrebote: '+ms(ii.debounce)+' */\n    uint32_t ahora = time_us_32();\n    if (ultimo != 0 && ahora - ultimo < '+Math.round(ii.debounce*1000)+'u) return;\n    ultimo = ahora;',i.id);
+    put('    em_isr_enter('+ii.num+');',i.id);
     if(spin(ii.C))put('    '+spin(ii.C),i.id);if(ii.mark)put('    em_mark_start("'+ii.mark+'");   /* plazo de extremo a extremo: '+ms(ii.E)+' */',i.id);
     outsI.forEach(e=>{relMarks(kindOf(e),byId(e.to)).forEach(m=>put('    '+m,i.id));put('    '+sig(e,true),i.id);});
     put('    em_isr_exit('+ii.num+');\n    '+(i.p.yield?'portYIELD_FROM_ISR(woken);':'(void)woken;   /* sin portYIELD_FROM_ISR: la tarea despertada espera al siguiente tick */')+'\n}\n',i.id);
@@ -1312,13 +1333,16 @@ function genEmulador(opt){
       else if(w.k==='read')put('        { size_t n = 0;   /* junta el nivel de disparo: '+thrOf(o)+' B */\n          while (n < '+thrOf(o)+') n += '+(o.p.type==='message'?'xMessageBufferReceive':'xStreamBufferReceive')+'('+nm+', buf_'+nm+', sizeof buf_'+nm+', portMAX_DELAY); }',t.id);
       else put('        vTaskSuspend(NULL);',t.id);
       put('        em_mark_start('+mk+');',t.id);}
+    const myOut=(BOUT[t.id]?[BOUT[t.id]]:[]).concat(directOut(t));
+    myOut.forEach(x=>put('        '+on(x)+'   /* '+x.part+' activo mientras '+t.name.replace(/\*\//g,'* /')+' trabaja */',t.id));
     let dep=0;const ind=()=>'        '+'    '.repeat(dep);
     stepsOf(t).slice(1).forEach(st=>{
       if(st.k==='run'){if(spin(st.C))put(ind()+spin(st.C),t.id);}
-      else if(st.k==='lock'){const m=byId(st.m);if(!m)return;put(ind()+'xSemaphoreTake('+CN[m.id]+', portMAX_DELAY);',t.id);dep++;}
-      else if(st.k==='unlock'){const m=byId(st.m);if(!m)return;dep=Math.max(0,dep-1);put(ind()+'xSemaphoreGive('+CN[m.id]+');',t.id);}
+      else if(st.k==='lock'){const m=byId(st.m);if(!m)return;put(ind()+'xSemaphoreTake('+CN[m.id]+', portMAX_DELAY);',t.id);dep++;protects(m).forEach(x=>put(ind()+on(x)+'   /* '+x.part+': '+m.name.replace(/\*\//g,'* /')+' tomado */',t.id));}
+      else if(st.k==='unlock'){const m=byId(st.m);if(!m)return;protects(m).forEach(x=>put(ind()+off(x),t.id));dep=Math.max(0,dep-1);put(ind()+'xSemaphoreGive('+CN[m.id]+');',t.id);}
       else if(st.k==='print')put(ind()+'puts('+cstr(st.text||'')+');',t.id);
       else if(st.k==='out'){const e=S.edges.find(x=>x.id===st.e);if(!e||!byId(e.to)||!kindOf(e))return;relMarks(kindOf(e),byId(e.to)).forEach(m=>put(ind()+m,t.id));put(ind()+sig(e,false),t.id);}});
+    myOut.forEach(x=>put('        '+off(x),t.id));
     [...(eStop[t.id]||[])].forEach(m=>put('        em_mark_stop("'+m+'");',t.id));
     put('        em_mark_stop('+mk+');',t.id);
     if(ti.periodic)put('        vTaskDelayUntil(&wake, pdMS_TO_TICKS('+ti.T+'));',t.id);
@@ -1326,7 +1350,8 @@ function genEmulador(opt){
   if(needArr){put('/* Arranque: deja la daemon con la prioridad del diseño, habilita las interrupciones un tick antes del origen\n * y arranca los timers periódicos justo en el origen. Después se borra. */\nstatic void em_arranque(void *arg)\n{\n    TickType_t wake = 1;\n    (void)arg;');
     if(d)put('    vTaskPrioritySet(xTimerGetTimerDaemonTaskHandle(), '+fp(d.p.prio)+');   /* configTIMER_TASK_PRIORITY del diseño */',d.id);
     put('    vTaskDelayUntil(&wake, EM_ORIGEN - 1);');
-    GP.forEach((i,k)=>put('    '+(k?'gpio_set_irq_enabled('+II[i.id].pin+', GPIO_IRQ_EDGE_RISE | GPIO_IRQ_EDGE_FALL, true);':'gpio_set_irq_enabled_with_callback('+II[i.id].pin+', GPIO_IRQ_EDGE_RISE | GPIO_IRQ_EDGE_FALL, true, em_gpio_irq);'),i.id));
+    const edgeC=i=>({falling:'GPIO_IRQ_EDGE_FALL',rising:'GPIO_IRQ_EDGE_RISE'}[II[i.id].bound&&II[i.id].edge]||'GPIO_IRQ_EDGE_RISE | GPIO_IRQ_EDGE_FALL');
+    GP.forEach((i,k)=>put('    '+(k?'gpio_set_irq_enabled('+II[i.id].pin+', '+edgeC(i)+', true);':'gpio_set_irq_enabled_with_callback('+II[i.id].pin+', '+edgeC(i)+', true, em_gpio_irq);'),i.id));
     I.filter(i=>II[i.id].driver==='alarm').forEach(i=>put('    add_repeating_timer_us(-'+Math.max(20,Math.round(II[i.id].T*1000))+', '+II[i.id].fn+', NULL, &'+II[i.id].rt+');',i.id));
     if(O('timer').some(t=>t.p.auto))put('    vTaskDelayUntil(&wake, 1);   /* origen: los timers periódicos arrancan con las tareas */');
     O('timer').filter(t=>t.p.auto).forEach(t=>put('    xTimerStart('+CN[t.id]+', 0);',t.id));
@@ -1340,21 +1365,24 @@ function genEmulador(opt){
   O('timer').forEach(t=>put('    '+CN[t.id]+' = xTimerCreate('+cstr(ascii(t.name).slice(0,15))+', pdMS_TO_TICKS('+Math.max(1,Math.round(num(t.p.T)))+'), '+(t.p.auto?'pdTRUE':'pdFALSE')+', NULL, '+FN[t.id]+');\n    em_ok('+CN[t.id]+' != NULL, '+cstr(t.name)+');',t.id));
   T.forEach(t=>put('    em_ok(xTaskCreate('+FN[t.id]+', '+cstr(TI[t.id].tname)+', '+stackOf(t)+', NULL, '+TI[t.id].fprio+', &'+H[t.id]+') == pdPASS, '+cstr(t.name)+');',t.id));
   if(needArr)put('    em_ok(xTaskCreate(em_arranque, "arranque", 256, NULL, configMAX_PRIORITIES - 1, NULL) == pdPASS, "arranque");');
-  GP.forEach(i=>put('    gpio_init('+II[i.id].pin+');\n    gpio_set_dir('+II[i.id].pin+', GPIO_IN);',i.id));
+  GP.forEach(i=>{const x=II[i.id];put('    gpio_init('+x.pin+');\n    gpio_set_dir('+x.pin+', GPIO_IN);',i.id);if(x.bound)put('    '+(x.pull==='up'?'gpio_pull_up('+x.pin+');   /* '+x.bound.part+' cierra a GND: pull-up interno */':x.pull==='down'?'gpio_pull_down('+x.pin+');   /* '+x.bound.part+' cierra a 3V3: pull-down interno */':'gpio_disable_pulls('+x.pin+');   /* el circuito ya tiene resistencia de pull */'),i.id);});
+  Object.values(OUTS).forEach(x=>put('    gpio_init('+x.gpio+');   /* '+x.part+' (activo en '+(x.activeLevel==='low'?'bajo':'alto')+') */\n    gpio_set_dir('+x.gpio+', GPIO_OUT);\n    '+off(x),x.ids[0]));
   put('    vTaskStartScheduler();\n    for (;;) { }\n}');
   const main=L.join('\n')+'\n';
   const ini='; Generado por RTOS Lab para el emulador (proyecto libre: Raspberry Pi Pico, pico-sdk + FreeRTOS).\n[env:rpi_pico]\nboard = pico\nframework = pico-sdk\nbuild_flags = -DEMULADOR_TRACE=1\n';
-  const diagram=JSON.stringify({version:1,author:'RTOS Lab',editor:'emulador',parts:[{type:'wokwi-pi-pico',id:'pico',top:10,left:330,attrs:{}}],connections:[]},null,2)+'\n';
+  const diagram=CIRC&&S.circuit?CIRC.text(S.circuit):JSON.stringify({version:1,author:'RTOS Lab',editor:'emulador',parts:[{type:'wokwi-pi-pico',id:'pico',top:10,left:330,attrs:{}}],connections:[]},null,2)+'\n';
+  const circIn=I.filter(i=>II[i.id].bound&&II[i.id].driver==='gpio').map(i=>({gpio:II[i.id].pin,part:II[i.id].bound.part,activeLevel:II[i.id].bound.activeLevel,isr:i.id}));
+  const watch=[...new Set([25].concat(circIn.map(x=>x.gpio),Object.keys(OUTS).map(Number)))].sort((a,b)=>a-b);
   const signal=new Set(O('sem').map(s=>s.id));
   const map={v:1,name,origin:EMU.origin,leadMs:lead,designMs:dur,durationMs:total,
     tasks:T.map(t=>TI[t.id]),isrs:I.map(i=>II[i.id]),
     objs:S.nodes.filter(n=>CN[n.id]&&!['task','isr'].includes(n.kind)).map(n=>({id:n.id,name:n.name,cname:CN[n.id],kind:n.kind,signal:signal.has(n.id)})),
     daemon:d?{id:d.id,name:d.name,prio:num(d.p.prio),fprio:fp(d.p.prio)}:null,prios:lv.map(p=>[fp(p),p]),
     rules:I.filter(i=>II[i.id].mark).map(i=>({kind:'marker',id:i.name,maxUs:II[i.id].E*1000,label:'Respuesta a '+i.name+' en menos de '+fms(II[i.id].E)})),
-    lines:{'src/main.c':own}};
+    lines:{'src/main.c':own},circuit:{inputs:circIn,outputs:Object.values(OUTS).map(x=>({gpio:x.gpio,part:x.part,activeLevel:x.activeLevel,kind:x.kind,ids:x.ids})),auto:I.filter(i=>II[i.id].driver==='gpio'&&!II[i.id].bound).map(i=>({isr:i.id,gpio:II[i.id].pin}))}};
   T.forEach(t=>{const w=TI[t.id].wait;if(w&&w.o){const o=byId(w.o);TI[t.id].waitName=o?o.name:null;TI[t.id].evwait=w.k==='waitbits';}});
   return {ok:!issues.some(i=>i.st==='fail'),issues,files:[{name:'src/main.c',lang:'cpp',text:main},{name:'platformio.ini',lang:'plaintext',text:ini},{name:'diagram.json',lang:'json',text:diagram}],
-    run:{durationMs:total,name,stimuli,watchPins:[25]},map};}
+    run:{durationMs:total,name,stimuli,watchPins:watch},map};}
 
 return {genEmulador,isTick,nid,byId,kindOf,outs,ins,daemonNeeded,daemon,genFreeRTOS,genZephyr,genFreeRTOSConfig,genZephyrConf,genZephyrCMake,genProject,zephyrToFreeRTOS,rate,TM,TSRC,Tof,actLabel,analyze,genCode,parseC,layout,derivedSteps,stepsOf,modelOf,syncSteps,stepLabel,lockEdges,outEdges,simulateDesign};
 }
@@ -1456,10 +1484,31 @@ function zipStore(files,date){
 const stable=v=>Array.isArray(v)?'['+v.map(stable).join(',')+']':v&&typeof v==='object'?'{'+Object.keys(v).filter(k=>v[k]!==undefined).sort().map(k=>JSON.stringify(k)+':'+stable(v[k])).join(',')+'}':JSON.stringify(v===undefined?null:v);
 const propsOf=n=>Object.assign({},DEF[n.kind],n.p);
 const edgeProps=e=>{const o={};for(const k in e)if(!['id','from','to','via'].includes(k))o[k]=e[k];return o;};
-/* Firma del diseño sin posiciones, vista, selección ni orden: mover bloques no cambia la firma */
+/* ---------- el circuito del proyecto (diagram.json del Pico) en las versiones ----------
+   La lógica que entiende el circuito vive en circuito.js, que se registra aquí con useCircuit (si no está, el circuito se guarda y se compara igual,
+   pero sin mapa de pines). Lo de aquí es puro: firma y diferencias por pieza y por cable, sin posiciones ni trazado ni color de los cables. */
+let CIRC=null;
+function useCircuit(h){CIRC=h||null;}
+const cParts=c=>c&&Array.isArray(c.parts)?c.parts:[],cWires=c=>c&&Array.isArray(c.connections)?c.connections:[];
+const wireKey=w=>[String(w[0]),String(w[1])].sort().join(' ↔ ');
+/* null si no hay circuito o si solo está la placa, sin cables: así un diseño sin circuito conserva la firma de siempre */
+function circuitCanon(c){const P=cParts(c),W=cWires(c);if(!P.some(p=>p.type!=='wokwi-pi-pico')&&!W.length)return null;
+  return [P.map(p=>stable([p.id,p.type,p.attrs||{}])).sort(),W.map(wireKey).sort()];}
+/* Diferencias del circuito de a (antes) a b (después): piezas por id (tipo y atributos), cables por sus dos extremos (color aparte); moved: piezas que solo se movieron */
+function circuitDiff(a,b){const A=new Map(cParts(a).map(p=>[p.id,p])),B=new Map(cParts(b).map(p=>[p.id,p])),brief=p=>Object.assign({id:p.id,type:p.type},p.attrs&&Object.keys(p.attrs).length?{attrs:clone(p.attrs)}:{});
+  const res={partsAdded:cParts(b).filter(p=>!A.has(p.id)).map(brief),partsRemoved:cParts(a).filter(p=>!B.has(p.id)).map(brief),partsChanged:[],wiresAdded:[],wiresRemoved:[],wiresChanged:[],moved:0};
+  cParts(b).forEach(p=>{const o=A.get(p.id);if(!o)return;const props=[];if(o.type!==p.type)props.push({k:'type',from:o.type,to:p.type});
+    diffProps(o.attrs||{},p.attrs||{}).forEach(x=>props.push({k:'attr:'+x.k,from:x.from,to:x.to}));if(props.length)res.partsChanged.push(Object.assign(brief(p),{props}));
+    else if((o.top||0)!==(p.top||0)||(o.left||0)!==(p.left||0)||(o.rotate||0)!==(p.rotate||0))res.moved++;});
+  const WA=new Map(cWires(a).map(w=>[wireKey(w),w])),WB=new Map(cWires(b).map(w=>[wireKey(w),w])),we=w=>({key:wireKey(w),from:String(w[0]),to:String(w[1]),color:w[2]||''});
+  WB.forEach((w,k)=>{const o=WA.get(k);if(!o)res.wiresAdded.push(we(w));else if((o[2]||'')!==(w[2]||''))res.wiresChanged.push(Object.assign(we(w),{props:[{k:'color',from:o[2]||'',to:w[2]||''}]}));});
+  WA.forEach((w,k)=>{if(!WB.has(k))res.wiresRemoved.push(we(w));});
+  res.n=res.partsAdded.length+res.partsRemoved.length+res.partsChanged.length+res.wiresAdded.length+res.wiresRemoved.length+res.wiresChanged.length;
+  return res;}
+/* Firma del diseño sin posiciones, vista, selección ni orden: mover bloques (o piezas del circuito) no cambia la firma */
 function designSig(d){d=d||{};
-  const N=(d.nodes||[]).map(n=>stable([n.id,n.kind,n.name,propsOf(n)])).sort(),E=(d.edges||[]).map(e=>stable([e.from,e.to,edgeProps(e)])).sort();
-  return stable([N,E,d.cfg||{}]);}
+  const N=(d.nodes||[]).map(n=>stable([n.id,n.kind,n.name,propsOf(n)])).sort(),E=(d.edges||[]).map(e=>stable([e.from,e.to,edgeProps(e)])).sort(),C=circuitCanon(d.circuit);
+  return C?stable([N,E,d.cfg||{},C]):stable([N,E,d.cfg||{}]);}
 function diffProps(a,b){const out=[];[...new Set(Object.keys(a).concat(Object.keys(b)))].sort().forEach(k=>{if(stable(a[k])!==stable(b[k]))out.push({k,from:a[k],to:b[k]});});return out;}
 /* Diferencias de a (antes) a b (después): los bloques se emparejan por id; x, y y el trazado de las conexiones no cuentan */
 function designDiff(a,b){a=a||{};b=b||{};const an=a.nodes||[],bn=b.nodes||[],ae=a.edges||[],be=b.edges||[];
@@ -1471,6 +1520,7 @@ function designDiff(a,b){a=a||{};b=b||{};const an=a.nodes||[],bn=b.nodes||[],ae=
   const ent=(e,M)=>{const x=M.get(e.from),y=M.get(e.to);return {id:e.id,from:e.from,to:e.to,fromName:x?x.name:e.from,toName:y?y.name:e.to,kind:x&&y?edgeKind(x,y):null};};
   be.forEach(e=>{const o=EA.get(key(e));if(!o){res.edgesAdded.push(ent(e,B));return;}const props=diffProps(edgeProps(o),edgeProps(e));if(props.length)res.edgesChanged.push(Object.assign(ent(e,B),{props}));});
   ae.forEach(e=>{if(!EB.has(key(e)))res.edgesRemoved.push(ent(e,A));});
+  if(a.circuit||b.circuit)res.circuit=circuitDiff(a.circuit,b.circuit);   // solo si alguno tiene circuito: los diseños de siempre comparan igual que antes
   return res;}
 /* Marca de cada bloque y conexión para dibujar la comparación: en a (antes) 'del' | 'chg' | 'same'; en b (después) 'add' | 'chg' | 'same'.
    Las conexiones se emparejan por origen→destino y se marcan por su id en cada lado. moved: bloques comunes que cambiaron de posición;
@@ -1479,13 +1529,16 @@ function diffMarks(a,b,D){a=a||{};b=b||{};D=D||designDiff(a,b);
   const ids=L=>new Set(L.map(x=>x.id)),key=e=>e.from+'→'+e.to,keys=L=>new Set(L.map(key)),add=ids(D.added),del=ids(D.removed),chg=ids(D.changed),ea=keys(D.edgesAdded),er=keys(D.edgesRemoved),ec=keys(D.edgesChanged);
   const side=(d,only,onlyE,st)=>{const nodes={},edges={};(d.nodes||[]).forEach(n=>{nodes[n.id]=only.has(n.id)?st:chg.has(n.id)?'chg':'same';});(d.edges||[]).forEach(e=>{edges[e.id]=onlyE.has(key(e))?st:ec.has(key(e))?'chg':'same';});return {nodes,edges};};
   const B=new Map((b.nodes||[]).map(n=>[n.id,n])),moved=(a.nodes||[]).filter(n=>{const o=B.get(n.id);return !!o&&(o.x!==n.x||o.y!==n.y);}).length;
-  const counts={added:D.added.length,removed:D.removed.length,changed:D.changed.length,edgesAdded:D.edgesAdded.length,edgesRemoved:D.edgesRemoved.length,edgesChanged:D.edgesChanged.length,cfg:D.cfg.length};
+  const counts={added:D.added.length,removed:D.removed.length,changed:D.changed.length,edgesAdded:D.edgesAdded.length,edgesRemoved:D.edgesRemoved.length,edgesChanged:D.edgesChanged.length,cfg:D.cfg.length};if(D.circuit)counts.circuit=D.circuit.n;
   return {a:side(a,del,er,'del'),b:side(b,add,ea,'add'),counts,moved,same:!(counts.added+counts.removed+counts.changed+counts.edgesAdded+counts.edgesRemoved+counts.edgesChanged)};}
 /* Estado de trabajo aislado a partir de un diseño guardado: sirve para analizar o generar código sin tocar el diseño abierto */
-function designState(d){d=d||{};const S={nodes:clone(d.nodes||[]),edges:clone(d.edges||[]),cfg:Object.assign(clone(CFG0),clone(d.cfg||{}))};S.nodes.forEach(n=>n.p=Object.assign({},DEF[n.kind],n.p));return S;}
-/* Resumen ligero con el mismo análisis de la barra de estado: errores, avisos y utilización */
-function designMetrics(d){const S=designState(d);let A=null;try{A=createCore(S).analyze();}catch(_){}
-  return {rtos:S.cfg.rtos||'freertos',blocks:S.nodes.length,edges:S.edges.length,errors:A?A.issues.filter(i=>i.st==='fail').length:0,warnings:A?A.issues.filter(i=>i.st==='warn').length:0,U:A&&isFinite(A.U)?A.U:0};}
+function designState(d){d=d||{};const S={nodes:clone(d.nodes||[]),edges:clone(d.edges||[]),cfg:Object.assign(clone(CFG0),clone(d.cfg||{})),circuit:d.circuit?clone(d.circuit):null};S.nodes.forEach(n=>n.p=Object.assign({},DEF[n.kind],n.p));return S;}
+/* Problemas del circuito de un diseño (vacío si no hay circuito o si circuito.js no está cargado) */
+function circuitIssues(d){if(!CIRC||!CIRC.has())return [];try{return CIRC.issues(d,CIRC.pinMap(d.circuit));}catch(_){return [];}}
+/* Resumen ligero con el mismo análisis de la barra de estado: errores, avisos (también los del circuito), utilización, piezas y cables */
+function designMetrics(d){const S=designState(d);let A=null;try{A=createCore(S).analyze();}catch(_){}const CI=circuitIssues(S),P=cParts(S.circuit).filter(p=>p.type!=='wokwi-pi-pico');
+  const m={rtos:S.cfg.rtos||'freertos',blocks:S.nodes.length,edges:S.edges.length,errors:(A?A.issues.filter(i=>i.st==='fail').length:0)+CI.filter(i=>i.st==='fail').length,warnings:(A?A.issues.filter(i=>i.st==='warn').length:0)+CI.filter(i=>i.st==='warn').length,U:A&&isFinite(A.U)?A.U:0};
+  if(S.circuit){m.parts=P.length;m.wires=cWires(S.circuit).length;}return m;}
 /* Archivos generados de un diseño guardado (main.c primero), también en un estado aislado */
 function designFiles(d,name){const S=designState(d),C=createCore(S);try{C.analyze();return C.genProject(name||S.cfg.name||'Mi firmware');}catch(_){return [];}}
 
@@ -1498,6 +1551,6 @@ function lineDiff(a,b){const A=String(a==null?'':a).split('\n'),B=String(b==null
   while(i<n)lines.push({t:'-',s:X[i++]});while(j<m)lines.push({t:'+',s:Y[j++]});A.slice(ea).forEach(x=>lines.push({t:' ',s:x}));
   return {lines,added:lines.filter(l=>l.t==='+').length,removed:lines.filter(l=>l.t==='-').length};}
 
-const RTOS={HW,hwType,hwVal,hwSummary,isrEvent,lintC,zipStore,fmt,lb,TYPE,GROUP,GLYPH,traceDerive,traceAnalyze,KIND,PRIOC,r2,fms,SRC,OBJ,EK,edgeKind,whyNot,CFG0,TPL,clone,DEF,cid,SAMPLE,SAMPLE2,mulberry32,measure,stat,createCore,designSig,designDiff,diffMarks,designMetrics,designState,designFiles,lineDiff,EMU,emuladorTrace,emuladorCompare,designEmulador};
+const RTOS={HW,hwType,hwVal,hwSummary,isrEvent,lintC,zipStore,fmt,lb,TYPE,GROUP,GLYPH,traceDerive,traceAnalyze,KIND,PRIOC,r2,fms,SRC,OBJ,EK,edgeKind,whyNot,CFG0,TPL,clone,DEF,cid,SAMPLE,SAMPLE2,mulberry32,measure,stat,createCore,designSig,designDiff,diffMarks,designMetrics,designState,designFiles,lineDiff,EMU,emuladorTrace,emuladorCompare,designEmulador,useCircuit,circuitCanon,circuitDiff,circuitIssues};
 if(typeof module==='object'&&module.exports)module.exports=RTOS;else root.RTOS=RTOS;
 })(typeof globalThis!=='undefined'?globalThis:this);
