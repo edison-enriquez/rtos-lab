@@ -3,6 +3,7 @@
                mode dice para qué es el proyecto: 'libre' (diseño propio; es el valor si falta) o 'guiado' (la Ruta con sus retos).
                ruta es el progreso de la Ruta de un proyecto guiado: {st:{<reto>:{done,score,hints,pred,…}},teacher?}; cada proyecto guiado lleva el suyo.
    versiones : {id,projectId,at,name,mode:'auto'|'manual',reason,pinned,sig,metrics,design,reto?}
+   design es {nodes,edges,cfg,circuit?}: circuit es el circuito del proyecto (diagram.json del Pico, en el formato de Wokwi), si lo tiene.
    Una versión es una foto del diseño. Las automáticas no se repiten si el diseño (sin contar posiciones) es igual
    a una de las últimas 10 del proyecto, y de cada proyecto se conservan las 50 más recientes sin fijar.
    Las manuales se guardan siempre y quedan fijadas. Funciona en el navegador (window.RTOSStore) y en Node (require). */
@@ -13,7 +14,8 @@ const MAX_VERSIONS=50,DEDUPE_WINDOW=10,FORMAT='rtos-lab-project';
 const clone=o=>o==null?o:JSON.parse(JSON.stringify(o));
 const newId=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const emptyDesign=()=>({nodes:[],edges:[],cfg:{}});
-const plain=d=>{d=d||{};return {nodes:clone(d.nodes||[]),edges:clone(d.edges||[]),cfg:clone(d.cfg||{})};};
+/* el diseño en limpio: bloques, conexiones, configuración y, si lo hay, el circuito del proyecto (diagram.json del Pico) */
+const plain=d=>{d=d||{};const o={nodes:clone(d.nodes||[]),edges:clone(d.edges||[]),cfg:clone(d.cfg||{})};if(d.circuit&&typeof d.circuit==='object'&&Array.isArray(d.circuit.parts))o.circuit=clone(d.circuit);return o;};
 const MODES=['libre','guiado'];
 const modeOf=p=>p&&p.mode==='guiado'?'guiado':'libre';
 const isObj=o=>!!o&&typeof o==='object'&&!Array.isArray(o);

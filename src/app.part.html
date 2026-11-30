@@ -6,13 +6,15 @@ const NS='http://www.w3.org/2000/svg';
 const NW=200,NH=64;
 const {KIND,PRIOC,r2,fms,SRC,OBJ,EK,edgeKind,whyNot,CFG0,TPL,clone,DEF,cid,SAMPLE,SAMPLE2,measure,stat,traceDerive,traceAnalyze,fmt}=RTOS;
 /* ---------- estado ---------- */
-const S={nodes:[],edges:[],cfg:clone(CFG0),sel:null,connect:false,pendingFrom:null,view:{x:0,y:0,k:1},trace:null,traceName:'',hl:new Set(),grp:new Set()};
+const S={nodes:[],edges:[],cfg:clone(CFG0),circuit:null,sel:null,connect:false,pendingFrom:null,view:{x:0,y:0,k:1},trace:null,traceName:'',hl:new Set(),grp:new Set()};
 /* modo del proyecto abierto: 'libre' (diseño propio) o 'guiado' (la Ruta y sus retos); GNAME es el nombre de un proyecto guiado, que no viaja en el diseño de los retos */
 let MODE='libre',GNAME=null;const guided=()=>MODE==='guiado';
 const CORE=RTOS.createCore(S);
 const {isTick,nid,byId,kindOf,outs,ins,daemonNeeded,daemon,rate,TM,TSRC,Tof,actLabel,analyze,genCode,parseC,layout,derivedSteps,stepsOf,modelOf,syncSteps,stepLabel,lockEdges,outEdges,simulateDesign}=CORE;
-function save(){if(typeof RT!=='undefined'&&RT)return;try{localStorage.setItem('rtos-design-v2',JSON.stringify({nodes:S.nodes,edges:S.edges,cfg:S.cfg}));}catch(_){}queueMirror();}
-function setDesign(d){if(typeof taskOpen!=='undefined'&&taskOpen)closeScrim($('#taskWrap'));S.nodes=d.nodes;S.edges=d.edges;S.cfg=Object.assign(clone(CFG0),d.cfg||{});S.nodes.forEach(n=>n.p=Object.assign({},DEF[n.kind],n.p));S.sel=null;S.hl=new Set();fitView();refresh();}
+/* el diseño que se guarda: bloques, conexiones, configuración y, si lo hay, el circuito del proyecto (diagram.json del Pico) */
+const designOf=()=>{const d={nodes:S.nodes,edges:S.edges,cfg:S.cfg};if(S.circuit)d.circuit=S.circuit;return d;};
+function save(){if(typeof RT!=='undefined'&&RT)return;try{localStorage.setItem('rtos-design-v2',JSON.stringify(designOf()));}catch(_){}queueMirror();}
+function setDesign(d){if(typeof taskOpen!=='undefined'&&taskOpen)closeScrim($('#taskWrap'));S.nodes=d.nodes;S.edges=d.edges;S.cfg=Object.assign(clone(CFG0),d.cfg||{});S.circuit=d.circuit&&!guided()?clone(d.circuit):null;S.nodes.forEach(n=>n.p=Object.assign({},DEF[n.kind],n.p));S.sel=null;S.hl=new Set();fitView();if(typeof circAfterLoad==='function')circAfterLoad();refresh();}
 function fitView(){const r=svg.getBoundingClientRect();if(!S.nodes.length||!r.width){S.view={x:0,y:0,k:1};return;}const x0=Math.min(...S.nodes.map(n=>n.x))-20,y0=Math.min(...S.nodes.map(n=>n.y))-30,x1=Math.max(...S.nodes.map(n=>n.x+NW))+20,y1=Math.max(...S.nodes.map(n=>n.y+NH))+30;const k=Math.max(0.2,Math.min(1,r.width/(x1-x0),r.height/(y1-y0)));S.view={k,x:(r.width-(x1-x0)*k)/2-x0*k,y:Math.max(0,(r.height-(y1-y0)*k)/2)-y0*k};fitView.last=JSON.stringify(S.view);}
 
 /* ---------- daemon de timers ---------- */
@@ -102,6 +104,9 @@ function draw(X){X=X||LIVE;const {svg,S,A,isTick,byId,daemon,actLabel,ro,marks:M
     el('text',{x:58,y:21,class:'ntype',style:'fill:'+kc},ng).textContent=typeLine(n,X);
     el('text',{x:58,y:38,class:'nlabel'},ng).textContent=trunc(n.name,18);
     el('text',{x:58,y:53,class:'nsub'},ng).textContent=trunc(sub(n,X),21);
+    if(n.p.pin&&!n.p.daemon){const lb=trunc(String(n.p.pin)+(n.p.part?' · '+n.p.part:''),22),w=Math.round(lb.length*6.1+14),bb=X===LIVE&&circBindBad(n),bg=el('g',{class:'bindchip','data-bind':n.id,transform:'translate('+(NW-w-14)+','+(NH-8)+')'},ng);
+      el('rect',{width:w,height:16,rx:8,fill:'var(--surface)',stroke:bb?'var(--warn)':'var(--line)'},bg);el('text',{x:w/2,y:11.6,'text-anchor':'middle',class:'bindt',style:'fill:'+(bb?'var(--warn)':'var(--accentInk)')},bg).textContent=lb;
+      if(!ro)el('title',{},bg).textContent=(bb?'Enlace del circuito con problemas: ':'Enlazado al circuito: ')+String(n.p.pin)+(n.p.part?' ('+n.p.part+')':'')+'. Clic: ver en el circuito';}
     if(bad||warn){el('circle',{cx:NW-13,cy:13,r:5,fill:bad?'var(--bad)':'var(--warn)'},ng);const tt=el('title',{},ng);tt.textContent=A.issues.filter(i=>(i.st==='fail'||i.st==='warn')&&i.ids.includes(n.id)).map(i=>i.title).join('\n');}
     const tk=isTick(n),hasOut=S.edges.some(e=>e.from===n.id);
     if(ro){if(hasOut)el('circle',{cx:NW,cy:NH/2,r:5.5,fill:'var(--surface)',stroke:kc,'stroke-width':2,'pointer-events':'none'},ng);}
@@ -140,7 +145,7 @@ svg.addEventListener('pointerdown',ev=>{
   if(portEl&&!S.connect){const n=byId(portEl.dataset.port),p=port(n,'out');drag={mode:'link',from:n.id};S.linkFrom=n.id;S.tmpLine={x1:p.x,y1:p.y,x2:p.x,y2:p.y};return;}
   if(nodeEl){const id=nodeEl.dataset.node;
     if(S.connect){if(!S.pendingFrom){S.pendingFrom=id;draw();toast('Ahora toca el destino');}else{const f=S.pendingFrom;S.pendingFrom=null;tryConnect(f,id);draw();}return;}
-    const n=byId(id),w=toWorld(ev.clientX,ev.clientY);drag={mode:'node',id,dx:w.x-n.x,dy:w.y-n.y,moved:false,sx:ev.clientX,sy:ev.clientY};
+    const n=byId(id),w=toWorld(ev.clientX,ev.clientY);drag={mode:'node',id,dx:w.x-n.x,dy:w.y-n.y,moved:false,sx:ev.clientX,sy:ev.clientY,bind:!!ev.target.closest('[data-bind]')&&!ev.shiftKey};
     if(ev.shiftKey){if(!S.grp.size&&S.sel&&S.sel.type==='node'&&S.sel.id!==id)S.grp.add(S.sel.id);if(S.grp.has(id)&&S.grp.size>1)S.grp.delete(id);else S.grp.add(id);drag.shift=true;}
     if(S.grp.has(id)&&S.grp.size>1)drag.grp=[...S.grp].filter(i=>i!==id).map(i=>byId(i)).filter(Boolean).map(m=>({m,x:m.x,y:m.y,ox:n.x,oy:n.y}));
     if(ev.pointerType!=='mouse'){const cx=ev.clientX,cy=ev.clientY;clearTimeout(S.lp);S.lp=setTimeout(()=>{if(drag&&drag.mode==='node'&&!drag.moved){drag=null;openMenu(n,cx,cy);}},550);}S.sel={type:'node',id};renderProps();draw();revealSel(true);return;}
@@ -153,6 +158,7 @@ svg.addEventListener('pointermove',ev=>{if(!drag)return;
 svg.addEventListener('pointerup',ev=>{clearTimeout(S.lp);if(!drag)return;
   if(drag.mode==='link'){const w=toWorld(ev.clientX,ev.clientY);if(Math.hypot(S.tmpLine.x2-S.tmpLine.x1,S.tmpLine.y2-S.tmpLine.y1)<6){const f=drag.from;S.tmpLine=null;S.linkFrom=null;drag=null;draw();openMenu(byId(f),ev.clientX,ev.clientY);return;}const tgt=S.nodes.find(n=>w.x>=n.x&&w.x<=n.x+NW&&w.y>=n.y&&w.y<=n.y+NH);S.tmpLine=null;S.linkFrom=null;if(tgt)tryConnect(drag.from,tgt.id);else draw();}
   else if(drag.mode==='node'&&drag.moved){save();pushHist();renderOutline();}
+  else if(drag.mode==='node'&&drag.bind){const id=drag.id;drag=null;circJump(id);return;}   // la etiqueta del pin lleva al circuito
   else if(drag.mode==='node'){if(!drag.shift&&S.grp.size){S.grp=new Set();draw();renderProps();}const now=performance.now();if(lastTap&&lastTap.id===drag.id&&now-lastTap.t<400){lastTap=null;const id=drag.id;drag=null;if(byId(id).kind!=='task')setPanel('right',true);openTask(byId(id));return;}lastTap={id:drag.id,t:now};}
   else if(drag.mode==='pan'&&!drag.moved){S.sel=null;renderProps();draw();revealSel(false);}
   drag=null;});
@@ -433,6 +439,7 @@ function renderProps(){
   if(n.kind==='sbuf')h+=field('Tipo','type',n.p.type,'select',[['stream','Stream buffer (bytes)'],['message','Message buffer (mensajes)']])+field('Tamaño (B)','size',n.p.size)+field('Nivel de disparo (escrituras)','trigger',n.p.trigger)+field('Bytes por escritura','chunk',n.p.chunk);
   if(n.kind==='timer')h+=field('Periodo / retardo (ms)','T',n.p.T)+field('Recarga automática','auto',String(!!n.p.auto),'select',yn);
   if(n.kind==='periph')h+=periphHTML(n);
+  h+=bindHTML(n);
   if(n.kind!=='periph'&&!n.p.daemon&&!isTick(n)&&$('#work').className==='diagram')h+='<button data-seecode style="justify-content:center">Ver en el código</button>';
   if(n.kind==='task'&&!n.p.daemon)h+='<button data-open-task style="justify-content:center">Abrir el detalle de la tarea</button>';
   h+=nodeReport(n);
@@ -441,7 +448,7 @@ function renderProps(){
   box.innerHTML=h;
   lockFields(box,n.kind);
   box.querySelectorAll('[data-k]').forEach(i=>i.addEventListener(i.tagName==='SELECT'?'change':'input',()=>{const k=i.dataset.k;if(k==='name')n.name=i.value;else n.p[k]=parseVal(i);if(k==='C')delete n.p.est;refresh(i.tagName!=='SELECT');}));
-  hwWire(box,n);
+  hwWire(box,n);bindWire(box,n);
 }
 function nodeReport(n){
   if(n.kind==='task'){const r=A.rows.find(x=>x.t===n);if(!r)return '';return '<div class="wc '+(r.ok?'okc':'badc')+'"><span class="note">Peor caso calculado</span><span class="big '+(r.ok?'ok':'bad')+'">R '+fms(r.R)+'</span><div class="kv"><span>Plazo D</span><span>'+fms(r.D)+'</span><span>T usada</span><span>'+fms(r.T)+'</span><span>Bloqueo B</span><span>'+fms(r.B)+'</span></div>'+(r.why?'<p class="note">Bloqueo '+esc(r.why)+'.</p>':'')+'</div>';}
@@ -679,14 +686,17 @@ function fixFor(iss){const t=iss.title,num=re=>{const m=iss.text.match(re);retur
   return null;}
 const ORD={fail:0,warn:1,info:2,ok:3};
 function renderProblems(){const L=A.issues.map((r,i)=>({r,i})).sort((a,b)=>ORD[a.r.st]-ORD[b.r.st]);
-  $('#tab-prob').innerHTML=L.length?L.map(({r,i})=>{const fx=(r.st==='fail'||r.st==='warn')&&!RT?fixFor(r):null,show=r.ids.length&&r.st!=='ok';
-    return '<div class="icard '+r.st+'" data-iss="'+i+'"><span class="ic">'+IC[r.st]+'</span><div style="flex:1"><b>'+esc(r.title)+'</b><p>'+esc(r.text)+'</p>'+(fx||show?'<div class="fx">'+(fx?'<button class="primary" data-fix="'+i+'">'+esc(fx.label)+'</button>':'')+(show?'<button data-show="'+i+'">Ver en el diagrama</button>':'')+'</div>':'')+'</div></div>';}).join(''):'<p class="note">Sin hallazgos.</p>';
+  $('#tab-prob').innerHTML=L.length?L.map(({r,i})=>{const fx=RT?null:r.circ?r.fix:(r.st==='fail'||r.st==='warn')?fixFor(r):null,show=r.ids.length&&r.st!=='ok',sc=r.circ&&(r.parts.length||r.pins.length);
+    return '<div class="icard '+r.st+'" data-iss="'+i+'"'+(r.circ?' data-circi':'')+'><span class="ic">'+IC[r.st]+'</span><div style="flex:1"><b>'+esc(r.title)+'</b><p>'+esc(r.text)+'</p>'+(fx||show||sc?'<div class="fx">'+(fx?'<button class="primary" data-fix="'+i+'">'+esc(fx.label)+'</button>':'')+(show?'<button data-show="'+i+'">Ver en el diagrama</button>':'')+(sc?'<button data-circ="'+i+'">Ver en el circuito</button>':'')+'</div>':'')+'</div></div>';}).join(''):'<p class="note">Sin hallazgos.</p>';
   if(RT&&L.length)$('#tab-prob').insertAdjacentHTML('afterbegin','<p class="note" style="grid-column:1/-1">En los retos el arreglo rápido está desactivado: el objetivo es que encuentres la corrección.</p>');
   const f=A.issues.filter(i=>i.st==='fail').length,w=A.issues.filter(i=>i.st==='warn').length;
   $('#anaBadge').innerHTML=f?'<span class="badge bad">'+f+'</span>':w?'<span class="badge warn">'+w+'</span>':'<span class="badge ok">✓</span>';}
 $('#tab-prob').addEventListener('click',e=>{const fb=e.target.closest('[data-fix]');
-  if(fb){const iss=A.issues[+fb.dataset.fix],fx=iss&&fixFor(iss);if(fx){fx.run();toast('Arreglado: '+fx.label);refresh();}return;}
-  const c=e.target.closest('[data-iss]');if(!c)return;const iss=A.issues[+c.dataset.iss];if(!iss||!iss.ids.length)return;S.hl=new Set(iss.ids);gotoNode(iss.ids[0]);S.hl=new Set(iss.ids);draw();});
+  if(fb){const iss=A.issues[+fb.dataset.fix];if(iss&&iss.circ){circFix(iss);return;}const fx=iss&&fixFor(iss);if(fx){fx.run();toast('Arreglado: '+fx.label);refresh();}return;}
+  const cb=e.target.closest('[data-circ]');if(cb){const iss=A.issues[+cb.dataset.circ];if(iss)circShow(iss);return;}
+  const c=e.target.closest('[data-iss]');if(!c)return;const iss=A.issues[+c.dataset.iss];if(!iss)return;
+  if(iss.circ&&(inCirc()||!iss.ids.length)&&(iss.parts.length||iss.pins.length)){circShow(iss);return;}   // en la vista Circuito, un problema del circuito se señala ahí
+  if(!iss.ids.length)return;if(inCirc())setMode('diagram');S.hl=new Set(iss.ids);gotoNode(iss.ids[0]);S.hl=new Set(iss.ids);draw();});
 function renderStatus(){const f=A.issues.filter(i=>i.st==='fail').length,w=A.issues.filter(i=>i.st==='warn').length;
   $('#status').innerHTML='<b class="'+(f?'bad':'ok')+'">● '+(f?f+' error'+(f>1?'es':''):'Sin errores')+'</b><span>'+w+' aviso'+(w===1?'':'s')+'</span><span>U '+(A.U*100).toFixed(1)+' %</span><span>'+(ZEPU()?'Zephyr · tick '+S.cfg.tick+' ms':'FreeRTOS · tick '+S.cfg.tick+' ms · configMAX_SYSCALL '+S.cfg.maxSys)+'</span><span>'+S.nodes.length+' bloques · '+S.edges.length+' conexiones</span>'+(RT?'<span style="color:var(--accentInk)">Reto '+RT.id+' · '+(()=>{const ev=evalNow();return ev.filter(x=>x.ok).length+'/'+ev.length;})()+' pruebas</span>':'')+'<span class="grow"></span><span>'+(RT?'El diseño del reto no se guarda; tu progreso sí':guided()?'Progreso guardado en este navegador':'Guardado en este navegador')+'</span>';}
 /* búsqueda */
@@ -698,23 +708,31 @@ $('#q').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();ru
 $('#q').addEventListener('change',()=>{const v=$('#q').value;if(S.nodes.some(n=>n.name===v)||A.issues.some(i=>i.title===v))runQ();});
 /* historial */
 let H=[],hi=-1,histT=null,restoring=false;
-const snap=()=>JSON.stringify({nodes:S.nodes,edges:S.edges,cfg:S.cfg});
-function updUndo(){$('#bUndo').disabled=hi<=0;$('#bRedo').disabled=hi>=H.length-1;}
+const snap=()=>JSON.stringify({nodes:S.nodes,edges:S.edges,cfg:S.cfg,circuit:S.circuit||null});
+/* Un solo historial para todo: el diagrama, la configuración y el circuito (el editor del circuito usa history: 'host' y le pide deshacer a la app) */
+function updUndo(){$('#bUndo').disabled=hi<=0;$('#bRedo').disabled=hi>=H.length-1;if(typeof circHistState==='function')circHistState();}
 function commitHist(){const s=snap();if(H[hi]===s)return;H=H.slice(0,hi+1);H.push(s);if(H.length>100)H.shift();hi=H.length-1;updUndo();}
-function pushHist(){if(restoring)return;clearTimeout(histT);histT=setTimeout(commitHist,300);}
-function restore(s){const d=JSON.parse(s);restoring=true;S.nodes=d.nodes;S.edges=d.edges;S.cfg=d.cfg;
+function pushHist(){if(restoring)return;clearTimeout(histT);histT=setTimeout(commitHist,300);if(typeof circHistState==='function')circHistState(true);}
+function restore(s){const d=JSON.parse(s);restoring=true;S.nodes=d.nodes;S.edges=d.edges;S.cfg=d.cfg;S.circuit=d.circuit||null;if(typeof circSync==='function')circSync();
   S.grp=new Set();if(S.sel&&!(S.sel.type==='node'?byId(S.sel.id):S.edges.find(e=>e.id===S.sel.id)))S.sel=null;refresh();if($('#side-cfg').classList.contains('active'))renderCfg();restoring=false;updUndo();}
 function undo(){clearTimeout(histT);commitHist();if(hi>0){hi--;restore(H[hi]);toast('Deshecho');}}
 function redo(){clearTimeout(histT);if(hi<H.length-1){hi++;restore(H[hi]);toast('Rehecho');}}
 $('#bUndo').addEventListener('click',undo);$('#bRedo').addEventListener('click',redo);
 /* vista, zoom, tema */
-function setMode(m){$('#work').className=m;$('#tools').className=m;document.querySelectorAll('#seg [data-mode],.mseg [data-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===m));if(m!=='code')requestAnimationFrame(()=>{if(!S.nodes.length)return;draw();});}
+function setMode(m){if(m==='circuit'&&guided())m='diagram';const was=$('#work').className;$('#work').className=m;$('#tools').className=m;document.querySelectorAll('#seg [data-mode],.mseg [data-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===m));
+  $('#right').classList.toggle('pins',m==='circuit');if(m==='circuit')circOpen();else if(was==='circuit')circLeave();
+  if(m!=='code'&&m!=='circuit')requestAnimationFrame(()=>{if(!S.nodes.length)return;draw();});}
 document.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>setMode(b.dataset.mode)));
-function zoomBy(f){const r=svg.getBoundingClientRect(),cx=r.width/2,cy=r.height/2,k=Math.max(0.2,Math.min(2.5,S.view.k*f));S.view.x=cx-(cx-S.view.x)*k/S.view.k;S.view.y=cy-(cy-S.view.y)*k/S.view.k;S.view.k=k;draw();}
-$('#bZi').addEventListener('click',()=>zoomBy(1.2));$('#bZo').addEventListener('click',()=>zoomBy(1/1.2));$('#bFit').addEventListener('click',()=>{fitView();draw();});
-$('#bTheme').addEventListener('click',()=>{const t=document.documentElement.dataset.theme==='light'?'dark':'light';document.documentElement.dataset.theme=t;try{localStorage.setItem('rtos-theme',t);}catch(_){}draw();drawTimeline();});
+function zoomBy(f){if($('#work').className==='circuit'){if(ED)ED.zoomBy(f);return;}const r=svg.getBoundingClientRect(),cx=r.width/2,cy=r.height/2,k=Math.max(0.2,Math.min(2.5,S.view.k*f));S.view.x=cx-(cx-S.view.x)*k/S.view.k;S.view.y=cy-(cy-S.view.y)*k/S.view.k;S.view.k=k;draw();}
+$('#bZi').addEventListener('click',()=>zoomBy(1.2));$('#bZo').addEventListener('click',()=>zoomBy(1/1.2));$('#bFit').addEventListener('click',()=>{if($('#work').className==='circuit'){if(ED)ED.fit();return;}fitView();draw();});
+$('#bTheme').addEventListener('click',()=>{const t=document.documentElement.dataset.theme==='light'?'dark':'light';document.documentElement.dataset.theme=t;try{localStorage.setItem('rtos-theme',t);}catch(_){}draw();drawTimeline();if(ED)ED.setTheme(t);});
 $('#bMin').addEventListener('click',()=>setPanel('bottom'));$('#bMax').addEventListener('click',()=>{const on=!$('#center').classList.contains('maxb');if(on&&!PAN.bottom)setPanel('bottom',true);setMax(on);});
+/* Dentro del editor del circuito (shadow DOM) las teclas son suyas, salvo deshacer y rehacer: esos van al historial único de la app.
+   Se atrapan en la captura, antes de que lleguen al editor, para que un Ctrl+Z no se aplique dos veces. */
+window.addEventListener('keydown',e=>{const host=e.target&&e.target.closest&&e.target.closest('emulador-circuito');if(!host)return;const real=e.composedPath()[0],typing=real&&real.closest&&real.closest('input,textarea,select,[contenteditable]');
+  if(typing||!(e.ctrlKey||e.metaKey)||e.altKey)return;const k=e.key.toLowerCase();if(k!=='z'&&k!=='y')return;e.preventDefault();e.stopPropagation();if(k==='y'||e.shiftKey)redo();else undo();},true);
 document.addEventListener('keydown',e=>{const t=e.target,typing=t.closest&&(t.closest('input,textarea,select,[contenteditable],.monaco-editor'));
+  if(t.closest&&t.closest('emulador-circuito')){if((e.ctrlKey||e.metaKey)&&!e.altKey&&e.key.toLowerCase()==='s'){e.preventDefault();saveVersion($('#verName').value);}return;}   // el resto de las teclas son del editor del circuito
   if(e.key==='Escape'){if($('#ctxWrap').style.display==='flex')return;const open=[...document.querySelectorAll('.scrim')].filter(w=>w.style.display==='flex').pop();if(open){closeScrim(open);return;}}
   if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==='s'){e.preventDefault();saveVersion($('#verName').value);return;}
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();$('#q').focus();return;}
@@ -726,7 +744,7 @@ document.addEventListener('keydown',e=>{const t=e.target,typing=t.closest&&(t.cl
     if(!free)return;t.blur();}
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo();return;}
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault();redo();return;}
-  if((e.key==='Delete'||e.key==='Backspace')&&S.sel&&!document.querySelector('.scrim[style*="flex"]')){e.preventDefault();$('#bDel').click();}});
+  if((e.key==='Delete'||e.key==='Backspace')&&S.sel&&!inCirc()&&!document.querySelector('.scrim[style*="flex"]')){e.preventDefault();$('#bDel').click();}});
 svg.addEventListener('dblclick',e=>{const ne=e.target.closest('[data-node]');if(ne)openTask(byId(ne.dataset.node));});
 /* línea de tiempo de la simulación */
 const TLV={t0:0,t1:1};let TLD=null,tlDrag=null;
@@ -750,11 +768,16 @@ function drawTimeline(){const cv=$('#tl');if(!cv||!cv.offsetParent)return;const 
     cx.globalAlpha=1;d.run[ci].forEach(([s,e])=>{const [a,b]=clip(s,e);if(b>a){cx.fillStyle=c.color;cx.fillRect(a,y+4,Math.max(1,b-a),RH-8);}});});
   cx.fillStyle=ink;cx.globalAlpha=.9;
   (d.marks||[]).forEach(m=>{const a=X(m.s),b=X(m.e);if(b<LW||a>W)return;cx.fillStyle=cssv('--sim');cx.fillRect(Math.max(LW,a),top-6,Math.max(1,Math.min(W-12,b)-Math.max(LW,a)),2);});
-  cx.globalAlpha=1;}
+  cx.globalAlpha=1;
+  // cursor de la repetición en el circuito (solo sobre la traza real)
+  if(typeof RP!=="undefined"&&RP.on&&S.traceKind==="real"&&replayData()){const x=X(RP.t);if(x>=LW-1&&x<=W-11){cx.fillStyle=cssv('--accent');cx.fillRect(Math.round(x)-1,top-8,2,H-top+6);cx.beginPath();cx.moveTo(x-5,top-10);cx.lineTo(x+5,top-10);cx.lineTo(x,top-4);cx.closePath();cx.fill();}}}
 const tl=$('#tl');
 tl.addEventListener('wheel',e=>{if(!S.trace)return;e.preventDefault();const r=tl.getBoundingClientRect(),LW=120,f=Math.max(0,Math.min(1,(e.clientX-r.left-LW)/(r.width-LW-12))),span=TLV.t1-TLV.t0,D=S.trace.meta.duration;
   const ns=Math.max(200,Math.min(D,span*(e.deltaY>0?1.2:1/1.2))),tc=TLV.t0+f*span;TLV.t0=Math.max(0,tc-f*ns);TLV.t1=Math.min(D,TLV.t0+ns);TLV.t0=Math.max(0,TLV.t1-ns);drawTimeline();},{passive:false});
 tl.addEventListener('pointerdown',e=>{if(!S.trace)return;tl.setPointerCapture(e.pointerId);tlDrag={x:e.clientX,t0:TLV.t0,t1:TLV.t1};tl.style.cursor='grabbing';});
+/* un clic sin arrastrar sobre la traza real lleva la repetición del circuito a ese instante */
+tl.addEventListener('pointerup',e=>{if(!tlDrag||Math.abs(e.clientX-tlDrag.x)>3||S.traceKind!=='real'||!replayUseful(replayData()))return;const r=tl.getBoundingClientRect(),LW=120,f=(e.clientX-r.left-LW)/(r.width-LW-12);if(f<0||f>1)return;
+  if(RP.play)replayPlay(false);replaySet(TLV.t0+f*(TLV.t1-TLV.t0));if(!inCirc())toast('Repetición en el circuito: '+(RP.t/1000).toFixed(2)+' ms',{label:'Ver el circuito',fn:()=>setMode('circuit')});});
 tl.addEventListener('pointermove',e=>{if(!tlDrag)return;const r=tl.getBoundingClientRect(),span=tlDrag.t1-tlDrag.t0,D=S.trace.meta.duration;let dt=-(e.clientX-tlDrag.x)/(r.width-132)*span;dt=Math.max(-tlDrag.t0,Math.min(D-tlDrag.t1,dt));TLV.t0=tlDrag.t0+dt;TLV.t1=tlDrag.t1+dt;drawTimeline();});
 tl.addEventListener('pointerup',()=>{tlDrag=null;tl.style.cursor='';});
 tl.addEventListener('dblclick',()=>{if(!S.trace)return;TLV.t0=0;TLV.t1=S.trace.meta.duration;drawTimeline();});
@@ -892,7 +915,7 @@ let PID=null,VERS=[],PRJS=[],mirrorT=null,CMP=null,DIFF=null,warnedMem=false;
 const LSP='rtos-project',LSA='rtos-autover',LSM='rtos-pmode';   // LSM: modo del proyecto abierto, para arrancar ya en ese modo
 const lsGet=k=>{try{return localStorage.getItem(k);}catch(_){return null;}},lsSet=(k,v)=>{try{localStorage.setItem(k,v);}catch(_){}};
 const autoOn=()=>lsGet(LSA)!=='0';
-const liveDesign=()=>clone({nodes:S.nodes,edges:S.edges,cfg:S.cfg});
+const liveDesign=()=>clone(designOf());
 const plural=(n,s,p)=>n+' '+(n===1?s:p||s+'s');
 const keepName=d=>{d.cfg=Object.assign({},d.cfg);if(!d.cfg.name&&S.cfg.name)d.cfg.name=S.cfg.name;return d;};
 const PIN_IC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.8l-1.8-.9A2 2 0 0 1 15 10.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>';
@@ -916,6 +939,7 @@ function applyMode(open){const g=guided(),rail=$('#rail'),rb=rail.querySelector(
   if(g&&$('#tab-ver').classList.contains('active')){document.querySelectorAll('#bottom [role=tab]').forEach(x=>x.setAttribute('aria-selected',x.dataset.tab==='prob'));document.querySelectorAll('#bottom .tabpane').forEach(x=>x.classList.toggle('active',x.id==='tab-prob'));}
   if(g&&(ENG!=='model'||EMUJOB)){if(EMUJOB)EMUJOB.ac.abort();setEng('model');}
   if(!g&&EMUC.configured()&&$('#bEmulador').dataset.st==='off')checkEmulador();   // el estado del emulador solo se consulta en proyectos de diseño libre y con un servidor guardado
+  if(g&&inCirc())setMode('diagram');
   if(open&&g)showSide(v);else setSide(v);updHead();renderRuta();}
 /* copia del diseño abierto en su proyecto, con retardo */
 function queueMirror(){if(!PID||RT)return;clearTimeout(mirrorT);mirrorT=setTimeout(flushMirror,700);}
@@ -956,7 +980,7 @@ async function restoreVersion(id){if(guided())return;const v=VERS.find(x=>x.id==
   const d=clone(v.design);d.cfg=Object.assign({},d.cfg);if(S.cfg.name)d.cfg.name=S.cfg.name;else delete d.cfg.name;   // restaurar no renombra el proyecto
   clearTimeout(histT);commitHist();setDesign(d);$('#tpl').value='custom';clearTimeout(histT);commitHist();if(S.trace)runSim(false);
   toast('Versión restaurada: '+trunc(v.name,40),UNDO);}
-const designText=d=>JSON.stringify({format:'rtos-design',version:2,cfg:d.cfg,nodes:d.nodes,edges:d.edges},null,1);
+const designText=d=>JSON.stringify(Object.assign({format:'rtos-design',version:2,cfg:d.cfg,nodes:d.nodes,edges:d.edges},d.circuit?{circuit:d.circuit}:{}),null,1);
 function exportVersion(id){const v=VERS.find(x=>x.id===id);if(!v)return;const txt=designText(v.design);
   saveFile(slug()+'_'+slugOf(v.name)+'.json',txt,'application/json',()=>showText('Versión «'+v.name+'» (JSON)',txt)).then(ok=>{if(ok)toast('Versión exportada');});}
 function inlineRename(btn,max,commit){const i=document.createElement('input');i.className='vin vren';i.type='text';i.maxLength=max;i.spellcheck=false;i.value=btn.textContent;i.setAttribute('aria-label','Nombre');let done=false;
@@ -976,7 +1000,7 @@ $('#verAuto').addEventListener('change',e=>{lsSet(LSA,e.target.checked?'1':'0');
 $('#bVerClear').addEventListener('click',async()=>{if(!PID)return;const gone=await ST.clearVersions(PID);if(!gone.length)return toast('No hay versiones sin fijar');toast(plural(gone.length,'versión borrada','versiones borradas')+'; las fijadas se conservan',{label:'Deshacer',fn:()=>ST.putVersions(gone)});});
 
 /* ----- comparar ----- */
-const PLBL={name:'Nombre',kind:'Tipo de bloque',prio:'Prioridad',T:'T (ms)',D:'Plazo D (ms)',C:'WCET C (ms)',stack:'Stack (palabras)',act:'Activación',steps:'Pasos',nvic:'Prioridad NVIC',yield:'portYIELD_FROM_ISR',E:'Plazo extremo a extremo (ms)',len:'Longitud',size:'Tamaño (B)',type:'Tipo',max:'Cuenta máxima',bits:'Bits',trigger:'Nivel de disparo',chunk:'Bytes por escritura',auto:'Recarga automática',tick:'Tick del RTOS',zli:'Latencia cero',hw:'Periférico de origen',ev:'Evento de origen',est:'WCET estimado',daemon:'Tarea daemon',cs:'Sección crítica (ms)',mode:'Modo',bus:'Bus',J:'Jitter (%)'};
+const PLBL={name:'Nombre',kind:'Tipo de bloque',prio:'Prioridad',T:'T (ms)',D:'Plazo D (ms)',C:'WCET C (ms)',stack:'Stack (palabras)',act:'Activación',steps:'Pasos',nvic:'Prioridad NVIC',yield:'portYIELD_FROM_ISR',E:'Plazo extremo a extremo (ms)',len:'Longitud',size:'Tamaño (B)',type:'Tipo',max:'Cuenta máxima',bits:'Bits',trigger:'Nivel de disparo',chunk:'Bytes por escritura',auto:'Recarga automática',tick:'Tick del RTOS',zli:'Latencia cero',hw:'Periférico de origen',ev:'Evento de origen',est:'WCET estimado',daemon:'Tarea daemon',cs:'Sección crítica (ms)',mode:'Modo',bus:'Bus',J:'Jitter (%)',pin:'Pin o bus del circuito',part:'Pieza del circuito',debounce:'Antirrebote (ms)'};
 const CLBL={tick:'Tick (ms)',maxSys:'configMAX_SYSCALL',crit:'Sección crítica máx. (ms)',rtos:'RTOS',name:'Nombre del proyecto'};
 function pval(k,v,o){if(k==='steps'){if(!Array.isArray(v))return 'automáticos';return plural(v.length,'paso')+(Array.isArray(o)&&o.length===v.length?' (editados)':'');}
   if(k==='kind'&&KIND[v])return KIND[v].label;if(k==='rtos')return v==='zephyr'?'Zephyr':'FreeRTOS';
@@ -984,8 +1008,8 @@ function pval(k,v,o){if(k==='steps'){if(!Array.isArray(v))return 'automáticos';
 const propRows=(props,L)=>props.map(x=>'<div class="dp"><span>'+esc(L[x.k]||x.k)+'</span><span>'+esc(pval(x.k,x.from,x.to))+' → '+esc(pval(x.k,x.to,x.from))+'</span></div>').join('');
 function diffHTML(D){const go='<button class="dgo" title="Ver en el diagrama">',kl=n=>'<small>'+esc(KIND[n.kind]?KIND[n.kind].label:n.kind)+'</small>',nb_=n=>go+'<b>'+esc(n.name)+'</b></button>'+kl(n),el=e=>go+'<b>'+esc(e.fromName)+' → '+esc(e.toName)+'</b></button>'+(e.kind&&EK[e.kind]?'<small>'+EK[e.kind].label+'</small>':''),
     nl=(n,c)=>'<li'+(c?' class="'+c+'"':'')+' data-nid="'+esc(n.id)+'">',eli=(e,c)=>'<li'+(c?' class="'+c+'"':'')+' data-ek="'+esc(e.from+'→'+e.to)+'">';
-  const nb=D.added.length+D.removed.length+D.changed.length,ne=D.edgesAdded.length+D.edgesRemoved.length+D.edgesChanged.length;
-  if(!nb&&!ne&&!D.cfg.length)return '<div class="tip">Los dos diseños son iguales: mismos bloques, conexiones y configuración. Como mucho cambió la posición de los bloques.</div>';
+  const nb=D.added.length+D.removed.length+D.changed.length,ne=D.edgesAdded.length+D.edgesRemoved.length+D.edgesChanged.length,nc=D.circuit?D.circuit.n:0;
+  if(!nb&&!ne&&!D.cfg.length&&!nc)return '<div class="tip">Los dos diseños son iguales: mismos bloques, conexiones, configuración'+(D.circuit?' y circuito':'')+'. Como mucho cambió la posición de los bloques'+(D.circuit?' o de las piezas':'')+'.</div>';
   let h='';
   if(nb)h+='<h2>Bloques · '+[D.added.length&&plural(D.added.length,'agregado'),D.removed.length&&plural(D.removed.length,'quitado'),D.changed.length&&plural(D.changed.length,'cambiado')].filter(Boolean).join(' · ')+'</h2><ul class="dl">'+
     D.added.map(n=>nl(n,'add')+'<span class="ds">+</span><span>'+nb_(n)+'</span></li>').join('')+D.removed.map(n=>nl(n,'del')+'<span class="ds">−</span><span>'+nb_(n)+'</span></li>').join('')+
@@ -994,9 +1018,19 @@ function diffHTML(D){const go='<button class="dgo" title="Ver en el diagrama">',
     D.edgesAdded.map(e=>eli(e,'add')+'<span class="ds">+</span><span>'+el(e)+'</span></li>').join('')+D.edgesRemoved.map(e=>eli(e,'del')+'<span class="ds">−</span><span>'+el(e)+'</span></li>').join('')+
     D.edgesChanged.map(e=>eli(e,'chg')+'<span class="ds">~</span><span>'+el(e)+'</span>'+propRows(e.props,PLBL)+'</li>').join('')+'</ul>';
   if(D.cfg.length)h+='<h2>Configuración</h2><ul class="dl"><li><span class="ds">~</span><span><b>Proyecto y RTOS</b></span>'+propRows(D.cfg,CLBL)+'</li></ul>';
-  return h;}
+  return h+circDiffHTML(D.circuit);}
+/* el circuito en la comparación: piezas y cables agregados, quitados y cambiados (las piezas que solo se movieron no cuentan) */
+const CPLBL={type:'Tipo de pieza','attr:value':'Valor','attr:color':'Color','attr:label':'Etiqueta',color:'Color del cable'};
+function circDiffHTML(C){if(!C)return '';if(!C.n)return C.moved?'<p class="note">Circuito: '+plural(C.moved,'pieza movida','piezas movidas')+', sin otros cambios.</p>':'';
+  const lg=CX&&CX.logic(),pl=(t,at)=>{if(t===CX.BOARD_TYPE)return 'Raspberry Pi Pico';const L0=lg?lg.catalog.parts.filter(x=>x.type===t):[],m=L0.find(x=>x.attrs&&at&&Object.keys(x.attrs).every(k=>String(at[k])===String(x.attrs[k])))||L0[0];return m?m.label:t;},L=Object.assign({},CPLBL),lab=k=>L[k]||(k.startsWith('attr:')?'Atributo '+k.slice(5):k);
+  const pr=props=>props.map(x=>'<div class="dp"><span>'+esc(lab(x.k))+'</span><span>'+esc(pval(x.k,x.from,x.to))+' → '+esc(pval(x.k,x.to,x.from))+'</span></div>').join('');
+  const part=(p,c,sg)=>'<li class="'+c+'"><span class="ds">'+sg+'</span><span><b>'+esc(p.id)+'</b><small>'+esc(pl(p.type,p.attrs))+'</small></span>'+(p.props?pr(p.props):'')+'</li>',wire=(w,c,sg)=>'<li class="'+c+'"><span class="ds">'+sg+'</span><span><b class="mono">'+esc(w.from)+' ↔ '+esc(w.to)+'</b><small>cable</small></span>'+(w.props?pr(w.props):'')+'</li>';
+  const np=C.partsAdded.length+C.partsRemoved.length+C.partsChanged.length,nw=C.wiresAdded.length+C.wiresRemoved.length+C.wiresChanged.length;
+  return '<h2>Circuito · '+[np&&plural(np,'pieza'),nw&&plural(nw,'cable')].filter(Boolean).join(' · ')+'</h2><ul class="dl">'+C.partsAdded.map(p=>part(p,'add','+')).join('')+C.partsRemoved.map(p=>part(p,'del','−')).join('')+C.partsChanged.map(p=>part(p,'chg','~')).join('')+
+    C.wiresAdded.map(w=>wire(w,'add','+')).join('')+C.wiresRemoved.map(w=>wire(w,'del','−')).join('')+C.wiresChanged.map(w=>wire(w,'chg','~')).join('')+'</ul>'+(C.moved?'<p class="note">Además, '+plural(C.moved,'pieza movida','piezas movidas')+'.</p>':'');}
 function metricsHTML(a,b){const sg=(d,dec)=>Math.abs(d)<1e-9?'=':(d>0?'+':'−')+Math.abs(d).toFixed(dec),cls=(d,bad)=>!bad||Math.abs(d)<1e-9?'':d>0?'bad':'ok';
   const R=[['Errores',a.errors,b.errors,0,1],['Avisos',a.warnings,b.warnings,0,1],['Utilización (%)',a.U*100,b.U*100,1,0],['Bloques',a.blocks,b.blocks,0,0],['Conexiones',a.edges,b.edges,0,0]];
+  if(a.parts!=null||b.parts!=null)R.push(['Piezas del circuito',a.parts||0,b.parts||0,0,0],['Cables del circuito',a.wires||0,b.wires||0,0,0]);
   return '<h2>Métricas</h2><table><thead><tr><th></th><th class="r">Antes</th><th class="r">Después</th><th class="r">Cambio</th></tr></thead><tbody>'+R.map(r=>'<tr><th>'+r[0]+'</th><td class="r mono">'+r[1].toFixed(r[3])+'</td><td class="r mono">'+r[2].toFixed(r[3])+'</td><td class="r mono '+cls(r[2]-r[1],r[4])+'">'+sg(r[2]-r[1],r[3])+'</td></tr>').join('')+'</tbody></table>';}
 /* ----- comparar: los dos diagramas, lado a lado o apilados ----- */
 /* Cada lado se dibuja con draw(X) sobre un estado aislado (RTOS.designState) y su propio núcleo: no se toca el diseño abierto ni el historial.
@@ -1049,7 +1083,7 @@ function cmpDraw(){const {a,b,MK}=CD,c=MK.counts,lab=x=>x.cur?x.name:'«'+x.name
     X.svg.setAttribute('aria-label','Diagrama de '+(k==='a'?'antes':'después')+': '+lab(x)+', '+plural(X.S.nodes.length,'bloque')+' y '+plural(X.S.edges.length,'conexión','conexiones'));draw(X);});
   const both=(nb,ne)=>[nb&&plural(nb,'bloque'),ne&&plural(ne,'conexión','conexiones')].filter(Boolean).join(' y ')||'nada';
   $('#cmpLegend').innerHTML=[['add','+','Agregados',c.added,c.edgesAdded],['del','−','Quitados',c.removed,c.edgesRemoved],['chg','~','Cambiados',c.changed,c.edgesChanged]].map(L=>'<span class="clg m-'+L[0]+(L[3]+L[4]?'':' zero')+'" data-nb="'+L[3]+'" data-ne="'+L[4]+'" title="'+L[2]+': '+both(L[3],L[4])+'"><i aria-hidden="true">'+L[1]+'</i>'+L[2]+' <b>'+(L[3]+L[4])+'</b></span>').join('');
-  $('#cmpSame').textContent=!MK.same?'':(MK.moved?'Los dos diagramas tienen los mismos bloques y conexiones: solo cambió la posición de '+plural(MK.moved,'bloque')+'.':'Los dos diagramas son iguales: mismos bloques y conexiones, en la misma posición.')+(c.cfg?' También cambió la configuración del proyecto (está en el resumen).':'');
+  $('#cmpSame').textContent=!MK.same?'':(MK.moved?'Los dos diagramas tienen los mismos bloques y conexiones: solo cambió la posición de '+plural(MK.moved,'bloque')+'.':'Los dos diagramas son iguales: mismos bloques y conexiones, en la misma posición.')+(c.cfg?' También cambió la configuración del proyecto (está en el resumen).':'')+(c.circuit?' El circuito cambió: las piezas y los cables están en el resumen.':'');
   const dm=$('#cmpDim');dm.disabled=MK.same;$('#cmpPanes').classList.toggle('dim',dm.checked&&!MK.same);cmpPop(null);}
 /* diff del código generado: se arma solo cuando se muestra la vista Código */
 function cmpCode(){if(!CD)return;const lay=()=>{if(DIFF)try{DIFF.layout();}catch(_){}};if(CD.code){lay();return;}CD.code=true;const {a,b}=CD,lab=x=>x.cur?x.name:'«'+x.name+'»';
@@ -1173,7 +1207,7 @@ async function exportProject(id){if(id===PID)await flushMirror();const b=await S
 /* un archivo .json puede ser un proyecto exportado (con historial) o un diseño suelto: los dos entran como proyecto nuevo */
 async function importProjectData(d,fileName){if(d&&d.format===RTOSStore.FORMAT)return ST.importProject(d);
   if(!d||!Array.isArray(d.nodes)||!Array.isArray(d.edges))throw new Error('El archivo no es un proyecto ni un diseño de RTOS Lab');
-  return ST.createProject({name:(d.cfg&&d.cfg.name)||String(fileName||'').replace(/\.json$/i,'')||'Diseño importado',design:{nodes:d.nodes,edges:d.edges,cfg:d.cfg||{}}});}
+  return ST.createProject({name:(d.cfg&&d.cfg.name)||String(fileName||'').replace(/\.json$/i,'')||'Diseño importado',design:Object.assign({nodes:d.nodes,edges:d.edges,cfg:d.cfg||{}},d.circuit?{circuit:d.circuit}:{})});}
 $('#prjList').addEventListener('click',async e=>{const b=e.target.closest('[data-pact]');if(!b)return;const row=b.closest('[data-prj]'),id=row.dataset.prj,p=PRJS.find(x=>x.id===id),a=b.dataset.pact;if(!p)return;
   if(a==='open'){if(await openProject(id)){closeScrim($('#prjWrap'));toast('Proyecto abierto: '+trunc(p.name,40));}}
   else if(a==='fav')ST.setFav(id,!p.fav);
@@ -1190,14 +1224,14 @@ document.querySelectorAll('label[role=button][for]').forEach(l=>l.addEventListen
 
 /* ---------- refresco y controles ---------- */
 function refresh(keepFocus){const ae=document.activeElement,inTask=ae&&ae.closest&&ae.closest('#taskBody'),k=ae&&ae.dataset?(ae.dataset.k?'[data-k="'+ae.dataset.k+'"]':ae.dataset.sk?'[data-sk="'+ae.dataset.sk+'"][data-si="'+ae.dataset.si+'"]':null):null,pos=ae&&ae.selectionEnd;
-  ensureDaemon();A=analyze();draw();renderProps();renderTaskDlg();
+  ensureDaemon();A=analyze();circMerge();draw();renderProps();renderTaskDlg();
   if(keepFocus&&k){const i=$((inTask?'#taskBody ':'#tab-props ')+k);if(i){i.focus();try{if(pos!=null&&i.setSelectionRange)i.setSelectionRange(pos,pos);}catch(_){}}}
   if(S.traceSim)S.traceStale=true;if(S.simModel)S.simModel.stale=true;
-  $('#rtosSel').value=S.cfg.rtos||'freertos';renderAna();renderProblems();renderOutline();if(typeof RT!=='undefined'&&RT)renderRetoTests();if($('#side-cfg').classList.contains('active')&&!(ae&&ae.closest&&ae.closest('#side-cfg')))renderCfg();renderStatus();renderQ();$('#code').textContent=genCode();syncEditors();document.title=projName()+' · RTOS Lab';updHead();renderCmp();save();pushHist();}
+  $('#rtosSel').value=S.cfg.rtos||'freertos';renderAna();renderProblems();renderOutline();if(typeof RT!=='undefined'&&RT)renderRetoTests();if($('#side-cfg').classList.contains('active')&&!(ae&&ae.closest&&ae.closest('#side-cfg')))renderCfg();renderStatus();renderQ();$('#code').textContent=genCode();syncEditors();document.title=projName()+' · RTOS Lab';updHead();renderCmp();renderPins();circPaneState();save();pushHist();}
 $('#bConnect').addEventListener('click',e=>{S.connect=!S.connect;S.pendingFrom=null;e.currentTarget.classList.toggle('on',S.connect);toast(S.connect?'Toca el nodo origen':'Modo conectar desactivado');draw();});
 $('#bDel').addEventListener('click',()=>{if(!S.sel)return toast('Nada seleccionado');if(!guard('struct','borrar bloques ni conexiones'))return;let msg='Conexión borrada';if(S.sel.type==='node'){const ids=new Set(S.grp.size>1&&S.grp.has(S.sel.id)?[...S.grp]:[S.sel.id]);[...ids].forEach(i=>{const n=byId(i);if(!n||n.p.daemon)ids.delete(i);});if(!ids.size)return toast('La daemon desaparece sola cuando no hay timers ni eventos desde ISR');S.nodes=S.nodes.filter(n=>!ids.has(n.id));S.edges=S.edges.filter(e=>!ids.has(e.from)&&!ids.has(e.to));msg=ids.size>1?ids.size+' bloques borrados':'Bloque borrado';}else S.edges=S.edges.filter(e=>e.id!==S.sel.id);S.sel=null;S.grp=new Set();refresh();toast(msg,UNDO);});
 $('#bLayout').addEventListener('click',()=>{layout(S.nodes,S.edges,{colW:350,boxW:NW,boxH:NH});fitView();refresh(true);toast('Ordenado por flujo de la señal');});
-$('#tpl').addEventListener('change',e=>{if(guided()){e.target.value='custom';return;}if(e.target.value==='custom')return;if(S.nodes.length)autoVersion('Antes de importar');setDesign(keepName(spread(clone(TPL[e.target.value]))));if(S.trace)runSim(false);});
+$('#tpl').addEventListener('change',e=>{if(guided()){e.target.value='custom';return;}if(e.target.value==='custom')return;if(S.nodes.length)autoVersion('Antes de importar');setDesign(Object.assign(keepName(spread(clone(TPL[e.target.value]))),S.circuit?{circuit:S.circuit}:{}));if(S.trace)runSim(false);});
 $('#bExport').addEventListener('click',()=>{autoVersion('Exportación');saveFile(slug()+'.json',designJSON(),'application/json',()=>showText('Diseño (JSON)',designJSON())).then(ok=>{if(ok)toast('Diseño exportado');});});
 $('#dlgClose').addEventListener('click',()=>$('#dlg').style.display='none');
 {const m=$('#mFile');document.addEventListener('click',e=>{if(m.open&&!m.contains(e.target))m.open=false;});m.querySelector('.menu-pop').addEventListener('click',()=>{m.open=false;});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&m.open)m.open=false;});}
@@ -1212,8 +1246,8 @@ async function saveFile(name,data,type,fallback){if(!FRAMED){download(name,data,
   const DL=await getDL();if(DL){try{await DL.save({filename:name,data});return true;}catch(e){if(e&&(e.code==='declined'||e.code==='rate_limited'))return false;}}
   if(fallback)fallback();return false;}
 function showText(title,text){$('#dlgT').textContent=title;$('#dlgImg').style.display='none';$('#dlgText').style.display='';$('#dlgCopy').style.display='';$('#dlgText').value=text;openScrim('#dlg');}
-const designJSON=()=>JSON.stringify({format:'rtos-design',version:2,cfg:S.cfg,nodes:S.nodes,edges:S.edges},null,1);
-$('#bZip').addEventListener('click',()=>{autoVersion('Exportación');const files=projFiles().concat([{name:'diseno.json',text:designJSON()}]);
+const designJSON=()=>designText(designOf());
+$('#bZip').addEventListener('click',()=>{autoVersion('Exportación');const files=projFiles().concat([{name:'diseno.json',text:designJSON()}],S.circuit&&RTOSCircuito.has()?[{name:'diagram.json',text:RTOSCircuito.text(S.circuit)}]:[]);
   saveFile(slug()+'.zip',RTOS.zipStore(files.map(f=>({name:slug()+'/'+f.name,text:f.text}))),'application/zip',()=>{showText('Archivos del proyecto',files.map(f=>'/* ========== '+f.name+' ========== */\n'+f.text).join('\n\n'));toast('Esta vista no permite descargas: copia los archivos');}).then(ok=>{if(ok)toast('Proyecto guardado: '+files.length+' archivos');});});
 /* Diagrama como SVG autónomo: estilos resueltos, recortado a los bloques */
 function diagramSVG(fontCss){if(!S.nodes.length)return null;const keep={sel:S.sel,hl:S.hl,view:S.view,connect:S.connect};S.sel=null;S.hl=new Set();S.connect=false;S.view={x:0,y:0,k:1};draw();
@@ -1239,12 +1273,12 @@ $('#bCopyCode').addEventListener('click',async()=>{try{const f=projFiles()[curFi
 $('#fileDesign').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text());
     if(d&&d.format===RTOSStore.FORMAT){const p=await importProjectData(d,f.name);if(await openProject(p.id))toast('Proyecto importado y abierto: '+trunc(p.name,40));e.target.value='';return;}   // un proyecto exportado entra como proyecto nuevo, con su historial
     if(guided()){toast('Abre el diseño en un proyecto de diseño libre');e.target.value='';return;}
-    if(!d.nodes||!d.edges)throw 0;if(S.nodes.length)autoVersion('Antes de importar');setDesign(keepName(d));$('#tpl').value='custom';}catch(_){toast('Archivo de diseño no válido');}e.target.value='';});
+    if(!d.nodes||!d.edges)throw 0;if(S.nodes.length)autoVersion('Antes de importar');const nd=keepName(d);if(!nd.circuit&&S.circuit)nd.circuit=S.circuit;setDesign(nd);$('#tpl').value='custom';}catch(_){toast('Archivo de diseño no válido');}e.target.value='';});
 setSrc(SAMPLE);
 $('#bSample2').addEventListener('click',()=>{setSrc(SAMPLE2);$('#parseMsg').textContent='';});
 $('#bSampleZ').addEventListener('click',()=>{const keep={nodes:S.nodes,edges:S.edges,cfg:S.cfg};const d=clone(TPL.defer);S.nodes=d.nodes.filter(n=>!n.p.daemon);S.nodes.forEach(n=>n.p=Object.assign({},DEF[n.kind],n.p));S.edges=d.edges;S.cfg=Object.assign(clone(CFG0),d.cfg||{},{rtos:'zephyr'});analyze();const z=genCode();S.nodes=keep.nodes;S.edges=keep.edges;S.cfg=keep.cfg;analyze();setSrc(z);$('#parseMsg').textContent='';});
 $('#bParse').addEventListener('click',()=>{if(guided()){toast('Importa el código en un proyecto de diseño libre');return;}const r=parseC($('#src').value);if(!r.nodes.length){$('#parseMsg').textContent='No se encontraron tareas ni objetos de FreeRTOS ni de Zephyr.';return;}S.cfg.rtos=r.rtos||'freertos';
-  if(S.nodes.length)autoVersion('Antes de importar');layout(r.nodes,r.edges,{colW:350,boxW:NW,boxH:NH});setDesign({nodes:r.nodes,edges:r.edges,cfg:S.cfg});$('#tpl').value='custom';closeScrim($('#impWrap'));toast(r.nodes.length+' nodos extraídos: completa WCET e interarribos');$('#parseMsg').textContent=r.nodes.length+' nodos y '+r.edges.length+' conexiones. WCET, interarribos de ISR y secciones críticas quedan estimados: complétalos.'+(r.notes.length?' '+r.notes.join(' '):'');});
+  if(S.nodes.length)autoVersion('Antes de importar');layout(r.nodes,r.edges,{colW:350,boxW:NW,boxH:NH});setDesign({nodes:r.nodes,edges:r.edges,cfg:S.cfg,circuit:S.circuit});$('#tpl').value='custom';closeScrim($('#impWrap'));toast(r.nodes.length+' nodos extraídos: completa WCET e interarribos');$('#parseMsg').textContent=r.nodes.length+' nodos y '+r.edges.length+' conexiones. WCET, interarribos de ISR y secciones críticas quedan estimados: complétalos.'+(r.notes.length?' '+r.notes.join(' '):'');});
 function runSim(show){if(show&&ENG==='emulador'&&!guided()){runEmulador();return;}if(EMUJOB){if(show)toast('Hay una corrida del emulador en curso');return;}
   if(show)autoVersion('Simulación');const bs=[$('#bSim'),$('#bSimTop')];bs.forEach(b=>b.disabled=true);if(ENG==='model')$('#bSim').textContent='Simulando…';setTimeout(()=>{try{const tr=simulateDesign({exec:$('#simExec').value,durMs:+$('#simDur').value||0,seed:+$('#simSeed').value||1,name:'Simulación del diseño'});if(show)selectTab('trace');loadTrace(tr,'simulación del diseño ('+fms(tr.meta.duration/1000)+')',true);if(show)toast('Simulados '+fms(tr.meta.duration/1000));}catch(err){toast('No se pudo simular: '+err.message);}bs.forEach(b=>b.disabled=false);$('#bSim').textContent=ENG==='emulador'?'▶ Simular en el emulador':'▶ Simular este diseño';},20);}
 /* ---------- Emulador: simulación real en un Raspberry Pi Pico emulado ----------
@@ -1301,7 +1335,7 @@ async function runEmulador(){if(EMUJOB||guided())return;selectTab('trace');
   if(!g.ok){emuIssues(g);return;}
   if(!EMUC.configured()){openEmulador(emuCard('info','Falta el servidor del emulador','Indica la dirección de un servidor del emulador para compilar y ejecutar este diseño. El simulador del modelo sigue funcionando sin él.'));return;}
   autoVersion('Simulación');
-  const ac=new AbortController(),A0=A,sig=RTOS.designSig({nodes:S.nodes,edges:S.edges,cfg:S.cfg}),job=EMUJOB={ac,stage:'conn',msg:'Conectando con el emulador…',log:'',pct:4},bs=[$('#bSim'),$('#bSimTop')];
+  const ac=new AbortController(),A0=A,sig=RTOS.designSig(designOf()),job=EMUJOB={ac,stage:'conn',msg:'Conectando con el emulador…',log:'',pct:4},bs=[$('#bSim'),$('#bSimTop')];
   bs.forEach(b=>b.disabled=true);emuRender();
   try{const h=await checkEmulador({signal:ac.signal});if(!h||h.error)throw h?h.error:RTOSEmulador.EmuladorError('not_configured','El emulador no está configurado.');
     if(!h.ready)throw RTOSEmulador.EmuladorError('not_ready',h.note);
@@ -1311,8 +1345,9 @@ async function runEmulador(){if(EMUJOB||guided())return;selectTab('trace');
       onLog:log=>{job.log=log;emuRender();},
       onProgress:p=>{job.msg=p.waiting?'El servidor está ocupado: esperando turno…':'Ejecutando en el Pico emulado: '+Math.round(p.ms)+' de '+p.durationMs+' ms';job.pct=45+55*Math.min(1,p.ms/Math.max(1,p.durationMs));emuRender();}});
     const res=sim.result,tr=RTOS.emuladorTrace(res.trace,g.map),cmp=RTOS.emuladorCompare(A0,g.map,tr,res);let TA=[];try{TA=traceAnalyze(traceDerive(tr,null),tr);}catch(_){}
-    S.simReal={tr,name:'corrida real en el emulador ('+fms(tr.meta.duration/1000)+')',cmp,TA,serial:res.serial||'',serialCut:!!res.serialTruncated,events:res.trace.events.length,issues:g.issues.filter(i=>i.st!=='fail'),sig,runMs:g.run.durationMs};
-    EMUJOB=null;emuPanel('');showTrace();toast('Corrida real: '+fms(tr.meta.duration/1000)+' en el Pico emulado');
+    const rp=RTOSCircuito.replayTimeline(res,g.map,{tz:tr.meta.emulador.tz,dur:tr.meta.duration,stimuli:g.run.stimuli});
+    S.simReal={tr,name:'corrida real en el emulador ('+fms(tr.meta.duration/1000)+')',cmp,TA,serial:res.serial||'',serialCut:!!res.serialTruncated,events:res.trace.events.length,issues:g.issues.filter(i=>i.st!=='fail'),sig,runMs:g.run.durationMs,replay:rp,gpio:res.gpio||null};
+    EMUJOB=null;emuPanel('');showTrace();replayLoad();toast('Corrida real: '+fms(tr.meta.duration/1000)+' en el Pico emulado'+(RTOSCircuito.replayActivity(rp)?' · se puede repetir en el circuito':''),RTOSCircuito.replayActivity(rp)&&$('#work').className!=='circuit'?{label:'Ver en el circuito',fn:()=>setMode('circuit')}:null);
   }catch(err){EMUJOB=null;if(err&&err.code==='canceled'){emuPanel('');toast('Corrida cancelada');}else{emuError(err||{},g);if(err&&['network','cors','mixed_content'].includes(err.code))setEmuState('err',err.message);}}
   bs.forEach(b=>b.disabled=false);}
 /* «Medido contra calculado»: la corrida real frente al análisis */
@@ -1320,7 +1355,7 @@ const VERD={match:['ok','Coincide'],within:['ok','Dentro del peor caso'],exceeds
 function renderReal(){const box=$('#cmp'),R=S.simReal,n=v=>v==null||!isFinite(v)?'—':(v/1000).toFixed(v<1000?3:2);
   if(!R){const st=$('#bEmulador').dataset.st;$('#trBadge').innerHTML='';
     box.innerHTML='<div class="eempty"><span>Aún no hay una corrida real de este diseño. «Simular en el emulador» compila el firmware, lo ejecuta en un Raspberry Pi Pico emulado y compara los tiempos medidos con los calculados.</span>'+(st==='on'?'':'<button data-emucfg>'+(st==='off'?'Configurar el emulador…':'Emulador: '+EMUST[st]+' · revisar…')+'</button>')+'</div>';return;}
-  const stale=R.sig!==RTOS.designSig({nodes:S.nodes,edges:S.edges,cfg:S.cfg}),cmp=R.cmp;
+  const stale=R.sig!==RTOS.designSig(designOf()),cmp=R.cmp;
   let h='<h2>Medido contra calculado<small>'+esc(R.name)+' · '+R.events+' eventos</small></h2>'+(stale?'<div class="tip">El diseño cambió desde esta corrida: vuelve a simular en el emulador para actualizarla.</div>':'');
   h+='<div class="scroll"><table class="mvc"><thead><tr><th>Tarea</th><th class="r" title="Activaciones completas en la corrida">Act.</th><th class="r" title="Tiempo de cómputo que declara el diseño">C<br>declarado</th><th class="r" title="CPU por activación en la corrida real: promedio y máximo">CPU medida<br>prom / máx</th><th class="r" title="Tiempo de respuesta de peor caso, del análisis">R<br>calculado</th><th class="r" title="Mayor tiempo de respuesta medido">R medido<br>máx</th><th class="r">Plazo<br>D</th><th>Lectura</th></tr></thead><tbody>';
   cmp.rows.forEach(r=>{const v=VERD[r.verdict]||VERD.absent,late=r.verdict==='miss';
@@ -1344,6 +1379,192 @@ $('#fileTrace').addEventListener('change',async e=>{const f=e.target.files[0];if
 function selectTab(t){if(!document.querySelector('#bottom [data-tab="'+t+'"]')||(t==='ver'&&guided()))return;document.querySelectorAll('#bottom [role=tab]').forEach(x=>x.setAttribute('aria-selected',x.dataset.tab===t));document.querySelectorAll('#bottom .tabpane').forEach(p=>p.classList.toggle('active',p.id==='tab-'+t));if($('#bottom').classList.contains('min'))$('#bMin').click();if(t==='trace')requestAnimationFrame(drawTimeline);if(t==='ver')renderVersions();}
 document.querySelectorAll('#bottom [role=tab]').forEach(b=>b.addEventListener('click',()=>selectTab(b.dataset.tab)));
 const ro=new ResizeObserver(()=>{if(!A)return;if(fitView.last===JSON.stringify(S.view))fitView();draw();});ro.observe($('#stage'));
+
+/* ---------- Circuito: el editor del emulador, el mapa de pines, los enlaces de bloques y la repetición de la corrida real ----------
+   El circuito (diagram.json del Pico) es parte del diseño: S.circuit viaja con el diseño a localStorage, al proyecto, a las versiones, a las
+   exportaciones y al proyecto del emulador, y entra en el historial único (snap). El editor (vendor/emulador-circuito/emulador-circuito.js) se
+   carga solo al abrir la vista Circuito, con history: 'host': cada cambio llega por onChange y deshacer o rehacer le piden a la app que lo haga.
+   El mapa de pines y los problemas del circuito salen de RTOSCircuito (circuito.js), sin el editor: están al día aunque la vista no se haya abierto. */
+var CX=window.RTOSCircuito&&window.RTOSCircuito.has()?window.RTOSCircuito:null;
+var ED=null,EDP=null,CPM=null,CSEL=null,CPIN=null,circQ=[];
+var RP={t:0,on:false,play:false,speed:0.05,raf:0,last:0,key:''};
+const listY=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' y '+a[a.length-1];
+const inCirc=()=>$('#work').className==='circuit';
+/* mapa de pines del circuito abierto (el de la placa sola si no hay circuito) */
+function circPM(){if(!CX||guided())return null;if(!CPM)CPM=CX.pinMap(S.circuit);return CPM;}
+/* los problemas del circuito entran a la lista de problemas del análisis, con la misma presentación */
+function circMerge(){CPM=null;if(!CX||guided()||!A)return;if(!S.circuit&&!S.nodes.some(n=>n.p&&n.p.pin))return;CPM=CX.pinMap(S.circuit);
+  CX.issues(designOf(),CPM).forEach(i=>{A.issues.push(i);i.ids.forEach(id=>{if(i.st==='fail')A.bad.add(id);else if(i.st==='warn')A.warn.add(id);});});}
+function circBindBad(n){const pm=circPM();if(!pm)return false;const r=CX.resolve(n,pm);return !!r&&r.st!=='ok';}
+/* enlazar un bloque: una ISR que toma un pin de entrada pasa a tener origen «Flanco en un pin» */
+function bindNode(n,pin,part){if(!n)return;if(!pin){delete n.p.pin;delete n.p.part;return;}n.p.pin=pin;if(part)n.p.part=part;else delete n.p.part;
+  if(n.kind==='isr'&&CX&&CX.bindKind(n)==='input'&&!n.p.hw){n.p.hw='gpio';n.p.ev='edge';}}
+
+/* ----- el editor ----- */
+function circLoad(){if(EDP)return EDP;EDP=new Promise((res,rej)=>{if(window.EmuladorCircuito)return res(window.EmuladorCircuito);const s=document.createElement('script');s.src='emulador-circuito.js';s.async=true;
+    s.onload=()=>window.EmuladorCircuito?res(window.EmuladorCircuito):rej(new Error('sin EmuladorCircuito'));s.onerror=()=>rej(new Error('no se pudo cargar emulador-circuito.js'));document.head.appendChild(s);});
+  EDP.catch(()=>{EDP=null;});return EDP;}
+function circMsg(t){const m=$('#circMsg');m.hidden=!t;m.textContent=t||'';}
+/* hace algo con el editor cuando esté montado y dibujado */
+function circWhen(fn){if(ED)ED.whenReady().then(()=>{try{fn(ED);}catch(_){}});else circQ.push(fn);}
+function circOpen(){circPaneState();renderPins();if(ED){requestAnimationFrame(()=>{circSync();replayApply();});return;}
+  if(!CX){circMsg('El circuito no está disponible: falta la lógica del emulador (emulador-circuito-logica.js).');return;}
+  circMsg('Cargando el editor de circuitos…');
+  circLoad().then(EC=>{if(ED)return;circMsg(null);
+    ED=EC.mount($('#circHost'),{diagram:S.circuit||null,board:'pico',theme:document.documentElement.dataset.theme==='light'?'light':'dark',history:'host',
+      onChange:circChanged,onSelect:e=>{CSEL=e.selection;if(CSEL)CPIN=null;renderPins();},onHistory:e=>{if(e.action==='redo')redo();else undo();},
+      onError:e=>{if(e.message)toast('El circuito no se puede leer: '+e.message);}});
+    circHistState();circPaneState();ED.whenReady().then(()=>{ED.fit();replayApply();const q=circQ;circQ=[];q.forEach(f=>{try{f(ED);}catch(_){}});});
+    if(!$('#circHost').dataset.ro){$('#circHost').dataset.ro='1';let raf=0;new ResizeObserver(()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{if(ED&&inCirc()&&circFit.auto)ED.fit();});}).observe($('#circHost'));}})
+  .catch(()=>circMsg('No se pudo cargar el editor de circuitos (emulador-circuito.js). El resto de la app sigue funcionando, y el mapa de pines y los problemas del circuito siguen al día.'));}
+/* el circuito se reajusta a la vista al cambiar el tamaño mientras el usuario no haya movido el zoom él mismo */
+const circFit={auto:true};
+function circLeave(){if(RP.play)replayPlay(false);}
+/* un cambio hecho en el editor: se guarda, sigue a las piezas enlazadas que cambiaron de pin y entra al historial */
+function circChanged(e){if(guided())return;const c=CX.norm(e.diagram);if(!c)return;S.circuit=c;CPM=CX.pinMap(c);
+  const mv=CX.reconcile(S.nodes,CPM);mv.forEach(m=>{const n=byId(m.id);if(n)n.p.pin=m.pin;});
+  if(CSEL&&e.action==='delete-part')CSEL=null;
+  refresh();
+  if(mv.length)toast(mv.map(m=>m.name+' sigue a '+m.part+' en '+m.pin).join(' · '));
+  else if(e.action==='delete-part'&&e.part){const lost=S.nodes.filter(n=>n.p.part===e.part);if(lost.length)toast(e.part+' ya no está: '+listY(lost.map(n=>n.name))+' quedó sin su pieza (mira Problemas)',UNDO);}}
+/* el editor muestra S.circuit (después de deshacer, de restaurar una versión o de un arreglo hecho desde la app) */
+function circSync(){if(!ED||!CX)return;const want=CX.norm(S.circuit)||CX.empty(),cur=CX.norm(ED.getDiagramObject());
+  if(cur&&JSON.stringify(cur)===JSON.stringify(want))return;ED.setDiagram(want);CSEL=null;}
+function circAfterLoad(){CSEL=null;CPIN=null;CPM=null;if(RP.on||RP.play)replayStop();if(ED){circSync();ED.mark();setTimeout(()=>{if(ED)ED.fit();},60);}}
+function circHistState(pending){if(ED)ED.setHistoryState({canUndo:hi>0||!!pending,canRedo:!pending&&hi<H.length-1});}
+/* de un bloque a su pieza o su pin en el circuito */
+function circMarkFor(n){const pm=circPM(),b=n&&CX&&CX.bindOf(n);if(!b||!pm)return null;const bp=pm.board.partId,pins=[];
+  if(CX.isBus(b.pin)){const m=/^(I2C|UART)(\d)$/.exec(b.pin),bus=(m[1]==='I2C'?pm.buses.i2c:pm.buses.uart).find(x=>x.bus===+m[2]);if(bus)(m[1]==='I2C'?bus.sda.concat(bus.scl):[bus.tx,bus.rx]).forEach(p=>pins.push(bp+':'+p));}
+  else pins.push(bp+':'+b.pin);return {parts:b.part?[b.part]:[],pins};}
+function circJump(id){const n=byId(id);if(!n)return;if(guided())return;setMode('circuit');const mk=circMarkFor(n);
+  circWhen(ed=>{if(mk){ed.mark(mk);if(mk.parts[0])ed.select({part:mk.parts[0]});}else ed.mark();});
+  if(!mk)toast(n.name+' no está enlazado al circuito: elige su pin en el inspector');}
+function circShow(iss){if(guided())return;setMode('circuit');const pm=circPM(),bp=pm?pm.board.partId:'pico';
+  circWhen(ed=>{ed.mark({parts:iss.parts||[],pins:(iss.pins||[]).map(p=>bp+':'+p)});if(iss.parts&&iss.parts[0])ed.select({part:iss.parts[0]});});}
+/* circuito inicial a partir del diseño, como acción explícita */
+function circStarter(){if(guided()||!CX)return;if(!CX.isEmpty(S.circuit)){toast('El circuito ya tiene piezas: el circuito inicial se arma sobre la placa sola');return;}
+  const r=CX.starter(designOf(),S.circuit);if(!r.binds.length){toast('El diseño no tiene ISR de GPIO, tareas ni periféricos que llevar al circuito');return;}
+  S.circuit=r.circuit;r.binds.forEach(b=>bindNode(byId(b.id),b.pin,b.part));CSEL=null;circSync();refresh();circFit.auto=true;circWhen(ed=>setTimeout(()=>ed.fit(),40));
+  const np=CX.partsOf(r.circuit).filter(p=>p.type!==CX.BOARD_TYPE).length;
+  toast('Circuito inicial: '+plural(np,'pieza')+' y '+plural(r.binds.length,'bloque enlazado','bloques enlazados')+(r.skipped.length?' · sin pin libre: '+r.skipped.join(', '):''),UNDO);}
+const starterPreview=()=>{if(!CX)return '';const r=CX.starter(designOf(),S.circuit),c={};CX.partsOf(r.circuit).forEach(p=>{const k={'wokwi-pushbutton':'pulsador','wokwi-led':'LED','chip-24c32':'EEPROM','wokwi-potentiometer':'potenciómetro','wokwi-buzzer':'zumbador'}[p.type];if(k)c[k]=(c[k]||0)+1;});
+  return Object.keys(c).map(k=>c[k]+' '+(c[k]===1?k:k==='LED'||k==='EEPROM'?k:k==='pulsador'?'pulsadores':k==='zumbador'?'zumbadores':k+'s')).join(', ');};
+/* arreglos rápidos de los problemas del circuito */
+function circFix(iss){const op=iss&&iss.fix&&iss.fix.op;if(!op||!CX)return;const n=op.id?byId(op.id):null;let msg=iss.fix.label;
+  if(op.type==='bind'){if(!n)return;bindNode(n,op.pin,op.part);}
+  else if(op.type==='unbind'){if(!n)return;bindNode(n,null);}
+  else if(op.type==='debounce'){if(!n)return;n.p.debounce=op.ms;}
+  else if(op.type==='resistor'||op.type==='ground'){const r=op.type==='resistor'?CX.addResistor(S.circuit,op.part,op.pin):CX.wireToGround(S.circuit,op.part,op.partPin);if(!r){toast('No se pudo cambiar el circuito: revisa el cableado a mano');return;}S.circuit=r.circuit;circSync();}
+  else if(op.type==='new-isr'){if(!guard('struct','agregar bloques'))return;const w=centerWorld(),m=mk('isr',uniqName(cid('ISR_'+op.part)),w.x-200,w.y,{hw:'gpio',ev:'edge',pin:op.pin,part:op.part});S.sel={type:'node',id:m.id};msg='ISR creada: '+m.name+' en '+op.pin;}
+  else if(op.type==='add-for'){if(!n)return;const r=CX.addFor(S.circuit,n);if(!r){toast('No quedan pines libres para '+n.name);return;}S.circuit=r.circuit;bindNode(n,r.bind.pin,r.bind.part);circSync();msg=n.name+' en '+r.bind.pin+' ('+r.bind.part+')';}
+  else if(op.type==='mutex'){const P=op.periphs.map(byId).filter(Boolean),U=op.users.map(byId).filter(Boolean);if(!P.length)return;
+    let m=S.nodes.filter(x=>x.kind==='mutex').map(x=>({x,c:P.filter(p=>S.edges.some(e=>e.from===x.id&&e.to===p.id)).length})).sort((a,b)=>b.c-a.c)[0];m=m&&m.c?m.x:null;
+    if(!m)m=mk('mutex',uniqName(cid(op.bus.toLowerCase())+'Lock'),P[0].x-260,P[0].y,{type:'mutex'});
+    P.forEach(p=>{if(!S.edges.some(e=>e.from===m.id&&e.to===p.id))link(m,p);});
+    U.forEach(t=>{S.edges=S.edges.filter(e=>!(e.from===t.id&&P.some(p=>p.id===e.to)));if(!S.edges.some(e=>e.from===t.id&&e.to===m.id))link(t,m);syncSteps(t);});msg=op.bus+' protegido con '+m.name;}
+  toast('Arreglado: '+msg,UNDO);refresh();}
+
+/* ----- vista: tarjeta del circuito vacío, barra de repetición ----- */
+function circPaneState(){if(!$('#circPane'))return;const on=inCirc()&&!guided(),empty=!!CX&&CX.isEmpty(S.circuit),card=$('#circEmpty');
+  card.hidden=!(on&&empty&&ED);
+  if(!card.hidden){const pv=starterPreview(),key=pv+'|'+S.nodes.length;if(card.dataset.k!==key){card.dataset.k=key;
+    card.innerHTML='<b>El circuito tiene solo la placa</b><p>Agrega piezas con «+ Pieza» y cabléalas: el mapa de pines se deduce de los cables. O arma un circuito inicial desde el diseño: un pulsador por cada ISR de GPIO, un LED con su resistencia por cada tarea y los periféricos en sus pines.</p><div class="row"><button class="primary" data-starter'+(pv?'':' disabled')+'>Crear circuito inicial</button>'+(pv?'<span class="note" style="align-self:center">'+esc(pv)+'</span>':'<span class="note" style="align-self:center">El diseño no tiene nada que llevar al circuito</span>')+'</div>';}}
+  replayUi();}
+$('#circEmpty').addEventListener('click',e=>{if(e.target.closest('[data-starter]'))circStarter();});
+
+/* ----- mapa de pines (inspector de la vista Circuito) ----- */
+const CHIP_IC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M4 6h3M4 10h3M4 14h3M4 18h3M17 6h3M17 10h3M17 14h3M17 18h3"/></svg>';
+const blkChips=L=>L.length?'<span class="bchips">'+L.map(b=>'<button data-goto="'+esc(b.id)+'" title="Ver '+esc(b.name)+' en el diagrama">'+esc(b.name)+'</button>').join('')+'</span>':'';
+function renderPins(){const box=$('#tab-pins');if(!box||!inCirc())return;
+  if(!CX){box.innerHTML='<p class="note">El mapa de pines no está disponible: falta la lógica del emulador.</p>';return;}
+  const pm=circPM();if(!pm){box.innerHTML='';return;}
+  const nodes=S.nodes,ci=A?A.issues.filter(i=>i.circ):[],bad=ci.filter(i=>i.st==='fail').length,warn=ci.filter(i=>i.st==='warn').length,gp=pm.pins.filter(p=>p.kind==='gpio'),used=gp.filter(p=>p.used);
+  let h='<div class="ihead"><span class="tile" style="background:var(--accentTint);color:var(--accentInk)">'+CHIP_IC+'</span><div><b>Mapa de pines</b><small>'+esc(pm.board.label)+' · '+esc(pm.board.mcu)+' · '+plural(used.length,'GPIO en uso','GPIO en uso')+'</small></div></div>';
+  const si=CX.selectionInfo(CSEL,S.circuit,pm,nodes);
+  if(si){h+='<div class="selcard" aria-label="Selección en el circuito"><div class="sh2"><b>'+esc(si.title)+'</b><small>'+esc(si.sub)+'</small></div>';
+    if(si.kind==='part'&&!si.emulated)h+='<p class="note">Solo visual: se dibuja y se cablea, pero el firmware emulado no la verá.</p>';
+    if(si.pins&&si.pins.length&&si.kind!=='board')h+='<p class="note">Pines de la placa: <b class="mono">'+esc(si.pins.join(', '))+'</b></p>';
+    else if(si.kind==='part')h+='<p class="note">No llega a ningún pin de la placa.</p>';
+    if(si.facts.length)h+='<h2 style="margin:2px 0 0">Para el firmware</h2><ul>'+si.facts.map(f=>'<li>'+esc(f)+'</li>').join('')+'</ul>';
+    if(si.warnings&&si.warnings.length)h+='<ul>'+si.warnings.map(w=>'<li class="'+(w.st==='fail'?'bad':'warn')+'">'+esc(w.text)+'</li>').join('')+'</ul>';
+    if(si.kind!=='board')h+=si.blocks.length?'<p class="note">En el diseño:</p>'+blkChips(si.blocks):'<p class="note">Ningún bloque del diseño la usa.</p>';
+    h+='</div>';}
+  if(CX.isEmpty(S.circuit))h+='<p class="note">El circuito tiene solo la placa. Agrega piezas con «+ Pieza» y cabléalas: este mapa se arma solo con los cables.</p><button class="primary" data-starter style="justify-content:center"'+(starterPreview()?'':' disabled')+'>Crear circuito inicial desde el diseño</button>';
+  if(ci.length)h+='<button data-probs style="justify-content:center">'+(bad?plural(bad,'error')+(warn?' y '+plural(warn,'aviso'):''):warn?plural(warn,'aviso'):plural(ci.length,'nota'))+' del circuito en Problemas</button>';
+  if(used.length){h+='<h2>Pines en uso</h2><div class="pinsec">';
+    used.forEach(p=>{const on=CPIN===p.pin,bl=nodes.filter(n=>{const b=CX.bindOf(n);if(!b)return false;if(b.pin===p.pin)return true;if(CX.isBus(b.pin)&&p.i2c&&b.pin==='I2C'+p.i2c.bus)return true;return false;});
+      const facts=p.facts.filter(f=>f.kind!=='board-role'&&f.kind!=='pwm-capable');
+      h+='<div class="pinrow'+(on?' on':'')+'" role="button" tabindex="0" data-pin="'+esc(p.pin)+'" title="Señalar '+esc(p.pin)+' en el circuito"><b>'+esc(p.pin)+'</b><span class="use">'+esc(CX.USE[p.use]||p.use||'Sin función')+(p.warnings.length?' <span class="badge warn">'+p.warnings.length+'</span>':'')+'</span><small>'+esc(p.summary.replace(/^[^:]+:\s*/,''))+'</small>'+
+        (on&&facts.length?'<ul>'+facts.map(f=>'<li>'+esc(f.message)+'</li>').join('')+'</ul>':'')+blkChips(bl.map(n=>({id:n.id,name:n.name})))+'</div>';});
+    h+='</div>';}
+  const i2c=(pm.buses.i2c||[]).filter(b=>b.devices.length);
+  if(i2c.length){h+='<h2>Buses</h2><div class="pinsec">';i2c.forEach(b=>{const bl=nodes.filter(n=>{const x=CX.bindOf(n);return x&&x.pin==='I2C'+b.bus;});
+    h+='<div class="pinrow res"><b>I2C'+b.bus+'</b><span class="use">'+esc(b.sda.join('/'))+' SDA · '+esc(b.scl.join('/'))+' SCL</span><small>'+esc(b.devices.map(d=>d.part+' en '+d.addressHex+(d.emulated?'':' (visual)')).join(' · '))+'</small>'+blkChips(bl.map(n=>({id:n.id,name:n.name})))+'</div>';});h+='</div>';}
+  const rails=(pm.rails||[]).filter(r=>r.pins.length);
+  if(rails.length)h+='<h2>Alimentación</h2><div class="pinsec">'+rails.map(r=>'<div class="pinrow res"><b>'+esc(r.rail.toUpperCase())+'</b><span class="use">'+esc(r.boardPins.join(', '))+'</span><small>'+esc([...new Set(r.pins.map(x=>x.split(':')[0]))].join(', '))+'</small></div>').join('')+'</div>';
+  const res=gp.filter(p=>p.use==='reserved'||(p.role==='stdio'&&!p.used));
+  h+='<h2>Reservados y de la placa</h2><div class="pinsec">'+res.map(p=>'<div class="pinrow res"><b>'+esc(p.pin)+'</b><span class="use">'+(p.use==='reserved'?'Reservado':'Salida serie')+'</span><small>'+esc(p.use==='reserved'?p.summary.replace(/^[^(]*\(/,'').replace(/\)$/,'')+': el firmware no debe usarlo':p.note||p.summary)+'</small></div>').join('')+
+    pm.board.onboard.map(o=>'<div class="pinrow res"><b>GP'+o.gpio+'</b><span class="use">'+esc(o.note)+'</span><small>No sale a la placa: el firmware lo enciende con gpio_put('+o.gpio+', 1).</small></div>').join('')+'</div>';
+  h+='<p class="note">El mapa se deduce de los cables: cambia el circuito y se actualiza solo.</p>';
+  box.innerHTML=h;}
+$('#tab-pins').addEventListener('click',e=>{const g=e.target.closest('[data-goto]');if(g){setMode('diagram');gotoNode(g.dataset.goto);return;}
+  if(e.target.closest('[data-starter]')){circStarter();return;}if(e.target.closest('[data-probs]')){selectTab('prob');return;}
+  const r=e.target.closest('.pinrow[data-pin]');if(r)pinPick(r.dataset.pin);});
+$('#tab-pins').addEventListener('keydown',e=>{const r=e.target.closest('.pinrow[data-pin]');if(r&&(e.key==='Enter'||e.key===' ')){e.preventDefault();pinPick(r.dataset.pin);}});
+function pinPick(pin){const pm=circPM(),p=pm&&CX.pinEntry(pm,pin);if(!p)return;CPIN=CPIN===pin?null:pin;CSEL=null;
+  if(ED){ED.select(null);if(CPIN)ED.mark({pins:[p.ref].concat(p.connections.map(c=>c.ref)),parts:[...new Set(p.connections.map(c=>c.part))]});else ED.mark();}renderPins();}
+
+/* ----- enlace en el inspector de un bloque ----- */
+const BSTT={ok:['ok','Enlazado'],visual:['warn','Pieza solo visual: la emulación no la conecta'],reserved:['bad','Pin reservado por el emulador'],missing:['warn','El circuito ya no tiene esto'],gone:['warn','La pieza ya no está en el circuito'],moved:['warn','La pieza pasó a otro pin'],wrong:['warn','Ese pin tiene otra función en el circuito']};
+function bindHTML(n){if(!CX||guided())return '';const k=CX.bindKind(n);if(!k)return '';const pm=circPM(),b=CX.bindOf(n);
+  const what={input:'un pin de entrada (pulsador o interruptor)',output:'una salida (LED o zumbador)',pwm:'una salida PWM',adc:'un canal del ADC (potenciómetro)',i2c:'un bus I2C',uart:'una UART'}[k];
+  let h='<h2>Circuito</h2>';
+  if(CX.isEmpty(S.circuit)&&!b)return h+'<p class="note">Enlaza este bloque con '+what+' del circuito para que la corrida real use ese pin. El circuito tiene solo la placa.</p><button data-seecirc style="justify-content:center">Abrir el circuito</button>';
+  const cand=CX.candidates(k,pm),val=b?b.pin+'|'+(b.part||''):'',opts=[['','Sin enlazar']].concat(cand.map(c=>[c.pin+'|'+(c.part||''),c.label]));
+  if(b&&!opts.some(o=>o[0]===val))opts.push([val,b.pin+(b.part?' · '+b.part:'')+' (no está en el circuito)']);
+  h+='<div class="field"><label for="f-bind">'+(k==='i2c'||k==='uart'?'Bus':'Pin')+'</label><select id="f-bind" data-bindsel>'+opts.map(o=>'<option value="'+esc(o[0])+'"'+(o[0]===val?' selected':'')+'>'+esc(o[1])+'</option>').join('')+'</select></div>';
+  if(!cand.length&&!b)h+='<p class="note">El circuito no tiene '+what+' libre. Agrégala en la vista Circuito.</p>';
+  if(b){const r=CX.resolve(n,pm),st=BSTT[r?r.st:'missing']||BSTT.missing,facts=CX.bindFacts(n,pm);let lead=st[1];
+    if(r&&r.st==='ok'&&n.kind==='isr'&&r.input)lead='En la corrida real: la ISR se dispara desde '+r.pin+(CX.EDGE[r.input.edge]?' por '+CX.EDGE[r.input.edge]:'')+', presionando '+r.input.part;
+    else if(r&&r.st==='ok'&&n.kind==='task'&&r.load)lead='En la corrida real: '+r.load.part+' se activa mientras '+n.name+' trabaja';
+    else if(r&&r.st==='moved')lead+=': ahora está en '+r.to;
+    h+='<div class="bindbox"><span class="st '+st[0]+'">'+esc(lead)+'</span>'+(facts.length?'<ul>'+facts.map(f=>'<li>'+esc(f)+'</li>').join('')+'</ul>':'')+'</div>';
+    if(n.kind==='isr'&&(+n.p.debounce>0||(r&&r.input&&r.input.bounces)))h+=field('Antirrebote (ms, 0 = sin filtro)','debounce',+n.p.debounce||0);}
+  h+='<button data-seecirc style="justify-content:center">'+(b?'Ver en el circuito':'Abrir el circuito')+'</button>';return h;}
+function bindWire(box,n){const s=box.querySelector('[data-bindsel]');if(s)s.addEventListener('change',()=>{const [pin,part]=s.value.split('|');bindNode(n,pin||null,part||null);refresh();toast(pin?n.name+' enlazado a '+pin+(part?' ('+part+')':''):n.name+' sin enlace al circuito',UNDO);});
+  const c=box.querySelector('[data-seecirc]');if(c)c.addEventListener('click',()=>circJump(n.id));}
+
+/* ----- repetición de una corrida terminada ----- */
+const replayData=()=>S.simReal&&S.simReal.replay&&!guided()?S.simReal.replay:null;
+const replayUseful=R=>!!R&&(R.inputs.length+R.outputs.length)>0;
+const PLAY_IC='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5v14l12-7z"/></svg>',PAUSE_IC='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>';
+function replayLoad(){replayStop();RP.t=0;RP.key='';circPaneState();}
+function replayUi(){const bar=$('#replayBar'),R=replayData(),show=inCirc()&&replayUseful(R)&&!!ED;bar.hidden=!show;if(!show)return;
+  const stale=S.simReal.sig!==RTOS.designSig(designOf()),key=R.dur+'|'+stale+'|'+RP.speed;
+  if(RP.key!==key){RP.key=key;bar.classList.toggle('stale',stale);
+    bar.innerHTML='<div class="rlbl"><b>Repetición de la corrida real</b><small>'+(stale?'El diseño cambió desde esta corrida':'No es una simulación en vivo: repite lo que midió el emulador')+'</small></div>'+
+      '<button class="ico" data-rp="play"></button><input type="range" min="0" max="'+Math.round(R.dur)+'" step="1" value="0" aria-label="Instante de la corrida"><span class="rt"></span>'+
+      '<select aria-label="Velocidad de la repetición" title="Velocidad: fracción del tiempo real">'+[[0.01,'0,01×'],[0.05,'0,05×'],[0.1,'0,1×'],[0.25,'0,25×'],[1,'1×']].map(o=>'<option value="'+o[0]+'"'+(o[0]===RP.speed?' selected':'')+'>'+o[1]+'</option>').join('')+'</select>'+
+      '<button class="ico ghost" data-rp="close" aria-label="Terminar la repetición" title="Terminar la repetición y volver a editar">✕</button>';}
+  const pb=bar.querySelector('[data-rp=play]');pb.innerHTML=RP.play?PAUSE_IC:PLAY_IC;pb.setAttribute('aria-label',RP.play?'Pausar':'Reproducir');pb.title=RP.play?'Pausar':'Reproducir la corrida en el circuito';
+  const rg=bar.querySelector('input[type=range]');if(document.activeElement!==rg||RP.play)rg.value=Math.round(RP.t);
+  bar.querySelector('.rt').textContent=(RP.t/1000).toLocaleString('es',{minimumFractionDigits:2,maximumFractionDigits:2})+' / '+(R.dur/1000).toLocaleString('es',{maximumFractionDigits:0})+' ms';
+  bar.querySelector('[data-rp=close]').disabled=!RP.on;}
+function replayApply(){const R=replayData();if(!ED||!R||!RP.on)return;const st=CX.replayAt(R,RP.t);ED.setPinLevels(st.levels,{replace:true});ED.setPinFrequencies(st.freqs,{replace:true});
+  Object.keys(st.pressed).forEach(p=>ED.setPartState(p,{pressed:st.pressed[p]}));}
+function replayBegin(){if(RP.on||!ED)return;RP.on=true;ED.setLocked('Repetición de una corrida terminada: termínala (✕) para editar el circuito');}
+function replaySet(t){const R=replayData();if(!R)return;RP.t=Math.max(0,Math.min(R.dur,t));replayBegin();replayFollow();replayApply();replayUi();drawTimeline();}
+function replayPlay(on){const R=replayData();if(!R){RP.play=false;return;}RP.play=!!on;cancelAnimationFrame(RP.raf);
+  if(on){replayBegin();if(RP.t>=R.dur)RP.t=0;RP.last=performance.now();
+    const step=now=>{if(!RP.play)return;RP.t+=(now-RP.last)*1000*RP.speed;RP.last=now;if(RP.t>=R.dur){RP.t=R.dur;RP.play=false;}replayFollow();replayApply();replayUi();drawTimeline();if(RP.play)RP.raf=requestAnimationFrame(step);};
+    RP.raf=requestAnimationFrame(step);}
+  replayUi();}
+/* la ventana de la línea de tiempo sigue al cursor */
+function replayFollow(){if(S.traceKind!=='real'||!S.trace)return;const span=TLV.t1-TLV.t0,D=S.trace.meta.duration;if(RP.t<TLV.t0||RP.t>TLV.t1){TLV.t0=Math.max(0,Math.min(D-span,RP.t-span*0.1));TLV.t1=TLV.t0+span;}}
+function replayStop(){RP.play=false;RP.on=false;cancelAnimationFrame(RP.raf);if(ED){ED.resetStates();ED.setLocked(null);}replayUi();drawTimeline();}
+$('#replayBar').addEventListener('click',e=>{const b=e.target.closest('[data-rp]');if(!b)return;if(b.dataset.rp==='play')replayPlay(!RP.play);else if(b.dataset.rp==='close'){replayStop();RP.t=0;replayUi();}});
+$('#replayBar').addEventListener('input',e=>{if(e.target.type==='range'){if(RP.play)replayPlay(false);replaySet(+e.target.value);}});
+$('#replayBar').addEventListener('change',e=>{if(e.target.tagName==='SELECT'){RP.speed=+e.target.value||0.05;RP.key='';replayUi();}});
 
 renderRules();
 let start=null;try{const s=JSON.parse(localStorage.getItem('rtos-design-v2')||'null');if(s&&s.nodes&&(s.nodes.length||(Array.isArray(s.edges)&&lsGet(LSP))))start=s;}catch(_){}   // un proyecto vacío sigue vacío al recargar

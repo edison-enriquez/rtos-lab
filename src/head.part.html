@@ -132,7 +132,7 @@ details.sec{display:flex;flex-direction:column;gap:1px}
 #seg button[aria-pressed=true]{background:var(--sel);color:var(--ink)}
 #tools.code{justify-content:center}#tools.code #tbL,#tools.code #tbZ{display:none}
 .tg{flex:none}.tg button{flex:none}
-@container (max-width:750px){#tools .tg button:not(.ico){padding:0 8px}}
+@container (max-width:750px){#tools .tg button:not(.ico){padding:0 8px}}@container (max-width:800px){#tools #tbZ .lbl{display:none}#tools .tg button:not(.ico){padding:0 7px}}
 @container (max-width:640px){#tools .lbl{display:none}#tools .tg button{padding:0 8px}#tools .zl{display:none}}
 #work{flex:1;display:grid;gap:10px;min-height:0;grid-template-columns:minmax(0,1fr)}
 #work.both{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}
@@ -258,6 +258,7 @@ svg text{font-family:var(--sans)}
 .nlabel{font-size:13.5px;font-weight:600;fill:var(--ink)}
 .ntype{font-size:11px;font-weight:600;letter-spacing:.02em}
 .nsub{font-size:11px;fill:var(--muted);font-family:var(--mono)}
+.bindt{font-size:10px;font-weight:600;font-family:var(--mono)}
 .elabel{font-size:11px;fill:var(--muted);font-family:var(--sans);font-weight:500}
 .port-empty{opacity:.35;transition:opacity .15s}
 /* ruta de aprendizaje */
@@ -446,6 +447,52 @@ body[data-pmode=guiado]:not(.in-reto) #gHome{display:grid}
 .dl .dgo{display:inline;height:auto;padding:0;border-radius:4px;background:none;box-shadow:none;font-size:12px;text-align:left;white-space:normal;color:inherit}.dl .dgo:hover{background:none;text-decoration:underline}
 .dl .dp{grid-column:2;display:flex;justify-content:space-between;gap:10px;color:var(--muted)}.dl .dp span:last-child{font-family:var(--mono);color:var(--ink);text-align:right;overflow-wrap:anywhere}
 @media(max-width:900px){#cmpBody{grid-template-columns:1fr;grid-template-rows:minmax(0,34%) minmax(0,1fr)}#cmpSum{border-right:0;border-bottom:1px solid var(--line)}}
+/* circuito: el editor del emulador (vendor/emulador-circuito) con los colores de la app, el mapa de pines y la repetición de una corrida */
+.bchip{height:28px;display:inline-flex;align-items:center;gap:4px;padding:0 10px;border-radius:10px;font-size:12px;color:var(--muted);background:var(--surface);box-shadow:var(--hair);white-space:nowrap;flex:none;cursor:default}
+.bchip b{font-weight:500;color:var(--ink)}
+@media(max-width:1520px){.bchip .bl{display:none}}@media(max-width:1180px){.bchip{display:none}}
+#work.circuit{grid-template-columns:minmax(0,1fr)}
+#work.circuit #stage,#work.circuit #codePane{display:none}
+#circPane{display:none;position:relative;container:circ/inline-size;border-radius:18px;overflow:hidden;background:var(--canvas);box-shadow:var(--hair);min-height:200px}
+#work.circuit #circPane{display:block}
+#circHost{position:absolute;inset:0;
+  --emc-bg:var(--canvas);--emc-dot:var(--dot);--emc-border:transparent;--emc-radius:18px;--emc-panel:var(--surface);--emc-surface:var(--surface);--emc-card:var(--raised);--emc-card-hover:var(--sel);--emc-well:var(--raised);--emc-line:var(--line);
+  --emc-ink:var(--ink);--emc-muted:var(--muted);--emc-label:var(--muted);--emc-accent:var(--accent);--emc-accent-strong:var(--accent);--emc-on-accent:var(--onAccent);--emc-accent-tint:var(--accentTint);--emc-accent-ink:var(--accentInk);--emc-hover:var(--sel);
+  --emc-danger:var(--bad);--emc-danger-tint:var(--badT);--emc-warn:var(--warn);--emc-warn-tint:var(--warnT);--emc-font:var(--sans);--emc-font-mono:var(--mono)}
+.circmsg{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font-size:13px;padding:24px;text-align:center}
+.circmsg[hidden],.circcard[hidden],.replay[hidden]{display:none}
+.circcard{position:absolute;left:14px;top:14px;z-index:3;max-width:min(380px,calc(100% - 28px));padding:12px 14px;border-radius:14px;background:var(--surface);box-shadow:var(--float);display:flex;flex-direction:column;gap:8px}
+.circcard b{font-weight:600}.circcard p{margin:0;color:var(--muted);font-size:12px}.circcard .row{display:flex;gap:6px;flex-wrap:wrap}
+.replay{position:absolute;left:14px;top:14px;z-index:3;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:8px 8px 6px 12px;border-radius:14px;background:var(--surface);box-shadow:var(--float);width:min(560px,calc(100% - 228px))}
+.replay .rlbl{flex:1 1 100%;display:flex;align-items:baseline;gap:8px;line-height:1.3;min-width:0}
+.replay .rlbl b{font-size:12px;font-weight:600;white-space:nowrap;flex:none}.replay .rlbl small{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.replay input[type=range]{flex:1;accent-color:var(--accent);min-width:60px}
+.replay .rt{font:12px var(--mono);color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums;flex:none;text-align:right}
+.replay select{height:28px;padding:0 6px;border-radius:9px;font-size:12px;flex:none}
+.replay button{height:28px;flex:none}.replay button.ico{width:28px}
+.replay.stale .rlbl small{color:var(--warn)}
+#right.pins #tab-props{display:none}#right:not(.pins) #tab-pins{display:none}
+#tab-pins{display:flex;flex-direction:column;gap:8px;overflow:auto;padding:14px 14px 16px;flex:1}
+#tab-pins>*{flex:none}
+.pinsec{display:flex;flex-direction:column;gap:4px}
+.pinrow{display:grid;grid-template-columns:46px minmax(0,1fr);gap:2px 8px;align-items:baseline;width:100%;height:auto;padding:7px 10px;border-radius:12px;background:var(--raised);box-shadow:none;text-align:left;font-weight:400;cursor:pointer;color:var(--ink)}
+.pinrow:hover{background:var(--sel)}.pinrow.on{box-shadow:inset 0 0 0 2px var(--accent)}
+.pinrow>b{font:600 12px var(--mono);color:var(--ink)}
+.pinrow .use{font-size:12px;font-weight:600;color:var(--ink);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.pinrow small{grid-column:2;color:var(--muted);font-size:12px;line-height:1.4}
+.pinrow ul{grid-column:2;margin:2px 0 0;padding-left:14px;color:var(--muted);font-size:12px;line-height:1.4}
+.pinrow.res{cursor:default;background:none;box-shadow:inset 0 0 0 1px var(--line)}.pinrow.res:hover{background:none}
+.bchips{grid-column:2;display:flex;gap:4px;flex-wrap:wrap;margin-top:3px}
+.bchips button,.bindgo{height:22px;padding:0 8px;border-radius:8px;font-size:11px;font-weight:600;background:var(--accentTint);color:var(--accentInk);box-shadow:none}
+.selcard{padding:10px 12px;border-radius:14px;background:var(--accentTint);display:flex;flex-direction:column;gap:6px}
+.selcard .sh2{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}.selcard .sh2 b{font-weight:600;font-size:14px;overflow-wrap:anywhere}.selcard .sh2 small{color:var(--muted);font-size:12px}
+.selcard ul{margin:0;padding-left:16px;font-size:12px;line-height:1.45}
+.selcard .bchips{margin:0}.selcard .bchips button{background:var(--surface)}
+.bindbox{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border-radius:12px;background:var(--raised)}
+.bindbox ul{margin:0;padding-left:16px;font-size:12px;color:var(--muted);line-height:1.45}
+.bindbox .st{font-size:12px;font-weight:600}.bindbox .st.warn{color:var(--warn)}.bindbox .st.bad{color:var(--bad)}.bindbox .st.ok{color:var(--ok)}
+.bindchip{cursor:pointer}
+#tools.circuit #bLayout,#tools.circuit #bConnect,#tools.circuit #bDel,#tools.circuit #tbL .sep,#tools.circuit #zoomLbl{display:none}
 /* simulación */
 #tlWrap{position:relative;border-radius:14px;background:var(--raised);overflow:hidden;flex:none}
 #tl{display:block;width:100%;cursor:grab;touch-action:none}
@@ -517,7 +564,7 @@ pre.eserial{flex:none;min-height:0;max-height:140px;padding:8px 10px;border-radi
       <option value="dead">Dos mutex en orden cruzado</option>
       <option value="empty">Diseño vacío</option>
       <option value="custom" hidden>Plantillas</option>
-    </select><select id="rtosSel" title="RTOS del proyecto" aria-label="RTOS"><option value="freertos">FreeRTOS</option><option value="zephyr">Zephyr</option></select></div>
+    </select><select id="rtosSel" title="RTOS del proyecto" aria-label="RTOS"><option value="freertos">FreeRTOS</option><option value="zephyr">Zephyr</option></select><span id="boardChip" class="bchip only-libre" title="Placa: Raspberry Pi Pico (RP2040). Es la del circuito del proyecto y la de la corrida real en el emulador">Placa: <b><span class="bl">Raspberry Pi </span>Pico</b></span></div>
   <span class="grow"></span>
   <label class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" placeholder="Buscar bloque o problema" aria-label="Buscar bloque o problema" list="qList"><kbd>Ctrl K</kbd><datalist id="qList"></datalist></label>
   <span class="grow"></span>
@@ -574,7 +621,7 @@ pre.eserial{flex:none;min-height:0;max-height:140px;padding:8px 10px;border-radi
         <button id="bDel" class="ico" aria-label="Borrar selección" title="Borrar selección (Supr)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
       </div>
       <div class="tg" id="seg" role="group" aria-label="Vista">
-        <button data-mode="diagram" aria-pressed="true">Diagrama</button><button data-mode="code" aria-pressed="false">Código</button><button data-mode="both" aria-pressed="false">Ambos</button>
+        <button data-mode="diagram" aria-pressed="true">Diagrama</button><button data-mode="code" aria-pressed="false">Código</button><button data-mode="both" aria-pressed="false">Ambos</button><button data-mode="circuit" class="only-libre" aria-pressed="false" title="Circuito del proyecto: la placa, las piezas y sus cables">Circuito</button>
       </div>
       <div class="tg" id="tbZ">
         <button id="bZo" class="ico" aria-label="Alejar">−</button><span id="zoomLbl" class="zl">100 %</span><button id="bZi" class="ico" aria-label="Acercar">+</button><span class="sep"></span><button id="bFit" title="Ajustar el diagrama a la vista" aria-label="Ajustar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 9V5a1 1 0 0 1 1-1h4M20 9V5a1 1 0 0 0-1-1h-4M4 15v4a1 1 0 0 0 1 1h4M20 15v4a1 1 0 0 1-1 1h-4"/></svg><span class="lbl">Ajustar</span></button>
@@ -584,6 +631,12 @@ pre.eserial{flex:none;min-height:0;max-height:140px;padding:8px 10px;border-radi
       <div id="stage"><svg id="svg" aria-label="Diagrama de interacción de tareas"></svg><div id="toast" role="status"></div><div id="gHome" role="region" aria-label="Aprendizaje guiado"></div>
         <button id="propChip">Propiedades <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
       </div>
+      <section id="circPane" aria-label="Circuito del proyecto">
+        <div id="circHost"></div>
+        <div id="circMsg" class="circmsg" role="status" hidden></div>
+        <div id="circEmpty" class="circcard" hidden></div>
+        <div id="replayBar" class="replay" role="group" aria-label="Repetición de la corrida real" hidden></div>
+      </section>
       <section id="codePane" class="card" aria-label="Código generado">
         <div class="ph"><div id="fileTabs" role="tablist" aria-label="Archivos del proyecto"></div><span id="codeSub">generado · FreeRTOS</span><span class="grow"></span><span id="lintSum" aria-live="polite"></span><button id="bWrap" class="ico ghost" aria-pressed="false" aria-label="Ajuste de línea" title="Ajuste de línea: partir las líneas largas (Alt+Z)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h13a3 3 0 0 1 0 6h-4"/><path d="m15 16-2 2 2 2M4 18h5"/></svg></button><button id="bCopyCode" class="ico ghost" aria-label="Copiar este archivo" title="Copiar este archivo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg></button></div>
         <pre id="code"></pre><div id="codeEd" class="ed" aria-label="Código generado"></div>
@@ -619,7 +672,7 @@ pre.eserial{flex:none;min-height:0;max-height:140px;padding:8px 10px;border-radi
       </div>
     </section>
   </main>
-  <aside id="right" class="card" aria-label="Inspector"><div id="tab-props"></div></aside>
+  <aside id="right" class="card" aria-label="Inspector"><div id="tab-props"></div><div id="tab-pins" aria-label="Mapa de pines"></div></aside>
 </div>
 <footer id="status" aria-live="polite"></footer>
 </div>
@@ -700,8 +753,10 @@ pre.eserial{flex:none;min-height:0;max-height:140px;padding:8px 10px;border-radi
   <div id="taskBody"></div>
 </div></div>
 
+<script src="emulador-circuito-logica.js"></script>   <!-- UMD: va antes del cargador AMD de Monaco, que si no se queda con su define() -->
 <script src="vs/loader.js"></script>
 <script src="core.js"></script>
+<script src="circuito.js"></script>
 <script src="emulador.js"></script>
 <script src="store.js"></script>
 <script src="ruta.js"></script>
