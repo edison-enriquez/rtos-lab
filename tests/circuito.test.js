@@ -259,3 +259,42 @@ test('el circuito se guarda con el proyecto, en las versiones y en la exportaci�
   const q = await st.createProject({ name: 'Sin circuito', design: clone(R.TPL.inv) });
   assert.equal('circuit' in (await st.getProject(q.id)).design, false);
 });
+
+test('un diseño que reemplaza al abierto trae su circuito o ninguno: nunca hereda el anterior', () => {
+  const { d } = sample();
+  // el suyo, como copia: cambiarlo no toca el diseño de origen
+  const c = C.circuitOf(d);
+  assert.equal(c.parts.length, 9);
+  assert.notEqual(c, d.circuit);
+  c.parts.pop(); c.connections.length = 0;
+  assert.equal(d.circuit.parts.length, 9);
+  assert.equal(d.circuit.connections.length, 15);
+  // sin circuito (diseño vacío, plantilla, versión o archivo sin él): null, es decir, solo la placa
+  assert.equal(C.circuitOf({ nodes: [], edges: [], cfg: {} }), null);
+  assert.equal(C.circuitOf(clone(R.TPL.empty)), null);
+  assert.equal(C.circuitOf(clone(R.TPL.inv)), null);
+  assert.equal(C.circuitOf(null), null);
+  assert.equal(C.circuitOf(undefined), null);
+  // ilegible: null
+  assert.equal(C.circuitOf({ circuit: { parts: 'x' } }), null);
+  assert.equal(C.circuitOf({ circuit: '{roto' }), null);
+  // como texto (diagram.json): se lee
+  assert.equal(C.circuitOf({ circuit: JSON.stringify(d.circuit) }).connections.length, 15);
+  // en un proyecto guiado no hay circuito
+  assert.equal(C.circuitOf(d, { guided: true }), null);
+  assert.equal(C.circuitOf(d, { guided: false }).parts.length, 9);
+});
+
+test('abrir otro proyecto no cruza los circuitos guardados de los dos', async () => {
+  const { d } = sample(), st = createStore(memBackend());
+  const a = await st.createProject({ name: 'A', design: d });
+  const b = await st.createProject({ name: 'B', design: { nodes: [], edges: [], cfg: {} } });
+  // el espejo del diseño abierto (B, vacío) no lleva el circuito de A, y guardar B no toca a A
+  const live = { nodes: [], edges: [], cfg: { name: 'B' } }, cb = C.circuitOf((await st.getProject(b.id)).design);
+  if (cb) live.circuit = cb;
+  await st.saveDesign(b.id, live, 'B');
+  assert.equal('circuit' in (await st.getProject(b.id)).design, false);
+  assert.equal((await st.getProject(a.id)).design.circuit.parts.length, 9);
+  // y volver a A trae su circuito entero
+  assert.deepEqual(C.circuitOf((await st.getProject(a.id)).design), C.norm(d.circuit));
+});

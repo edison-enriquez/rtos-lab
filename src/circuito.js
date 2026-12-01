@@ -27,6 +27,9 @@ const wiresOf=c=>(c&&Array.isArray(c.connections)?c.connections:[]);
 const boardPart=c=>partsOf(c).find(p=>p.type===BOARD_TYPE)||null;
 /* sin piezas además de la placa y sin cables */
 const isEmpty=c=>!partsOf(c).some(p=>p.type!==BOARD_TYPE)&&!wiresOf(c).length;
+/* El circuito que trae un diseño que reemplaza al abierto (otro proyecto, una plantilla, un archivo, una versión): el suyo, como copia,
+   o null (solo la placa) si no trae uno legible o si el proyecto es guiado. Nunca se hereda el circuito del diseño anterior. */
+function circuitOf(design,o){if(o&&o.guided)return null;return norm(design&&design.circuit);}
 function empty(){return LOGIC?norm(LOGIC.emptyDiagram('pico')):{version:1,author:'RTOS Lab',editor:'emulador',parts:[{type:BOARD_TYPE,id:'pico',top:10,left:250,attrs:{}}],connections:[]};}
 function text(c){c=norm(c)||empty();return LOGIC?LOGIC.serializeDiagram(c):JSON.stringify(c,null,2)+'\n';}
 
@@ -379,7 +382,7 @@ function selectionInfo(sel,c,pm,nodes){if(!sel||!pm)return null;c=norm(c)||empty
   return null;}
 
 const API={has:()=>!!LOGIC,logic:()=>LOGIC,version:()=>LOGIC&&LOGIC.version||null,BOARD_TYPE,USE,EDGE,PULL,KINDTXT,WTITLE,
-  norm,isEmpty,empty,text,boardPart,partsOf,wiresOf,pinMap,pinEntry,partEntry,gpioOf,
+  norm,circuitOf,isEmpty,empty,text,boardPart,partsOf,wiresOf,pinMap,pinEntry,partEntry,gpioOf,
   bindKind,gpioLike,bindOf,bindShort,bindFacts,candidates,resolve,reconcile,boundTo,debounced,isBus,
   issues,addResistor,wireToGround,starter,addFor,emuBindings,replayTimeline,replayAt,replayActivity,selectionInfo};
 if(RTOS&&RTOS.useCircuit)RTOS.useCircuit(API);
