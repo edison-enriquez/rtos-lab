@@ -492,8 +492,15 @@ function renderRules(){
 function renderCmp(){
   if(S.traceKind==='real'){renderReal();return;}
   const box=$('#cmp');if(!S.trace){box.innerHTML='<p class="note">Sin traza cargada.</p>';$('#trBadge').innerHTML='';return;}
-  const m=measure(S.trace),tasks=S.nodes.filter(n=>n.kind==='task'&&!n.p.daemon);let bad=0;const cards=[];
-  let h='<h2>Traza: '+esc(S.traceName)+'</h2>'+(S.traceStale?'<div class="tip">El diseño cambió desde esta simulación: vuelve a simular para actualizar.</div>':'')+'<div class="scroll"><table><thead><tr><th>Tarea</th><th class="r">Trabajos</th><th class="r">Periodo medido (mín / prom)</th><th class="r">T diseño</th><th class="r">C medido máx</th><th class="r">C diseño</th><th class="r">R medido máx</th><th class="r">D</th><th class="r">R calculado</th></tr></thead><tbody>';
+  const m=measure(S.trace),sv=svOn();let tasks=S.nodes.filter(n=>n.kind==='task'&&!n.p.daemon),bad=0;const cards=[];
+  let TA=[];try{TA=traceAnalyze(traceDerive(S.trace,null),S.trace);}catch(_){}
+  const taCards=()=>'<h2>Lo que muestra la traza</h2><p class="note">Las mismas reglas del visor de trazas, calculadas solo con los eventos.</p>'+TA.map(r=>'<div class="icard '+r.st+'"><span class="ic">'+IC[r.st]+'</span><div><b>'+esc(r.title)+'</b><p>'+esc(r.text)+'</p></div></div>').join('');
+  // una grabación de SystemView se compara solo con los bloques que se llaman como sus tareas; si ninguno, se ve la traza sola
+  if(sv){const names=new Set(S.trace.contexts.filter(c=>c.type==='task').map(c=>c.name));tasks=tasks.filter(t=>names.has(t.name));
+    if(!tasks.length){const tn=S.sv.rec.contexts.filter(c=>c.kind==='task').map(c=>c.name);
+      box.innerHTML='<h2>Traza: '+esc(S.traceName)+'</h2><p class="note">'+(S.nodes.some(n=>n.kind==='task')?'Ninguna tarea de la grabación ('+esc(tn.slice(0,8).join(', '))+(tn.length>8?'…':'')+') se llama como un bloque del diseño: se muestra solo la traza. Para comparar, usa en el diagrama los nombres del firmware.':'No hay un diseño abierto con tareas: se muestra solo la traza.')+'</p>'+taCards();
+      $('#trBadge').innerHTML='';return;}}
+  let h='<h2>'+(sv?'Medido contra calculado<small>'+esc(S.sv.label)+' · '+tasks.length+' de '+S.nodes.filter(n=>n.kind==='task'&&!n.p.daemon).length+' tareas del diseño</small>':'Traza: '+esc(S.traceName))+'</h2>'+(S.traceStale?'<div class="tip">El diseño cambió desde esta simulación: vuelve a simular para actualizar.</div>':'')+'<div class="scroll"><table><thead><tr><th>Tarea</th><th class="r">Trabajos</th><th class="r">Periodo medido (mín / prom)</th><th class="r">T diseño</th><th class="r">C medido máx</th><th class="r">C diseño</th><th class="r">R medido máx</th><th class="r">D</th><th class="r">R calculado</th></tr></thead><tbody>';
   tasks.forEach(t=>{const s=m[t.name];if(!s){h+='<tr><td>'+esc(t.name)+'</td><td colspan="8" class="warn">No aparece en la traza</td></tr>';return;}
     const per=stat(s.rel.slice(1).map((r,i)=>r-s.rel[i])),C=stat(s.exec),R=stat(s.resp),row=A.rows.find(r=>r.t===t),Td=TM[t.id],D=+t.p.D||Td;
     const us=v=>v==null?'—':(v/1000).toFixed(2);
@@ -503,15 +510,14 @@ function renderCmp(){
     if(cBad)cards.push({st:'warn',title:'WCET subestimado: '+t.name,text:'El diseño declara '+t.p.C+' ms y la traza mide hasta '+us(C.max)+' ms.'});
     if(pBad)cards.push({st:'warn',title:'Se activa más seguido de lo diseñado: '+t.name,text:'Periodo mínimo medido '+us(per.min)+' ms vs T '+r2(Td)+' ms.'});
     if(calcBad)cards.push({st:'warn',title:'La traza supera el peor caso calculado: '+t.name,text:'R medido '+us(R.max)+' ms > R calculado '+r2(row.R)+' ms: algún parámetro del diseño no refleja el código.'});});
-  Object.keys(m).forEach(name=>{if(!tasks.some(t=>t.name===name))cards.push({st:'info',title:'Tarea fuera del diseño: '+name,text:'Aparece en la traza pero no en el diagrama.'});});
+  if(!sv)Object.keys(m).forEach(name=>{if(!tasks.some(t=>t.name===name))cards.push({st:'info',title:'Tarea fuera del diseño: '+name,text:'Aparece en la traza pero no en el diagrama.'});});
   if(!cards.length)cards.push({st:'ok',title:'El diseño coincide con la traza',text:'Periodos, WCET y tiempos de respuesta medidos están dentro de lo declarado.'});
   h+='</tbody></table></div><p class="note">Un trabajo va desde que la tarea queda lista tras esperar su activación hasta que vuelve a esperarla; los bloqueos por mutex cuentan dentro. Valores en ms.</p>'+cards.map(r=>'<div class="icard '+r.st+'"><span class="ic">'+IC[r.st]+'</span><div><b>'+esc(r.title)+'</b><p>'+esc(r.text)+'</p></div></div>').join('');
-  let TA=[];try{TA=traceAnalyze(traceDerive(S.trace,null),S.trace);}catch(_){}
-  h+='<h2>Lo que muestra la traza</h2><p class="note">Las mismas reglas del visor de trazas, calculadas solo con los eventos.</p>'+TA.map(r=>'<div class="icard '+r.st+'"><span class="ic">'+IC[r.st]+'</span><div><b>'+esc(r.title)+'</b><p>'+esc(r.text)+'</p></div></div>').join('');
+  h+=taCards();
   if(TA.some(r=>r.st==='fail'))bad++;
   box.innerHTML=h;const w=cards.filter(c=>c.st==='fail'||c.st==='warn').length+TA.filter(r=>r.st==='fail').length;$('#trBadge').innerHTML=w?'<span class="badge '+(bad?'bad':'warn')+'">'+w+'</span>':'';
 }
-function loadTrace(tr,name,sim){if(sim){S.simModel={tr,name};if(ENG!=='model'){showTrace();return;}}else if(!tr)S.simModel=null;
+function loadTrace(tr,name,sim,sv){if(!sv)S.sv=null;if(sim){S.simModel={tr,name};if(ENG!=='model'){showTrace();return;}}else if(!tr)S.simModel=null;
   S.trace=tr;S.traceName=name;S.traceSim=!!sim;S.traceKind=sim||!tr?'model':'file';S.traceStale=false;renderCmp();drawTimeline();}
 
 /* ---------- Monaco ---------- */
@@ -759,7 +765,7 @@ function setMode(m){if(m==='circuit'&&guided())m='diagram';const was=$('#work').
 document.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>setMode(b.dataset.mode)));
 function zoomBy(f){if($('#work').className==='circuit'){if(ED)ED.zoomBy(f);return;}const r=svg.getBoundingClientRect(),cx=r.width/2,cy=r.height/2,k=Math.max(0.2,Math.min(2.5,S.view.k*f));S.view.x=cx-(cx-S.view.x)*k/S.view.k;S.view.y=cy-(cy-S.view.y)*k/S.view.k;S.view.k=k;draw();}
 $('#bZi').addEventListener('click',()=>zoomBy(1.2));$('#bZo').addEventListener('click',()=>zoomBy(1/1.2));$('#bFit').addEventListener('click',()=>{if($('#work').className==='circuit'){if(ED)ED.fit();return;}fitView();draw();});
-$('#bTheme').addEventListener('click',()=>{const t=document.documentElement.dataset.theme==='light'?'dark':'light';document.documentElement.dataset.theme=t;try{localStorage.setItem('rtos-theme',t);}catch(_){}draw();drawTimeline();if(ED)ED.setTheme(t);});
+$('#bTheme').addEventListener('click',()=>{const t=document.documentElement.dataset.theme==='light'?'dark':'light';document.documentElement.dataset.theme=t;try{localStorage.setItem('rtos-theme',t);}catch(_){}draw();if(TV)TV.recolor();if(ED)ED.setTheme(t);});
 $('#bMin').addEventListener('click',()=>setPanel('bottom'));$('#bMax').addEventListener('click',()=>{const on=!$('#center').classList.contains('maxb');if(on&&!PAN.bottom)setPanel('bottom',true);setMax(on);});
 /* Dentro del editor del circuito (shadow DOM) las teclas son suyas, salvo deshacer y rehacer: esos van al historial único de la app.
    Se atrapan en la captura, antes de que lleguen al editor, para que un Ctrl+Z no se aplique dos veces. */
@@ -780,42 +786,38 @@ document.addEventListener('keydown',e=>{const t=e.target,typing=t.closest&&(t.cl
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault();redo();return;}
   if((e.key==='Delete'||e.key==='Backspace')&&S.sel&&!inCirc()&&!document.querySelector('.scrim[style*="flex"]')){e.preventDefault();$('#bDel').click();}});
 svg.addEventListener('dblclick',e=>{const ne=e.target.closest('[data-node]');if(ne)openTask(byId(ne.dataset.node));});
-/* línea de tiempo de la simulación */
-const TLV={t0:0,t1:1};let TLD=null,tlDrag=null;
+/* visor de trazas (visor.js, con la lógica de emulador-traza.js): la simulación del modelo, la corrida real y las grabaciones .SVDat */
 function cssv(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim();}
-function drawTimeline(){const cv=$('#tl');if(!cv||!cv.offsetParent)return;const W=cv.clientWidth||600,dpr=window.devicePixelRatio||1,cx=cv.getContext('2d');
-  const ink=cssv('--ink'),muted=cssv('--muted'),faint=cssv('--faint'),line=cssv('--line');
-  if(!S.trace){cv.style.height='60px';cv.width=W*dpr;cv.height=60*dpr;cx.scale(dpr,dpr);cx.fillStyle=muted;cx.font='12px Inter,system-ui,sans-serif';cx.fillText(S.traceKind==='real'?'Aún no hay una corrida real: pulsa «Simular en el emulador».':'Simula el diseño para ver la línea de tiempo.',16,34);return;}
-  if(!TLD||TLD.tr!==S.trace){TLD={tr:S.trace,d:traceDerive(S.trace,null)};const D=S.trace.meta.duration;TLV.t0=0;TLV.t1=Math.min(D,Math.max(20000,D/4));}
-  const d=TLD.d,rows=d.rows,RH=22,top=24,H=top+rows.length*RH+8,LW=120;
-  cv.style.height=H+'px';cv.width=W*dpr;cv.height=H*dpr;cx.scale(dpr,dpr);
-  const span=TLV.t1-TLV.t0,X=t=>LW+(t-TLV.t0)/span*(W-LW-12);
-  let st=Math.pow(10,Math.floor(Math.log10(span/6)));if(span/st>30)st*=5;else if(span/st>12)st*=2;
-  cx.font='10.5px Inter,system-ui,sans-serif';cx.textAlign='center';
-  for(let t=Math.ceil(TLV.t0/st)*st;t<=TLV.t1;t+=st){const x=X(t);cx.fillStyle=line;cx.fillRect(x,top-4,1,H-top);cx.fillStyle=faint;cx.fillText((t/1000).toFixed(st<1000?2:st<10000?1:0)+' ms',x,14);}
-  cx.textAlign='left';
-  if(!guided()){const real=S.traceKind==='real';cx.font='600 10.5px Inter,system-ui,sans-serif';cx.fillStyle=real?cssv('--accentInk'):faint;cx.fillText(real?'Emulador':S.traceKind==='file'?'Traza abierta':'Modelo',12,14);}   // qué traza se está viendo
-  rows.forEach((ci,r)=>{const c=d.C[ci],y=top+r*RH,mid=y+RH/2;cx.fillStyle=muted;cx.font='11.5px Inter,system-ui,sans-serif';cx.fillText(trunc(c.name,15),12,mid+4);
-    const clip=(s,e)=>[Math.max(LW,X(s)),Math.min(W-12,X(e))];
-    cx.fillStyle=faint;cx.globalAlpha=.35;d.blocked[ci].forEach(([s,e])=>{const [a,b]=clip(s,e);if(b>a)cx.fillRect(a,mid-0.5,b-a,1);});
-    cx.globalAlpha=.30;cx.fillStyle=c.color;d.ready[ci].forEach(([s,e])=>{const [a,b]=clip(s,e);if(b>a)cx.fillRect(a,mid-3,b-a,6);});
-    cx.globalAlpha=1;d.run[ci].forEach(([s,e])=>{const [a,b]=clip(s,e);if(b>a){cx.fillStyle=c.color;cx.fillRect(a,y+4,Math.max(1,b-a),RH-8);}});});
-  cx.fillStyle=ink;cx.globalAlpha=.9;
-  (d.marks||[]).forEach(m=>{const a=X(m.s),b=X(m.e);if(b<LW||a>W)return;cx.fillStyle=cssv('--sim');cx.fillRect(Math.max(LW,a),top-6,Math.max(1,Math.min(W-12,b)-Math.max(LW,a)),2);});
-  cx.globalAlpha=1;
+const TVT=window.EmuladorTraza||null;
+const TV=TVT&&window.RTOSVisor?RTOSVisor.createVisor({T:TVT,esc,
+  emptyText:()=>S.traceKind==='real'?'Aún no hay una corrida real: pulsa «Simular en el emulador».':'Simula el diseño o abre una traza de SystemView para ver la línea de tiempo.',
+  kindLabel:k=>guided()?'':k==='real'?'Emulador':k==='file'?'Traza abierta':'Modelo',
   // cursor de la repetición en el circuito (solo sobre la traza real)
-  if(typeof RP!=="undefined"&&RP.on&&S.traceKind==="real"&&replayData()){const x=X(RP.t);if(x>=LW-1&&x<=W-11){cx.fillStyle=cssv('--accent');cx.fillRect(Math.round(x)-1,top-8,2,H-top+6);cx.beginPath();cx.moveTo(x-5,top-10);cx.lineTo(x+5,top-10);cx.lineTo(x,top-4);cx.closePath();cx.fill();}}}
-const tl=$('#tl');
-tl.addEventListener('wheel',e=>{if(!S.trace)return;e.preventDefault();const r=tl.getBoundingClientRect(),LW=120,f=Math.max(0,Math.min(1,(e.clientX-r.left-LW)/(r.width-LW-12))),span=TLV.t1-TLV.t0,D=S.trace.meta.duration;
-  const ns=Math.max(200,Math.min(D,span*(e.deltaY>0?1.2:1/1.2))),tc=TLV.t0+f*span;TLV.t0=Math.max(0,tc-f*ns);TLV.t1=Math.min(D,TLV.t0+ns);TLV.t0=Math.max(0,TLV.t1-ns);drawTimeline();},{passive:false});
-tl.addEventListener('pointerdown',e=>{if(!S.trace)return;tl.setPointerCapture(e.pointerId);tlDrag={x:e.clientX,t0:TLV.t0,t1:TLV.t1};tl.style.cursor='grabbing';});
-/* un clic sin arrastrar sobre la traza real lleva la repetición del circuito a ese instante */
-tl.addEventListener('pointerup',e=>{if(!tlDrag||Math.abs(e.clientX-tlDrag.x)>3||S.traceKind!=='real'||!replayUseful(replayData()))return;const r=tl.getBoundingClientRect(),LW=120,f=(e.clientX-r.left-LW)/(r.width-LW-12);if(f<0||f>1)return;
-  if(RP.play)replayPlay(false);replaySet(TLV.t0+f*(TLV.t1-TLV.t0));if(!inCirc())toast('Repetición en el circuito: '+(RP.t/1000).toFixed(2)+' ms',{label:'Ver el circuito',fn:()=>setMode('circuit')});});
-tl.addEventListener('pointermove',e=>{if(!tlDrag)return;const r=tl.getBoundingClientRect(),span=tlDrag.t1-tlDrag.t0,D=S.trace.meta.duration;let dt=-(e.clientX-tlDrag.x)/(r.width-132)*span;dt=Math.max(-tlDrag.t0,Math.min(D-tlDrag.t1,dt));TLV.t0=tlDrag.t0+dt;TLV.t1=tlDrag.t1+dt;drawTimeline();});
-tl.addEventListener('pointerup',()=>{tlDrag=null;tl.style.cursor='';});
-tl.addEventListener('dblclick',()=>{if(!S.trace)return;TLV.t0=0;TLV.t1=S.trace.meta.duration;drawTimeline();});
-new ResizeObserver(()=>drawTimeline()).observe($('#tlWrap'));
+  overlay:(cx,X,top,H,LW,W)=>{if(typeof RP==='undefined'||!RP.on||S.traceKind!=='real'||!replayData())return;const x=X(RP.t*1000);if(x<LW-1||x>W-9)return;cx.fillStyle=cssv('--accent');cx.fillRect(Math.round(x)-1,top-2,2,H-top+2);cx.beginPath();cx.moveTo(x-5,top-4);cx.lineTo(x+5,top-4);cx.lineTo(x,top+2);cx.closePath();cx.fill();},
+  /* un clic sin arrastrar sobre la traza real lleva la repetición del circuito a ese instante */
+  onPick:tNs=>{if(S.traceKind!=='real'||!replayUseful(replayData()))return;if(RP.play)replayPlay(false);replaySet(tNs/1000);if(!inCirc())toast('Repetición en el circuito: '+(RP.t/1000).toFixed(2)+' ms',{label:'Ver el circuito',fn:()=>setMode('circuit')});}}):null;
+let TVsrc;
+const svOn=()=>!!(S.sv&&S.trace&&S.trace===S.sv.tr);
+function drawTimeline(){if(!TV)return;const src=svOn()?S.sv:S.trace||null;
+  if(src!==TVsrc){TVsrc=src;TV.load(src,src&&src.rec?S.sv.label:S.trace?(S.traceKind==='real'?'Emulador · ':'')+S.traceName:'',S.traceKind||'model');}else TV.draw();}
+/* Abrir una traza: grabación de SystemView (.SVDat, binaria) o el JSON del visor */
+async function openTraceFile(f){if(!f)return;const name=f.name||'traza';
+  try{if(/\.json$/i.test(name)){let tr;try{tr=JSON.parse(await f.text());}catch(_){tr=null;}if(!tr||!tr.contexts||!tr.events)throw new Error('la traza debe ser el JSON propio del visor');loadTrace(tr,name,false);selectTab('trace');toast('Traza abierta: '+name);return;}
+    if(!TVT)throw new Error('falta emulador-traza.js');
+    const t0=performance.now(),rec=TVT.parseSvdat(new Uint8Array(await f.arrayBuffer())),an=TVT.analyzeRecording(rec);
+    const tasks=S.nodes.filter(n=>n.kind==='task'),tr=RTOS.svRename(TVT.traceFromRecording(rec,an,name),tasks.map(n=>n.name),new Set(tasks.filter(n=>actLabel(n)==='periodic').map(n=>n.name)));
+    S.sv={rec,an,tr,name,label:'SystemView · '+name,ms:performance.now()-t0};loadTrace(tr,name,false,true);selectTab('trace');
+    // una grabación se lee mejor con el panel ampliado (el botón de ampliar lo restaura)
+    if(!$('#center').classList.contains('maxb')){if(!PAN.bottom)setPanel('bottom',true);setMax(true);}
+    const s=an.summary;toast(name+': '+[rec.target.os,rec.target.device].filter(Boolean).join(' · ')+' · '+s.tasks+' tareas · '+s.events.toLocaleString('es')+' eventos · '+(rec.duration/1e9).toFixed(3)+' s');}
+  catch(err){toast('No se pudo abrir '+name+': '+(err&&err.message||err));}}
+$('#bOpenSv').addEventListener('click',()=>$('#fileTrace').click());
+$('#bottom').addEventListener('dragover',e=>{if(!e.dataTransfer||![...e.dataTransfer.types].includes('Files'))return;e.preventDefault();e.dataTransfer.dropEffect='copy';$('#tab-trace').classList.add('drop');});
+$('#bottom').addEventListener('dragleave',e=>{if(!e.relatedTarget||!$('#bottom').contains(e.relatedTarget))$('#tab-trace').classList.remove('drop');});
+$('#bottom').addEventListener('drop',e=>{$('#tab-trace').classList.remove('drop');const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];if(!f)return;e.preventDefault();openTraceFile(f);});
+const trSlug=()=>String(svOn()?S.sv.name.replace(/\.[^.]*$/,''):S.traceName||'traza').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^\w.-]+/g,'-').replace(/^-+|-+$/g,'').slice(0,60)||'traza';
+$('#tvPng').addEventListener('click',async()=>{if(!S.trace||!TV)return toast('Primero simula o abre una traza');const b=await TV.png();if(!b)return;saveFile(trSlug()+'-linea-de-tiempo.png',b,'image/png',()=>toast('Esta vista no permite descargas'));});
+$('#tvCsv').addEventListener('click',()=>{if(!S.trace||!TV)return toast('Primero simula o abre una traza');const c=TV.csv();saveFile(trSlug()+'-eventos.csv',c,'text/csv',()=>showText('Eventos (CSV)',c));});
 
 /* ---------- ruta de aprendizaje: temario, reto activo, pruebas en vivo ---------- */
 const RU=createRuta(RTOS);
@@ -1423,7 +1425,7 @@ $('#bZipEmu').addEventListener('click',()=>{if(!BOARD().emulated){zipZephyrBoard
 $('#bSim').addEventListener('click',()=>runSim(true));$('#bSimTop').addEventListener('click',()=>runSim(true));
 onBoth('click',e=>{if(e.target.closest('[data-open-task]'))openTask(byId(S.sel.id));});
 $('#bCopyTr').addEventListener('click',()=>{if(!S.trace)return toast('Primero simula o abre una traza');$('#dlgImg').style.display='none';$('#dlgText').style.display='';$('#dlgCopy').style.display='';$('#dlgT').textContent='Traza (JSON del visor de trazas)';$('#dlgText').value=JSON.stringify(S.trace);openScrim('#dlg');});
-$('#fileTrace').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const tr=JSON.parse(await f.text());if(!tr.contexts||!tr.events)throw 0;loadTrace(tr,f.name,false);}catch(_){toast('La traza debe ser el JSON propio del visor');}e.target.value='';});
+$('#fileTrace').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';await openTraceFile(f);});
 function selectTab(t){if(!document.querySelector('#bottom [data-tab="'+t+'"]')||(t==='ver'&&guided()))return;document.querySelectorAll('#bottom [role=tab]').forEach(x=>x.setAttribute('aria-selected',x.dataset.tab===t));document.querySelectorAll('#bottom .tabpane').forEach(p=>p.classList.toggle('active',p.id==='tab-'+t));if($('#bottom').classList.contains('min'))$('#bMin').click();if(t==='trace')requestAnimationFrame(drawTimeline);if(t==='ver')renderVersions();}
 document.querySelectorAll('#bottom [role=tab]').forEach(b=>b.addEventListener('click',()=>selectTab(b.dataset.tab)));
 const ro=new ResizeObserver(()=>{if(!A)return;if(fitView.last===JSON.stringify(S.view))fitView();draw();});ro.observe($('#stage'));
@@ -1650,7 +1652,7 @@ function replayPlay(on){const R=replayData();if(!R){RP.play=false;return;}RP.pla
     RP.raf=requestAnimationFrame(step);}
   replayUi();}
 /* la ventana de la línea de tiempo sigue al cursor */
-function replayFollow(){if(S.traceKind!=='real'||!S.trace)return;const span=TLV.t1-TLV.t0,D=S.trace.meta.duration;if(RP.t<TLV.t0||RP.t>TLV.t1){TLV.t0=Math.max(0,Math.min(D-span,RP.t-span*0.1));TLV.t1=TLV.t0+span;}}
+function replayFollow(){if(S.traceKind!=='real'||!S.trace||!TV)return;const v=TV.getView(),span=v.t1-v.t0,t=RP.t*1000;if(t<v.t0||t>v.t1)TV.setView(t-span*0.1,t-span*0.1+span);}
 function replayStop(){RP.play=false;RP.on=false;cancelAnimationFrame(RP.raf);if(ED){ED.resetStates();ED.setLocked(null);}circToolState();replayUi();drawTimeline();}
 $('#replayBar').addEventListener('click',e=>{const b=e.target.closest('[data-rp]');if(!b)return;if(b.dataset.rp==='play')replayPlay(!RP.play);else if(b.dataset.rp==='close'){replayStop();RP.t=0;replayUi();}});
 $('#replayBar').addEventListener('input',e=>{if(e.target.type==='range'){if(RP.play)replayPlay(false);replaySet(+e.target.value);}});

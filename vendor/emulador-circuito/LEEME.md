@@ -6,9 +6,14 @@ Estos archivos salen del repositorio del emulador (`embedded_sim`) y **no se edi
 |---|---|---|
 | `emulador-circuito.js` | El editor de circuitos del emulador como paquete embebible (global `EmuladorCircuito`) | Solo al abrir la vista **Circuito** por primera vez |
 | `emulador-circuito-logica.js` | La lógica pura sin DOM (UMD, global `EmuladorCircuitoLogica`): catálogo, redes y `derivePinMap` | Al arrancar (≈ 105 KB): el mapa de pines alimenta los problemas aunque la vista no esté abierta; también lo usan las pruebas en Node |
-| `version.json` | Versión, commit, fecha y `sha256` de los dos archivos | — |
+| `emulador-traza.js` | Grabaciones de SEGGER SystemView (.SVDat) y su análisis, sin DOM (UMD, global `EmuladorTraza`): lo usa el visor de trazas (`src/visor.js`) para las tres fuentes | Al arrancar (≈ 50 KB); también en las pruebas en Node |
+| `version.json` | Versión, commit, fecha y `sha256` de los tres archivos | — |
 
-Versión incluida: **0.1.0+5645942** (ver `version.json`), de la rama `nordic-visual` del emulador, que sale de
+Versión incluida: **0.1.0+b419841** (ver `version.json`), de la rama `svdat-visor` del emulador: el commit 5645942 más la traza de
+SystemView (`frontend/src/sysview/`, `emulador-traza.js`) todavía sin confirmar. Los dos archivos del circuito no cambian de contenido, solo
+la versión que llevan dentro. Al confirmar allá, reconstruir y volver a copiar (sección «Actualizar»).
+
+Antes: de la rama `nordic-visual` del emulador, que sale de
 `circuito-embebible` (PR #2) con los cambios de las placas del nRF54L15 todavía sin confirmar: por eso termina en `.dirty`.
 Al confirmarlos allá, reconstruir y volver a copiar (sección «Actualizar») para que la versión nombre su commit.
 
@@ -33,10 +38,10 @@ El emulador sigue corriendo solo la Raspberry Pi Pico: con las placas Nordic, RT
 
 ```bash
 cd ../embedded_sim/frontend && npm install && npm run build:embed   # en un árbol limpio: la versión no debe terminar en .dirty
-cp ../embed/dist/emulador-circuito.js ../embed/dist/emulador-circuito-logica.js ../embed/dist/version.json \
+cp ../embed/dist/emulador-circuito.js ../embed/dist/emulador-circuito-logica.js ../embed/dist/emulador-traza.js ../embed/dist/version.json \
    ../../rtos-lab/vendor/emulador-circuito/
 cd ../../rtos-lab && npm test && npm run build                       # y node /ruta/a/audit/k1.js
 ```
 
 Lee los cambios de `docs/circuito-embebible.md` antes de actualizar: mientras la versión sea `0.x`, un cambio
-incompatible sube el segundo número. `scripts/build.js` copia los dos archivos a `dist/`.
+incompatible sube el segundo número. `scripts/build.js` copia los tres archivos a `dist/`.

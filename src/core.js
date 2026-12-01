@@ -286,6 +286,27 @@ function measure(tr){
   function endJob(s,t){s.ended=true;if(s.ex<=0){s.rel.pop();return;}s.jobs++;s.resp.push(t-s.start);s.exec.push(s.ex);}
   return out;
 }
+/* Nombres de una grabación de SystemView frente a los bloques del diseño: el mismo nombre, sin mayúsculas, o sin los prefijos y
+   sufijos de costumbre (h_sensor, tid_sensor, sensor_task, TaskSensor) → «sensor». Devuelve {nombre de la traza: nombre del diseño}. */
+const svKey=n=>String(n).toLowerCase().replace(/^(h|tid|t|th|thread|task|tarea|hilo)_+/,'').replace(/_+(task|thread|tarea|hilo|thd)$/,'').replace(/^task(?=[a-z])/,'').replace(/[\s_-]+/g,'');
+function svNameMap(design,trace){const out={},used=new Set(),D=design.map(n=>({n,lo:String(n).toLowerCase(),k:svKey(n)}));
+  [x=>d=>d.n===x,x=>d=>d.lo===String(x).toLowerCase(),x=>d=>d.k&&d.k===svKey(x)].forEach(rule=>trace.forEach(t=>{if(out[t]!==undefined)return;const d=D.find(rule(t));if(d&&!used.has(d.n)){out[t]=d.n;used.add(d.n);}}));
+  return out;}
+/* La traza con los nombres del diseño donde coinciden (para «Medido contra calculado»); el nombre original queda en `sv`.
+   `periodic` son los nombres de las tareas periódicas del diseño: en ellas un trabajo va de un retardo al siguiente, y una espera
+   en medio (un semáforo usado como candado, una cola llena) cuenta dentro del trabajo, como el bloqueo B del análisis. */
+function svRename(tr,design,periodic){const m=svNameMap(design,tr.contexts.filter(c=>c.type==='task').map(c=>c.name));
+  const contexts=tr.contexts.map(c=>m[c.name]!==undefined&&m[c.name]!==c.name?Object.assign({},c,{name:m[c.name],sv:c.name}):c);
+  const per=new Set(contexts.filter(c=>c.type==='task'&&periodic&&periodic.has(c.name)).map(c=>c.id));
+  let events=tr.events;
+  if(per.size){const out=[],open={},del={};
+    for(const e of tr.events){if(!per.has(e.ctx)){out.push(e);continue;}
+      if(e.type==='ACT'||e.type==='JOB')continue;
+      if(e.type==='DELAY'){if(open[e.ctx]){out.push({t:e.t,type:'JOB',ctx:e.ctx,detail:'fin de trabajo'});open[e.ctx]=false;}del[e.ctx]=true;}
+      else if((e.type==='READY'||e.type==='RUN')&&!open[e.ctx]&&del[e.ctx]!==false){out.push({t:e.t,type:'ACT',ctx:e.ctx,detail:'periodo',rel:e.t});open[e.ctx]=true;del[e.ctx]=false;}
+      out.push(e);}
+    events=out;}
+  return Object.assign({},tr,{contexts,events,meta:Object.assign({},tr.meta,{svMatched:Object.keys(m).length})});}
 const stat=a=>a.length?{min:Math.min(...a),max:Math.max(...a),avg:a.reduce((x,y)=>x+y,0)/a.length}:null;
 
 
@@ -1591,6 +1612,6 @@ function lineDiff(a,b){const A=String(a==null?'':a).split('\n'),B=String(b==null
   while(i<n)lines.push({t:'-',s:X[i++]});while(j<m)lines.push({t:'+',s:Y[j++]});A.slice(ea).forEach(x=>lines.push({t:' ',s:x}));
   return {lines,added:lines.filter(l=>l.t==='+').length,removed:lines.filter(l=>l.t==='-').length};}
 
-const RTOS={BOARDS,boardOf,HW,hwType,hwVal,hwSummary,isrEvent,lintC,zipStore,fmt,lb,TYPE,GROUP,GLYPH,traceDerive,traceAnalyze,KIND,PRIOC,r2,fms,SRC,OBJ,EK,edgeKind,whyNot,CFG0,TPL,clone,DEF,cid,SAMPLE,SAMPLE2,mulberry32,measure,stat,createCore,designSig,designDiff,diffMarks,designMetrics,designState,designFiles,lineDiff,EMU,emuladorTrace,emuladorCompare,designEmulador,useCircuit,circuitCanon,circuitDiff,circuitIssues};
+const RTOS={svNameMap,svRename,BOARDS,boardOf,HW,hwType,hwVal,hwSummary,isrEvent,lintC,zipStore,fmt,lb,TYPE,GROUP,GLYPH,traceDerive,traceAnalyze,KIND,PRIOC,r2,fms,SRC,OBJ,EK,edgeKind,whyNot,CFG0,TPL,clone,DEF,cid,SAMPLE,SAMPLE2,mulberry32,measure,stat,createCore,designSig,designDiff,diffMarks,designMetrics,designState,designFiles,lineDiff,EMU,emuladorTrace,emuladorCompare,designEmulador,useCircuit,circuitCanon,circuitDiff,circuitIssues};
 if(typeof module==='object'&&module.exports)module.exports=RTOS;else root.RTOS=RTOS;
 })(typeof globalThis!=='undefined'?globalThis:this);

@@ -69,6 +69,17 @@ Al terminar la corrida, la vista Circuito muestra la barra **Repetición de la c
 
 Las piezas del circuito vienen de `vendor/emulador-circuito/` (ver su `LEEME.md` para actualizarlas); la lógica del mapa de pines (`emulador-circuito-logica.js`, ≈ 54 KB) se carga al arrancar porque alimenta los problemas aunque la vista no esté abierta. Lo que RTOS Lab cruza con el diseño está en `src/circuito.js`.
 
+## Visor de trazas (estilo SystemView)
+
+La pestaña **Simulación** tiene un solo visor para las tres fuentes: la simulación del **modelo**, la corrida **real** en el emulador y las grabaciones de **SEGGER SystemView** (`.SVDat`) que se abren con **Abrir traza SystemView…** o soltando el archivo en el panel (también acepta el JSON del visor). Lee grabaciones de FreeRTOS en ESP32 (ESP-IDF, por UART desde Wokwi o QEMU), de FreeRTOS V11 y de Zephyr, con los nombres de la API y sus parámetros. El botón de ampliar el panel lo deja a toda la altura.
+
+- **Línea de tiempo**: una fila por contexto (tareas por prioridad, Idle, planificador y las interrupciones que ocurren; **Mostrar todas las interrupciones** agrega las que solo nombra la descripción del sistema). Sólida: corre; rayada: lista; línea fina: bloqueada; marcas para las llamadas, los mensajes y los cambios de estado. Rueda: zoom (o la barra y **Ajustar**); arrastrar: desplazar; Mayús + arrastrar: medir Δt; clic: cursor (y el evento más cercano en la lista). Se dibuja en un canvas solo lo visible: 150 000 eventos se dibujan en menos de 10 ms. **PNG** guarda la vista.
+- **Eventos**: lista virtualizada con #, Tiempo (s, con los nanosegundos), Contexto, Evento, Recurso y Detalle; filtros por contexto y por tipo, búsqueda, y **CSV** con el filtro aplicado. Un clic lleva el cursor de la línea de tiempo a ese evento.
+- **Contextos**: activaciones, veces que corre, tiempo total, mínimo, máximo y promedio por activación, CPU, latencia y pila; y, del contexto elegido, el tiempo lista sin la CPU según quién la tenía (tareas, interrupciones, planificador, timers) y el tiempo sin estar lista (retardo, suspendida o en espera).
+- **Carga de CPU** en la ventana de la línea de tiempo (por contexto o total), **Terminal** con los mensajes del firmware y **Sistema** (objetivo, grabación, análisis, tareas, interrupciones, timers y marcas).
+
+Con una grabación abierta, **Medido contra calculado** compara las tareas que se llaman como un bloque del diseño (también sin mayúsculas o sin prefijos como `h_` o `tid_`); si ninguna coincide, se ve la traza sola. La lógica (decodificar el `.SVDat`, estados, estadísticas) es del emulador: `vendor/emulador-circuito/emulador-traza.js`.
+
 ## Simulación real con el emulador
 
 El **emulador** es un simulador aparte (un servidor con un API) que compila firmware real con pico-sdk y FreeRTOS y lo ejecuta en un **Raspberry Pi Pico emulado**, sin navegador, devolviendo la traza del RTOS. RTOS Lab lo usa para responder una pregunta: ¿el firmware real se comporta como dice el análisis?
@@ -142,7 +153,8 @@ El indicador de la cabecera dice **sin configurar**, **conectado** o **sin conex
 | --- | --- |
 | `src/core.js` | Núcleo sin interfaz: modelo, reglas de conexión, análisis, simulador, generadores de código y de archivos de configuración, linter de C, parser e importador, ordenamiento del diagrama; para el emulador, el generador del proyecto del Pico, la conversión de la traza real y la comparación de lo medido con lo calculado; firma y diferencias del circuito |
 | `src/circuito.js` | El circuito del proyecto sin interfaz: mapa de pines (con la lógica del emulador), enlaces de bloques a pines y buses, problemas del circuito y sus arreglos, circuito inicial, pines de la corrida real y repetición de una corrida |
-| `vendor/emulador-circuito/` | El editor de circuitos y la lógica del mapa de pines del emulador, con versión fija (archivos de terceros, no se editan) |
+| `src/visor.js` | El visor de trazas: línea de tiempo en canvas, lista de eventos virtualizada, contextos, carga de CPU, terminal y sistema |
+| `vendor/emulador-circuito/` | El editor de circuitos, la lógica del mapa de pines y la traza de SystemView del emulador, con versión fija (archivos de terceros, no se editan) |
 | `src/emulador.js` | Cliente del API del emulador: configuración, estado del servidor, proyecto libre, compilación, corrida y cancelación, con mensajes de error en claro |
 | `src/ruta.js` | Niveles, pasos y retos de la Ruta, con sus pruebas y soluciones de referencia |
 | `src/store.js` | Proyectos (con su modo y, en los guiados, su progreso de la Ruta) y versiones: almacén sobre IndexedDB con respaldo en memoria |
