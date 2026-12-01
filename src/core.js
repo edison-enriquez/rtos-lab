@@ -41,6 +41,19 @@ function whyNot(a,b){
 
 /* ---------- plantillas ---------- */
 const CFG0={tick:1,maxSys:5,crit:0.05,rtos:'freertos'};
+/* Placas de un proyecto (cfg.board; sin el campo, la Pico: así los diseños de siempre conservan su firma).
+   Las placas Nordic son solo visuales en el emulador: su circuito, su mapa de pines y su código Zephyr (con el overlay del
+   circuito), sin corrida real. zephyr: el «board target» de west build; core: el núcleo para el aviso del port de FreeRTOS. */
+const BOARDS={pico:{id:'pico',label:'Raspberry Pi Pico',short:'Pico',mcu:'RP2040',type:'wokwi-pi-pico',emulated:true},
+  nrf52840dk:{id:'nrf52840dk',label:'Nordic nRF52840 DK',short:'nRF52840 DK',mcu:'nRF52840',type:'board-nrf52840dk',emulated:false,zephyr:'nrf52840dk/nrf52840',
+    why:'La emulación del nRF52840 todavía no está disponible',core:'Cortex-M4F',port:'nRF5 SDK o nrfx',art:'El'},
+  nrf54l15_connectkit:{id:'nrf54l15_connectkit',label:'MakerDiary nRF54L15 Connect Kit',short:'nRF54L15 Connect Kit',mcu:'nRF54L15',type:'board-nrf54l15-connectkit',emulated:false,
+    zephyr:'nrf54l15_connectkit/nrf54l15/cpuapp',why:'La emulación del nRF54L15 todavía no está disponible',core:'Cortex-M33',port:'nrfx',art:'El',
+    bsp:'La placa no está en Zephyr upstream: hace falta el BSP de MakerDiary (github.com/makerdiary/nrf54l15-connectkit) en el workspace de west.'},
+  xiao_nrf54l15:{id:'xiao_nrf54l15',label:'Seeed Studio XIAO nRF54L15',short:'XIAO nRF54L15',mcu:'nRF54L15',type:'board-xiao-nrf54l15',emulated:false,
+    zephyr:'xiao_nrf54l15/nrf54l15/cpuapp',why:'La emulación del nRF54L15 todavía no está disponible',core:'Cortex-M33',port:'nrfx',art:'La'}};
+const BOARD_TYPES=new Set(Object.values(BOARDS).map(b=>b.type));
+const boardOf=cfg=>BOARDS[cfg&&cfg.board]||BOARDS.pico;
 const TPL={
  inv:{cfg:CFG0,nodes:[
   {id:'n1',kind:'isr',name:'GPIO2',x:40,y:60,p:{T:41,J:30,C:0.02,nvic:6,yield:true,E:25}},
@@ -476,6 +489,9 @@ const kindOf=e=>{const a=byId(e.from),b=byId(e.to);return a&&b?edgeKind(a,b):nul
 const outs=(n,k)=>S.edges.filter(e=>e.from===n.id&&kindOf(e)===k).map(e=>({e,n:byId(e.to)}));
 const ins=(n,k)=>S.edges.filter(e=>e.to===n.id&&(k?kindOf(e)===k:EK[kindOf(e)]&&EK[kindOf(e)].act)).map(e=>({e,n:byId(e.from)}));
 const ZEP=()=>S.cfg&&S.cfg.rtos==='zephyr';
+const BRD=()=>boardOf(S.cfg);
+/* Zephyr en el nRF52840 DK: lo que el circuito pide del devicetree (overlay, prj.conf y enlaces a alias), o null */
+const DKDT=()=>{const b=BRD();if(!b.zephyr||!CIRC||!CIRC.has()||!CIRC.zephyrDT)return null;try{return CIRC.zephyrDT({nodes:S.nodes,edges:S.edges,cfg:S.cfg,circuit:S.circuit},CIRC.pinMap(S.circuit,b.id));}catch(_){return null;}};
 // ISR del tick del RTOS: no se conecta a nada; su efecto es implícito (despierta periódicas y timers)
 const isTick=n=>!!n&&n.kind==='isr'&&(n.p.tick===true||(n.p.tick!==false&&/tick/i.test(n.name||'')));
 const trig=n=>(+n.p.trigger||1);
@@ -789,7 +805,9 @@ function simulateDesign(opt){
 
 function genFreeRTOS(){
   const T=S.nodes.filter(n=>n.kind==='task'&&!n.p.daemon).sort((a,b)=>b.p.prio-a.p.prio),I=S.nodes.filter(n=>n.kind==='isr'),O=k=>S.nodes.filter(n=>n.kind===k);
-  const o=['/* Generado desde el diagrama de diseño. Completa la lógica marcada con TODO. */','#include "FreeRTOS.h"','#include "task.h"','#include "queue.h"','#include "semphr.h"'];
+  const o=['/* Generado desde el diagrama de diseño. Completa la lógica marcada con TODO. */'];
+  {const b=BRD();if(b.zephyr)o.push('/* Placa: '+b.label+'. Este es el código FreeRTOS del diseño; el port de la placa ('+(b.port||'nrfx')+': reloj, GPIO,',' * interrupciones, FreeRTOSConfig del '+(b.core||'Cortex-M')+') queda fuera de este proyecto. Con Zephyr, RTOS Lab genera el proyecto completo',' * para '+b.zephyr+', con el overlay del circuito. */');}
+  o.push('#include "FreeRTOS.h"','#include "task.h"','#include "queue.h"','#include "semphr.h"');
   if(O('evgroup').length)o.push('#include "event_groups.h"');if(O('sbuf').length)o.push('#include "stream_buffer.h"','#include "message_buffer.h"');if(O('timer').length)o.push('#include "timers.h"');
   o.push('');const d=daemon();
   if(d)o.push('/* FreeRTOSConfig.h: configUSE_TIMERS 1, configTIMER_TASK_PRIORITY '+d.p.prio+(O('evgroup').length?', INCLUDE_xTimerPendFunctionCall 1':'')+' */','');
@@ -865,10 +883,21 @@ function genZephyr(){
   const nsem=t=>'notif_'+cid(t.name),isCount=t=>ins(t).some(x=>kindOf(x.e)==='notify'&&x.e.mode==='count');
   const lockFn=(m,take)=>m&&m.p.type==='mutex'?(take?'k_mutex_lock(&'+cid(m.name)+', K_FOREVER);':'k_mutex_unlock(&'+cid(m.name)+');'):(take?'k_sem_take(&'+cid(m?m.name:'x')+', K_FOREVER);':'k_sem_give(&'+cid(m?m.name:'x')+');');
   const tstart=t=>'k_timer_start(&'+cid(t.name)+', K_MSEC('+t.p.T+'), '+(t.p.auto?'K_MSEC('+t.p.T+')':'K_NO_WAIT')+');';
-  const o=['/* Generado desde el diagrama de diseño · Zephyr RTOS (≥ 4.1). Completa la lógica marcada con TODO. */','#include <zephyr/kernel.h>','#include <zephyr/irq.h>','#include <zephyr/sys/printk.h>',''];
+  const DT=DKDT(),BD=DT?DT.bind:{},gpioIn=i=>BD[i.id]&&BD[i.id].kind==='input'&&BD[i.id].spec,gpioOut=t=>BD[t.id]&&BD[t.id].kind==='output'&&BD[t.id].spec;
+  const o=['/* Generado desde el diagrama de diseño · Zephyr RTOS (≥ 4.1). Completa la lógica marcada con TODO. */'];
+  if(DT)o.push('/* Placa: '+DT.label+' · west build -b '+DT.board+(DT.overlay?' (con app.overlay: el circuito cambia el devicetree)':'')+' */');
+  o.push('#include <zephyr/kernel.h>','#include <zephyr/irq.h>','#include <zephyr/sys/printk.h>');
+  if(DT&&(I.some(gpioIn)||T.some(gpioOut)))o.push('#include <zephyr/drivers/gpio.h>');
+  if(DT&&Object.values(BD).some(b=>b.kind==='i2c'))o.push('#include <zephyr/device.h>');
+  o.push('');
   const conf=['CONFIG_MULTITHREADING=y'];if(O('evgroup').length)conf.push('CONFIG_EVENTS=y');if(I.some(i=>i.p.zli))conf.push('CONFIG_ZERO_LATENCY_IRQS=y');
   o.push('/* prj.conf: '+conf.join(' · ')+' */','/* Prioridades: en Zephyr un número MENOR es más urgente. Prioridad p del diagrama → K_PRIO_PREEMPT('+Pmax+' − p). */','/* Zephyr re-planifica al salir de cada ISR: no existe portYIELD_FROM_ISR. Los callbacks de k_timer corren en contexto de ISR. */','');
-  I.forEach((i,ix)=>o.push('#ifndef '+cid(i.name)+'_IRQn','#define '+cid(i.name)+'_IRQn '+ix+'   /* TODO: número de IRQ del SoC (devicetree) */','#endif'));if(I.length)o.push('');
+  I.forEach((i,ix)=>{if(!gpioIn(i))o.push('#ifndef '+cid(i.name)+'_IRQn','#define '+cid(i.name)+'_IRQn '+ix+'   /* TODO: número de IRQ del SoC (devicetree) */','#endif');});if(I.some(i=>!gpioIn(i)))o.push('');
+  if(DT){/* pines del circuito por su alias del devicetree (los de la placa: sw0–sw3, led0–led3; los externos, del overlay) */
+    let any=false;I.filter(gpioIn).forEach(i=>{const b=BD[i.id];o.push('static const struct gpio_dt_spec '+cid(i.name)+'_pin = GPIO_DT_SPEC_GET('+b.spec+', gpios);   /* '+b.part+' · '+b.pin+(b.onboard?' (de la placa)':'')+' */','static struct gpio_callback '+cid(i.name)+'_cb;');any=true;});
+    T.filter(gpioOut).forEach(t=>{const b=BD[t.id];o.push('static const struct gpio_dt_spec '+cid(t.name)+'_led = GPIO_DT_SPEC_GET('+b.spec+', gpios);   /* '+b.part+' · '+b.pin+(b.onboard?' (de la placa'+(b.activeLevel==='high'?', activo en alto':', activo en bajo')+')':'')+' */');any=true;});
+    S.nodes.filter(n=>n.kind==='periph'&&BD[n.id]&&BD[n.id].kind==='i2c').forEach(n=>{const b=BD[n.id];o.push('static const struct device *const '+cid(n.name)+'_dev = DEVICE_DT_GET(DT_NODELABEL('+(b.node||b.bus)+'));   /* '+(b.part?b.part+(b.addr?' en '+b.addr:'')+' · ':'')+b.bus+' */');any=true;});
+    if(any)o.push('');}
   O('queue').forEach(q=>o.push('K_MSGQ_DEFINE('+cid(q.name)+', '+q.p.size+', '+q.p.len+', 4);   /* '+q.p.len+' × '+q.p.size+' B */'));
   O('sem').forEach(x=>o.push('K_SEM_DEFINE('+cid(x.name)+', 0, '+(x.p.type==='counting'?x.p.max:1)+');   /* señal '+(x.p.type==='counting'?'contador, máx '+x.p.max:'binaria')+' */'));
   O('mutex').forEach(m=>o.push(m.p.type==='mutex'?'K_MUTEX_DEFINE('+cid(m.name)+');   /* con herencia de prioridad; recursivo */':'K_SEM_DEFINE('+cid(m.name)+', 1, 1);   /* candado con k_sem: SIN herencia, riesgo de inversión */'));
@@ -878,7 +907,8 @@ function genZephyr(){
   if(O('timer').length){o.push('');O('timer').forEach(t=>o.push('static void '+cid(t.name)+'_expiry(struct k_timer *timer);','K_TIMER_DEFINE('+cid(t.name)+', '+cid(t.name)+'_expiry, NULL);'));}
   o.push('');
   O('timer').forEach(t=>{o.push('static void '+cid(t.name)+'_expiry(struct k_timer *timer)   /* contexto de ISR: no bloquear */','{','    ARG_UNUSED(timer);');outs(t,'callback').forEach(x=>o.push('    k_sem_give(&'+nsem(x.n)+');'));o.push('}','');});
-  I.forEach(i=>{o.push('static void '+cid(i.name)+'_isr(const void *arg)   /* prioridad IRQ '+i.p.nvic+' · WCET ≤ '+fms(+i.p.C)+(i.p.zli?' · latencia cero':'')+' */','{','    ARG_UNUSED(arg);','    /* TODO: limpiar la bandera de la interrupción'+(isrEvent(i)?' ('+isrEvent(i).type.label.split(' (')[0]+': '+isrEvent(i).ev.label+')':'')+' */');
+  I.forEach(i=>{if(gpioIn(i)){const b=BD[i.id];o.push('static void '+cid(i.name)+'_isr(const struct device *dev, struct gpio_callback *cb, uint32_t pins)   /* '+b.part+' · '+b.pin+' · flanco '+(b.activeLevel==='low'?'de bajada':'de subida')+' · WCET ≤ '+fms(+i.p.C)+' */','{','    ARG_UNUSED(dev); ARG_UNUSED(cb); ARG_UNUSED(pins);');}
+    else o.push('static void '+cid(i.name)+'_isr(const void *arg)   /* prioridad IRQ '+i.p.nvic+' · WCET ≤ '+fms(+i.p.C)+(i.p.zli?' · latencia cero':'')+' */','{','    ARG_UNUSED(arg);','    /* TODO: limpiar la bandera de la interrupción'+(isrEvent(i)?' ('+isrEvent(i).type.label.split(' (')[0]+': '+isrEvent(i).ev.label+')':'')+' */');
     if(i.p.zli&&S.edges.some(e=>e.from===i.id&&kindOf(e)!=='use'))o.push('    #error "Una IRQ de latencia cero no puede llamar al kernel"');
     outs(i,'notify').forEach(x=>o.push('    k_sem_give(&'+nsem(x.n)+');'));
     outs(i,'send').forEach(x=>o.push('    { uint8_t dato['+(+x.n.p.size||1)+'] = {0}; /* TODO: llenar */ (void)k_msgq_put(&'+cid(x.n.name)+', dato, K_NO_WAIT); }   /* llena: el dato se pierde */'));
@@ -906,6 +936,7 @@ function genZephyr(){
       if(k==='read'){const tr=trig(x.n)*(+x.n.p.chunk||1);o.push('        uint8_t buf['+(x.n.p.size||64)+'];','        /* con K_FOREVER, k_pipe_read espera TODOS los bytes pedidos: pedir '+tr+' B es el nivel de disparo */','        int n = k_pipe_read(&'+nm+', buf, '+tr+', K_FOREVER);','        if (n > 0) { int m = k_pipe_read(&'+nm+', buf + n, sizeof buf - n, K_NO_WAIT); if (m > 0) n += m; }   /* lo que ya llegó */','        (void)n;');}
       const allN=src.every(y=>['notify','callback'].includes(kindOf(y.e)));if(src.length>1&&allN)o.push('        /* activada por '+src.map(y=>y.n.name).join(', ')+': todas dan el mismo k_sem */');
       if(src.length>1&&!allN)o.push('        /* TODO: esta tarea tiene '+src.length+' fuentes de activación; combínalas con k_poll o un k_event */');}
+    if(gpioOut(t))o.push('        gpio_pin_set_dt(&'+cid(t.name)+'_led, 1);   /* '+BD[t.id].part+' encendido mientras trabaja */');
     let dep=0;const ind=()=>'        '+'    '.repeat(dep);
     stepsOf(t).slice(1).forEach(st=>{
       if(st.k==='run')o.push(ind()+'/* TODO: trabajo, ≤ '+fms(+st.C||0)+' */');
@@ -919,10 +950,14 @@ function genZephyr(){
         if(k==='write')o.push(ind()+'{ uint8_t b['+(+n2.p.chunk||1)+'] = {0}; k_pipe_write(&'+nm+', b, sizeof b, K_FOREVER); }');
         if(k==='start')o.push(ind()+tstart(n2));
         if(k==='notify')o.push(ind()+'k_sem_give(&'+nsem(n2)+');');}});
+    if(gpioOut(t))o.push('        gpio_pin_set_dt(&'+cid(t.name)+'_led, 0);');
     o.push('    }','}','');});
   T.forEach(t=>o.push('K_THREAD_DEFINE(tid_'+cid(t.name)+', '+Math.max(1024,(+t.p.stack||256)*4)+', '+cid(t.name)+', NULL, NULL, NULL, K_PRIO_PREEMPT('+zp(t)+'), 0, 0);'));
   o.push('','int main(void)','{','    /* TODO: inicializar periféricos (drivers del devicetree) */');
-  I.forEach(i=>o.push('    IRQ_CONNECT('+cid(i.name)+'_IRQn, '+i.p.nvic+', '+cid(i.name)+'_isr, NULL, '+(i.p.zli?'IRQ_ZERO_LATENCY':'0')+');','    irq_enable('+cid(i.name)+'_IRQn);'));
+  T.filter(gpioOut).forEach(t=>o.push('    gpio_pin_configure_dt(&'+cid(t.name)+'_led, GPIO_OUTPUT_INACTIVE);'));
+  S.nodes.filter(n=>n.kind==='periph'&&BD[n.id]&&BD[n.id].kind==='i2c').forEach(n=>o.push('    if (!device_is_ready('+cid(n.name)+'_dev)) {','        printk("'+cid(n.name)+': el dispositivo I2C no está listo\\n");','    }'));
+  I.forEach(i=>{if(gpioIn(i)){const nm=cid(i.name);o.push('    gpio_pin_configure_dt(&'+nm+'_pin, GPIO_INPUT);   /* el pull sale del devicetree */','    gpio_pin_interrupt_configure_dt(&'+nm+'_pin, GPIO_INT_EDGE_TO_ACTIVE);','    gpio_init_callback(&'+nm+'_cb, '+nm+'_isr, BIT('+nm+'_pin.pin));','    gpio_add_callback('+nm+'_pin.port, &'+nm+'_cb);');}
+    else o.push('    IRQ_CONNECT('+cid(i.name)+'_IRQn, '+i.p.nvic+', '+cid(i.name)+'_isr, NULL, '+(i.p.zli?'IRQ_ZERO_LATENCY':'0')+');','    irq_enable('+cid(i.name)+'_IRQn);');});
   O('timer').filter(t=>t.p.auto).forEach(t=>o.push('    '+tstart(t)));
   o.push('    return 0;   /* los hilos K_THREAD_DEFINE ya están corriendo */','}');
   return o.join('\n');
@@ -1148,16 +1183,20 @@ function genZephyrConf(){
   if(Pmax+1>15)o.push('CONFIG_NUM_PREEMPT_PRIORITIES='+(Pmax+1));
   if(O('evgroup').length)o.push('','# k_event: '+O('evgroup').map(g=>g.name).join(', '),'CONFIG_EVENTS=y');
   if(I.some(i=>i.p.zli))o.push('','# Interrupciones de latencia cero: '+I.filter(i=>i.p.zli).map(i=>i.name).join(', '),'CONFIG_ZERO_LATENCY_IRQS=y');
+  const DT=DKDT();if(DT&&DT.conf.length)o.push('','# '+DT.label+': lo que usa el circuito',...DT.conf);
   o.push('','# Depuración: nombres de hilo, uso de pila y aserciones','CONFIG_THREAD_NAME=y','CONFIG_THREAD_STACK_INFO=y','CONFIG_ASSERT=y','CONFIG_PRINTK=y','');
   return o.join('\n');}
 function genZephyrCMake(name){
   const I=S.nodes.filter(n=>n.kind==='isr'&&!isTick(n));
-  const o=['# CMakeLists.txt · generado desde el diseño','cmake_minimum_required(VERSION 3.20.0)','find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})','project('+(cid(name||'firmware')||'firmware')+')','','target_sources(app PRIVATE src/main.c)'];
-  if(I.length)o.push('','# Números de IRQ: tómalos del devicetree de tu placa o defínelos aquí.','# target_compile_definitions(app PRIVATE '+I.map((i,ix)=>cid(i.name)+'_IRQn='+ix).join(' ')+')');
+  const o=['# CMakeLists.txt · generado desde el diseño'],DT=DKDT(),gI=DT?I.filter(i=>!(DT.bind[i.id]&&DT.bind[i.id].kind==='input')):I;
+  if(DT){o.push('# Placa: '+DT.label+'. Compilar y grabar:','#   west build -b '+DT.board+' .','#   west flash');if(BRD().bsp)o.push('# '+BRD().bsp);if(DT.overlay)o.push('# app.overlay (junto a este archivo) se aplica solo: lleva lo que el circuito cambia del devicetree.');}
+  o.push('cmake_minimum_required(VERSION 3.20.0)','find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})','project('+(cid(name||'firmware')||'firmware')+')','','target_sources(app PRIVATE src/main.c)');
+  if(gI.length)o.push('','# Números de IRQ: tómalos del devicetree de tu placa o defínelos aquí.','# target_compile_definitions(app PRIVATE '+gI.map((i,ix)=>cid(i.name)+'_IRQn='+ix).join(' ')+')');
   o.push('');return o.join('\n');}
 /* Todos los archivos que hacen falta para compilar el diseño */
 function genProject(name){
-  if(ZEP())return [{name:'src/main.c',lang:'cpp',text:genZephyr()},{name:'prj.conf',lang:'plaintext',text:genZephyrConf()},{name:'CMakeLists.txt',lang:'plaintext',text:genZephyrCMake(name)}];
+  if(ZEP()){const f=[{name:'src/main.c',lang:'cpp',text:genZephyr()},{name:'prj.conf',lang:'plaintext',text:genZephyrConf()},{name:'CMakeLists.txt',lang:'plaintext',text:genZephyrCMake(name)}],DT=DKDT();
+    if(DT&&DT.overlay)f.push({name:'app.overlay',lang:'plaintext',text:DT.overlay});return f;}
   return [{name:'main.c',lang:'cpp',text:genFreeRTOS()},{name:'FreeRTOSConfig.h',lang:'cpp',text:genFreeRTOSConfig()}];}
 
 /* ---------- Emulador: el diseño como firmware real para el Raspberry Pi Pico emulado ----------
@@ -1169,6 +1208,7 @@ function genProject(name){
 function genEmulador(opt){
   opt=Object.assign({durMs:0,maxMs:EMU.maxMs,softMs:EMU.softMs,name:''},opt||{});
   const issues=[],issue=(st,title,text,ids)=>{issues.push({st,title,text,ids:ids||[]});},none=()=>({ok:false,issues,files:[],run:null,map:null});
+  if(!BRD().emulated){issue('fail',BRD().why||'Esta placa no se emula','El emulador todavía no corre firmware en '+BRD().label+': el circuito y el código del proyecto sí se generan. Para una corrida real, cambia la placa a la Raspberry Pi Pico.');return none();}
   if(ZEP()){issue('fail','Zephyr no corre en el emulador','El emulador compila el diseño con pico-sdk y FreeRTOS para un Raspberry Pi Pico. Cambia el RTOS del proyecto a FreeRTOS para ejecutarlo, o usa el simulador del modelo.');return none();}
   const A=analyze(),num=v=>{v=+v;return isFinite(v)?v:0;},ms=v=>fms(v);
   const T=S.nodes.filter(n=>n.kind==='task'&&!n.p.daemon).sort((a,b)=>b.p.prio-a.p.prio),d=daemon(),O=k=>S.nodes.filter(n=>n.kind===k);
@@ -1492,7 +1532,7 @@ function useCircuit(h){CIRC=h||null;}
 const cParts=c=>c&&Array.isArray(c.parts)?c.parts:[],cWires=c=>c&&Array.isArray(c.connections)?c.connections:[];
 const wireKey=w=>[String(w[0]),String(w[1])].sort().join(' ↔ ');
 /* null si no hay circuito o si solo está la placa, sin cables: así un diseño sin circuito conserva la firma de siempre */
-function circuitCanon(c){const P=cParts(c),W=cWires(c);if(!P.some(p=>p.type!=='wokwi-pi-pico')&&!W.length)return null;
+function circuitCanon(c){const P=cParts(c),W=cWires(c);if(!P.some(p=>!BOARD_TYPES.has(p.type))&&!W.length)return null;
   return [P.map(p=>stable([p.id,p.type,p.attrs||{}])).sort(),W.map(wireKey).sort()];}
 /* Diferencias del circuito de a (antes) a b (después): piezas por id (tipo y atributos), cables por sus dos extremos (color aparte); moved: piezas que solo se movieron */
 function circuitDiff(a,b){const A=new Map(cParts(a).map(p=>[p.id,p])),B=new Map(cParts(b).map(p=>[p.id,p])),brief=p=>Object.assign({id:p.id,type:p.type},p.attrs&&Object.keys(p.attrs).length?{attrs:clone(p.attrs)}:{});
@@ -1536,9 +1576,9 @@ function designState(d){d=d||{};const S={nodes:clone(d.nodes||[]),edges:clone(d.
 /* Problemas del circuito de un diseño (vacío si no hay circuito o si circuito.js no está cargado) */
 function circuitIssues(d){if(!CIRC||!CIRC.has())return [];try{return CIRC.issues(d,CIRC.pinMap(d.circuit));}catch(_){return [];}}
 /* Resumen ligero con el mismo análisis de la barra de estado: errores, avisos (también los del circuito), utilización, piezas y cables */
-function designMetrics(d){const S=designState(d);let A=null;try{A=createCore(S).analyze();}catch(_){}const CI=circuitIssues(S),P=cParts(S.circuit).filter(p=>p.type!=='wokwi-pi-pico');
+function designMetrics(d){const S=designState(d);let A=null;try{A=createCore(S).analyze();}catch(_){}const CI=circuitIssues(S),P=cParts(S.circuit).filter(p=>!BOARD_TYPES.has(p.type));
   const m={rtos:S.cfg.rtos||'freertos',blocks:S.nodes.length,edges:S.edges.length,errors:(A?A.issues.filter(i=>i.st==='fail').length:0)+CI.filter(i=>i.st==='fail').length,warnings:(A?A.issues.filter(i=>i.st==='warn').length:0)+CI.filter(i=>i.st==='warn').length,U:A&&isFinite(A.U)?A.U:0};
-  if(S.circuit){m.parts=P.length;m.wires=cWires(S.circuit).length;}return m;}
+  if(S.circuit){m.parts=P.length;m.wires=cWires(S.circuit).length;}if(boardOf(S.cfg).id!=='pico')m.board=boardOf(S.cfg).id;return m;}
 /* Archivos generados de un diseño guardado (main.c primero), también en un estado aislado */
 function designFiles(d,name){const S=designState(d),C=createCore(S);try{C.analyze();return C.genProject(name||S.cfg.name||'Mi firmware');}catch(_){return [];}}
 
@@ -1551,6 +1591,6 @@ function lineDiff(a,b){const A=String(a==null?'':a).split('\n'),B=String(b==null
   while(i<n)lines.push({t:'-',s:X[i++]});while(j<m)lines.push({t:'+',s:Y[j++]});A.slice(ea).forEach(x=>lines.push({t:' ',s:x}));
   return {lines,added:lines.filter(l=>l.t==='+').length,removed:lines.filter(l=>l.t==='-').length};}
 
-const RTOS={HW,hwType,hwVal,hwSummary,isrEvent,lintC,zipStore,fmt,lb,TYPE,GROUP,GLYPH,traceDerive,traceAnalyze,KIND,PRIOC,r2,fms,SRC,OBJ,EK,edgeKind,whyNot,CFG0,TPL,clone,DEF,cid,SAMPLE,SAMPLE2,mulberry32,measure,stat,createCore,designSig,designDiff,diffMarks,designMetrics,designState,designFiles,lineDiff,EMU,emuladorTrace,emuladorCompare,designEmulador,useCircuit,circuitCanon,circuitDiff,circuitIssues};
+const RTOS={BOARDS,boardOf,HW,hwType,hwVal,hwSummary,isrEvent,lintC,zipStore,fmt,lb,TYPE,GROUP,GLYPH,traceDerive,traceAnalyze,KIND,PRIOC,r2,fms,SRC,OBJ,EK,edgeKind,whyNot,CFG0,TPL,clone,DEF,cid,SAMPLE,SAMPLE2,mulberry32,measure,stat,createCore,designSig,designDiff,diffMarks,designMetrics,designState,designFiles,lineDiff,EMU,emuladorTrace,emuladorCompare,designEmulador,useCircuit,circuitCanon,circuitDiff,circuitIssues};
 if(typeof module==='object'&&module.exports)module.exports=RTOS;else root.RTOS=RTOS;
 })(typeof globalThis!=='undefined'?globalThis:this);

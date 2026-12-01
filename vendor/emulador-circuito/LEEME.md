@@ -5,10 +5,29 @@ Estos archivos salen del repositorio del emulador (`embedded_sim`) y **no se edi
 | Archivo | Qué es | Cuándo se carga |
 |---|---|---|
 | `emulador-circuito.js` | El editor de circuitos del emulador como paquete embebible (global `EmuladorCircuito`) | Solo al abrir la vista **Circuito** por primera vez |
-| `emulador-circuito-logica.js` | La lógica pura sin DOM (UMD, global `EmuladorCircuitoLogica`): catálogo, redes y `derivePinMap` | Al arrancar (≈ 59 KB): el mapa de pines alimenta los problemas aunque la vista no esté abierta; también lo usan las pruebas en Node |
+| `emulador-circuito-logica.js` | La lógica pura sin DOM (UMD, global `EmuladorCircuitoLogica`): catálogo, redes y `derivePinMap` | Al arrancar (≈ 105 KB): el mapa de pines alimenta los problemas aunque la vista no esté abierta; también lo usan las pruebas en Node |
 | `version.json` | Versión, commit, fecha y `sha256` de los dos archivos | — |
 
-Versión incluida: **0.1.0+f6c6251** (ver `version.json`), de la rama `circuito-embebible` del emulador (PR #2). Incluye las opciones de presentación `toolbar`, `zoomControls`, `hints`, `wireColors`, `fitInsets` y `setOptions`, y en la lógica `partGeometry`, `pinPoint`, `partBox`, `routeFromPoints` y `wireRoles`.
+Versión incluida: **0.1.0+5645942** (ver `version.json`), de la rama `nordic-visual` del emulador, que sale de
+`circuito-embebible` (PR #2) con los cambios de las placas del nRF54L15 todavía sin confirmar: por eso termina en `.dirty`.
+Al confirmarlos allá, reconstruir y volver a copiar (sección «Actualizar») para que la versión nombre su commit.
+
+Incluye las opciones de presentación `toolbar`, `zoomControls`, `hints`, `wireColors`, `fitInsets` y `setOptions`, y en la
+lógica `partGeometry`, `pinPoint`, `partBox`, `routeFromPoints` y `wireRoles`. Desde esta versión:
+
+- la placa **Nordic nRF52840 DK** (`nrf52840dk`, pieza `board-nrf52840dk`, id `nrf`), **solo visual** (`emulated: false`,
+  `visualOnly: "emulación con Renode pendiente"`): su dibujo, sus 48 GPIO con el nombre de Nordic (`P0.13`, `P1.07`), LED1–LED4
+  y BUTTON1–BUTTON4 como parte del mapa de pines, y el pinctrl del devicetree de Zephyr (`pinMap.pinctrl`, hechos
+  `pinctrl-overlay` y `pinctrl-enable`) que RTOS Lab usa para generar `app.overlay`;
+- la pieza `chip-bme280` (sensor I2C, solo visual) y `zephyr: { compatible, node }` en las piezas I2C del catálogo;
+- `setDiagram(d, { board })` y `emptyDiagram("nrf52840dk")`;
+- las placas del nRF54L15, también **solo visuales** (`visualOnly: "emulación del nRF54L15 pendiente"`): el **MakerDiary nRF54L15
+  Connect Kit** (`nrf54l15_connectkit`, pieza `board-nrf54l15-connectkit`, id `ck`; pines del BSP de MakerDiary) y la **Seeed
+  Studio XIAO nRF54L15** (`xiao_nrf54l15`, pieza `board-xiao-nrf54l15`, id `xiao`; pines de Zephyr `boards/seeed/xiao_nrf54l15`),
+  con las reglas de pinctrl por dominios del nRF54L15 (avisos `pinctrl-invalid` y `pinctrl-clock-pin`, `ports` y `shares` en
+  los controladores) y `gpioOfPin("P2.00")` = 64.
+
+El emulador sigue corriendo solo la Raspberry Pi Pico: con las placas Nordic, RTOS Lab desactiva el motor «Emulador».
 
 ## Actualizar
 

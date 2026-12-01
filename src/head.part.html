@@ -454,6 +454,16 @@ body[data-pmode=guiado]:not(.in-reto) #gHome{display:grid}
 /* circuito: el editor del emulador (vendor/emulador-circuito) con los colores de la app, el mapa de pines y la repetición de una corrida */
 .bchip{height:28px;display:inline-flex;align-items:center;gap:4px;padding:0 10px;border-radius:10px;font-size:12px;color:var(--muted);background:var(--surface);box-shadow:var(--hair);white-space:nowrap;flex:none;cursor:default}
 .bchip b{font-weight:500;color:var(--ink)}
+.bchip select{height:24px;border:0;box-shadow:none;background:transparent;color:var(--ink);font:inherit;font-weight:500;padding:0 2px;cursor:pointer;border-radius:6px}
+.bchip select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.bchip{cursor:pointer}
+#boardChip{padding:0 4px 0 8px}
+@media(max-width:1440px){.search kbd{display:none}}
+#boardWrap .dlg{width:min(560px,100%)}
+#boardWrap .opts{display:flex;flex-direction:column;gap:8px}
+#boardWrap .opts button{height:auto;min-height:52px;padding:10px 14px;display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;border-radius:12px}
+#boardWrap .opts button small{font-weight:400;color:var(--muted);font-size:12px;line-height:1.35}
+#boardWrap .opts button.primary small{color:inherit;opacity:.85}
 @media(max-width:1520px){.bchip .bl{display:none}}@media(max-width:1180px){.bchip{display:none}}
 #work.circuit{grid-template-columns:minmax(0,1fr)}
 #work.circuit #stage,#work.circuit #codePane{display:none}
@@ -608,7 +618,7 @@ pre.eserial{flex:none;min-height:0;max-height:140px;padding:8px 10px;border-radi
       <option value="dead">Dos mutex en orden cruzado</option>
       <option value="empty">Diseño vacío</option>
       <option value="custom" hidden>Plantillas</option>
-    </select><select id="rtosSel" title="RTOS del proyecto" aria-label="RTOS"><option value="freertos">FreeRTOS</option><option value="zephyr">Zephyr</option></select><span id="boardChip" class="bchip only-libre" title="Placa: Raspberry Pi Pico (RP2040). Es la del circuito del proyecto y la de la corrida real en el emulador">Placa: <b><span class="bl">Raspberry Pi </span>Pico</b></span></div>
+    </select><select id="rtosSel" title="RTOS del proyecto" aria-label="RTOS"><option value="freertos">FreeRTOS</option><option value="zephyr">Zephyr</option></select><label id="boardChip" class="bchip only-libre" title="Placa del proyecto: la del circuito, la del código y la de la corrida real (solo la Raspberry Pi Pico se emula por ahora)"><span class="bl">Placa</span><select id="boardSel" aria-label="Placa del proyecto"><option value="pico">Pico</option><option value="nrf52840dk">nRF52840 DK</option><option value="nrf54l15_connectkit">nRF54L15 Connect Kit</option><option value="xiao_nrf54l15">XIAO nRF54L15</option></select></label></div>
   <span class="grow"></span>
   <label class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" placeholder="Buscar bloque o problema" aria-label="Buscar bloque o problema" list="qList"><kbd>Ctrl K</kbd><datalist id="qList"></datalist></label>
   <span class="grow"></span>
@@ -789,6 +799,12 @@ pre.eserial{flex:none;min-height:0;max-height:140px;padding:8px 10px;border-radi
   <p class="note" id="emuHelp">El actor identifica tus proyectos en el servidor; se genera uno por navegador. Si esta página se sirve por HTTPS, el servidor debe ser HTTPS o local (http://127.0.0.1), y debe permitir este origen en EMULADOR_CORS_ORIGINS.</p>
   <div id="emuRes" role="status" aria-live="polite"></div>
   <div class="row" id="emuFoot"><button id="emuForget" class="ghost" title="Olvidar el servidor en este navegador">Quitar servidor</button><span class="grow"></span><button id="emuTest">Probar conexión</button><button id="emuSave" class="primary">Guardar</button></div>
+</div></div>
+<div id="boardWrap" class="scrim" role="dialog" aria-modal="true" aria-labelledby="boardT"><div class="dlg">
+  <div class="top"><b id="boardT">Cambiar de placa</b><span class="grow"></span><button data-close aria-label="Cancelar">✕</button></div>
+  <p class="note" id="boardMsg"></p>
+  <div class="opts"><button id="boardNew" class="primary"><b>Empezar un circuito nuevo</b><small id="boardNewSub"></small></button><button id="boardKeep"><b>Conservar el circuito actual</b><small id="boardKeepSub"></small></button></div>
+  <div class="row"><span class="note">Cambiar de placa no convierte el circuito. Deshacer recupera el anterior.</span><span class="grow"></span><button data-close>Cancelar</button></div>
 </div></div>
 <div id="rulesWrap" class="scrim" role="dialog" aria-modal="true" aria-labelledby="rulesT"><div class="dlg">
   <div class="top"><b id="rulesT">Qué puede conectarse con qué</b><span class="grow"></span><button data-close aria-label="Cerrar">✕</button></div>
