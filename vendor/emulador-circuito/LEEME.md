@@ -5,13 +5,10 @@ Estos archivos salen del repositorio del emulador (`embedded_sim`) y **no se edi
 | Archivo | Qué es | Cuándo se carga |
 |---|---|---|
 | `emulador-circuito.js` | El editor de circuitos del emulador como paquete embebible (global `EmuladorCircuito`) | Solo al abrir la vista **Circuito** por primera vez |
-| `emulador-circuito-logica.js` | La lógica pura sin DOM (UMD, global `EmuladorCircuitoLogica`): catálogo, redes y `derivePinMap` | Al arrancar (≈ 54 KB): el mapa de pines alimenta los problemas aunque la vista no esté abierta; también lo usan las pruebas en Node |
+| `emulador-circuito-logica.js` | La lógica pura sin DOM (UMD, global `EmuladorCircuitoLogica`): catálogo, redes y `derivePinMap` | Al arrancar (≈ 59 KB): el mapa de pines alimenta los problemas aunque la vista no esté abierta; también lo usan las pruebas en Node |
 | `version.json` | Versión, commit, fecha y `sha256` de los dos archivos | — |
 
-Versión incluida: **0.1.0+1f7d808** (ver `version.json`). Licencia MIT; incluye @wokwi/elements (MIT),
-lit (BSD-3-Clause) y React (MIT): la primera línea de cada archivo lo dice y los avisos completos están en
-`THIRD_PARTY.md` del repositorio del emulador. La interfaz está documentada en
-`docs/circuito-embebible.md` de ese repositorio.
+Versión incluida: **0.1.0+f6c6251** (ver `version.json`), de la rama `circuito-embebible` del emulador (PR #2). Incluye las opciones de presentación `toolbar`, `zoomControls`, `hints`, `wireColors`, `fitInsets` y `setOptions`, y en la lógica `partGeometry`, `pinPoint`, `partBox`, `routeFromPoints` y `wireRoles`.
 
 ## Actualizar
 

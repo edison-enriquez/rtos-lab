@@ -104,8 +104,11 @@ function draw(X){X=X||LIVE;const {svg,S,A,isTick,byId,daemon,actLabel,ro,marks:M
     el('text',{x:58,y:21,class:'ntype',style:'fill:'+kc},ng).textContent=typeLine(n,X);
     el('text',{x:58,y:38,class:'nlabel'},ng).textContent=trunc(n.name,18);
     el('text',{x:58,y:53,class:'nsub'},ng).textContent=trunc(sub(n,X),21);
-    if(n.p.pin&&!n.p.daemon){const lb=trunc(String(n.p.pin)+(n.p.part?' · '+n.p.part:''),22),w=Math.round(lb.length*6.1+14),bb=X===LIVE&&circBindBad(n),bg=el('g',{class:'bindchip','data-bind':n.id,transform:'translate('+(NW-w-14)+','+(NH-8)+')'},ng);
-      el('rect',{width:w,height:16,rx:8,fill:'var(--surface)',stroke:bb?'var(--warn)':'var(--line)'},bg);el('text',{x:w/2,y:11.6,'text-anchor':'middle',class:'bindt',style:'fill:'+(bb?'var(--warn)':'var(--accentInk)')},bg).textContent=lb;
+    if(n.p.pin&&!n.p.daemon){const lb=trunc(String(n.p.pin)+(n.p.part?' · '+n.p.part:''),22),w=Math.round(lb.length*6.1+26),bb=X===LIVE&&circBindBad(n),bg=el('g',{class:'bindchip'+(bb?' bad':''),'data-bind':n.id,transform:'translate('+(NW-w-14)+','+(NH-9)+')'},ng);
+      // la ficha del enlace: un punto con el color de la función (el de los cables del circuito) y el pin; con problemas, borde y «!» de aviso
+      el('rect',{width:w,height:18,rx:9,fill:'var(--surface)',stroke:bb?'var(--warn)':'var(--line)','stroke-width':bb?1.5:1},bg);
+      if(bb)el('text',{x:10,y:13,'text-anchor':'middle',class:'bindt',style:'fill:var(--warn);font-weight:800'},bg).textContent='!';else el('circle',{cx:10,cy:9,r:3.5,fill:bindColor(n)},bg);
+      el('text',{x:18,y:12.6,class:'bindt',style:'fill:'+(bb?'var(--warn)':'var(--ink)')},bg).textContent=lb;
       if(!ro)el('title',{},bg).textContent=(bb?'Enlace del circuito con problemas: ':'Enlazado al circuito: ')+String(n.p.pin)+(n.p.part?' ('+n.p.part+')':'')+'. Clic: ver en el circuito';}
     if(bad||warn){el('circle',{cx:NW-13,cy:13,r:5,fill:bad?'var(--bad)':'var(--warn)'},ng);const tt=el('title',{},ng);tt.textContent=A.issues.filter(i=>(i.st==='fail'||i.st==='warn')&&i.ids.includes(n.id)).map(i=>i.title).join('\n');}
     const tk=isTick(n),hasOut=S.edges.some(e=>e.from===n.id);
@@ -1024,7 +1027,10 @@ const CPLBL={type:'Tipo de pieza','attr:value':'Valor','attr:color':'Color','att
 function circDiffHTML(C){if(!C)return '';if(!C.n)return C.moved?'<p class="note">Circuito: '+plural(C.moved,'pieza movida','piezas movidas')+', sin otros cambios.</p>':'';
   const lg=CX&&CX.logic(),pl=(t,at)=>{if(t===CX.BOARD_TYPE)return 'Raspberry Pi Pico';const L0=lg?lg.catalog.parts.filter(x=>x.type===t):[],m=L0.find(x=>x.attrs&&at&&Object.keys(x.attrs).every(k=>String(at[k])===String(x.attrs[k])))||L0[0];return m?m.label:t;},L=Object.assign({},CPLBL),lab=k=>L[k]||(k.startsWith('attr:')?'Atributo '+k.slice(5):k);
   const pr=props=>props.map(x=>'<div class="dp"><span>'+esc(lab(x.k))+'</span><span>'+esc(pval(x.k,x.from,x.to))+' → '+esc(pval(x.k,x.to,x.from))+'</span></div>').join('');
-  const part=(p,c,sg)=>'<li class="'+c+'"><span class="ds">'+sg+'</span><span><b>'+esc(p.id)+'</b><small>'+esc(pl(p.type,p.attrs))+'</small></span>'+(p.props?pr(p.props):'')+'</li>',wire=(w,c,sg)=>'<li class="'+c+'"><span class="ds">'+sg+'</span><span><b class="mono">'+esc(w.from)+' ↔ '+esc(w.to)+'</b><small>cable</small></span>'+(w.props?pr(w.props):'')+'</li>';
+  // un punto con el color de la pieza o del cable (la paleta de las redes del circuito): se reconoce de un vistazo qué cambió
+  const PC={'wokwi-pushbutton':'var(--net-in)','wokwi-led':'var(--net-out)','wokwi-buzzer':'var(--net-out)','chip-24c32':'var(--net-sda)','wokwi-potentiometer':'var(--net-adc)'},WC={black:'var(--net-gnd)',red:'var(--net-power)',blue:'var(--net-sda)',yellow:'var(--net-scl)',violet:'var(--net-in)',green:'var(--net-out)',orange:'var(--net-adc)'};
+  const wc=w=>WC[lg&&lg.wireColor?lg.wireColor(w.from,w.to):'']||'var(--faint)';
+  const part=(p,c,sg)=>'<li class="'+c+'"><span class="ds">'+sg+'</span><span><i class="sw dot" style="background:'+(PC[p.type]||'var(--faint)')+'" aria-hidden="true"></i><b>'+esc(p.id)+'</b><small>'+esc(pl(p.type,p.attrs))+'</small></span>'+(p.props?pr(p.props):'')+'</li>',wire=(w,c,sg)=>'<li class="'+c+'"><span class="ds">'+sg+'</span><span><i class="sw" style="background:'+wc(w)+'" aria-hidden="true"></i><b class="mono">'+esc(w.from)+' ↔ '+esc(w.to)+'</b><small>cable</small></span>'+(w.props?pr(w.props):'')+'</li>';
   const np=C.partsAdded.length+C.partsRemoved.length+C.partsChanged.length,nw=C.wiresAdded.length+C.wiresRemoved.length+C.wiresChanged.length;
   return '<h2>Circuito · '+[np&&plural(np,'pieza'),nw&&plural(nw,'cable')].filter(Boolean).join(' · ')+'</h2><ul class="dl">'+C.partsAdded.map(p=>part(p,'add','+')).join('')+C.partsRemoved.map(p=>part(p,'del','−')).join('')+C.partsChanged.map(p=>part(p,'chg','~')).join('')+
     C.wiresAdded.map(w=>wire(w,'add','+')).join('')+C.wiresRemoved.map(w=>wire(w,'del','−')).join('')+C.wiresChanged.map(w=>wire(w,'chg','~')).join('')+'</ul>'+(C.moved?'<p class="note">Además, '+plural(C.moved,'pieza movida','piezas movidas')+'.</p>':'');}
@@ -1395,6 +1401,10 @@ function circPM(){if(!CX||guided())return null;if(!CPM)CPM=CX.pinMap(S.circuit);
 /* los problemas del circuito entran a la lista de problemas del análisis, con la misma presentación */
 function circMerge(){CPM=null;if(!CX||guided()||!A)return;if(!S.circuit&&!S.nodes.some(n=>n.p&&n.p.pin))return;CPM=CX.pinMap(S.circuit);
   CX.issues(designOf(),CPM).forEach(i=>{A.issues.push(i);i.ids.forEach(id=>{if(i.st==='fail')A.bad.add(id);else if(i.st==='warn')A.warn.add(id);});});}
+/* color de la función de un bloque enlazado: el mismo de los cables de su red en el circuito */
+function bindColor(n){const k=CX?CX.bindKind(n):null;return {input:'var(--net-in)',output:'var(--net-out)',pwm:'var(--net-out)',i2c:'var(--net-sda)',adc:'var(--net-adc)'}[k]||'var(--faint)';}
+/* color de la función de un pin del mapa (el de su cable) */
+function pinColor(p){if(!p)return 'var(--faint)';const u=p.use;return u==='digital-input'?'var(--net-in)':u==='digital-output'||u==='pwm'?'var(--net-out)':u==='adc'?'var(--net-adc)':u==='i2c'?(p.i2c&&p.i2c.signal==='SCL'?'var(--net-scl)':'var(--net-sda)'):u==='power'?(p.rail==='gnd'?'var(--net-gnd)':'var(--net-power)'):u==='conflict'?'var(--bad)':'var(--faint)';}
 function circBindBad(n){const pm=circPM();if(!pm)return false;const r=CX.resolve(n,pm);return !!r&&r.st!=='ok';}
 /* enlazar un bloque: una ISR que toma un pin de entrada pasa a tener origen «Flanco en un pin» */
 function bindNode(n,pin,part){if(!n)return;if(!pin){delete n.p.pin;delete n.p.part;return;}n.p.pin=pin;if(part)n.p.part=part;else delete n.p.part;
@@ -1411,12 +1421,19 @@ function circOpen(){circPaneState();renderPins();if(ED){requestAnimationFrame(()
   if(!CX){circMsg('El circuito no está disponible: falta la lógica del emulador (emulador-circuito-logica.js).');return;}
   circMsg('Cargando el editor de circuitos…');
   circLoad().then(EC=>{if(ED)return;circMsg(null);
-    ED=EC.mount($('#circHost'),{diagram:S.circuit||null,board:'pico',theme:document.documentElement.dataset.theme==='light'?'light':'dark',history:'host',
-      onChange:circChanged,onSelect:e=>{CSEL=e.selection;if(CSEL)CPIN=null;renderPins();},onHistory:e=>{if(e.action==='redo')redo();else undo();},
+    // la barra de edición y el zoom son los de la app (arriba); los cables se pintan por el papel de su red
+    ED=EC.mount($('#circHost'),{diagram:S.circuit||null,board:'pico',theme:document.documentElement.dataset.theme==='light'?'light':'dark',history:'host',toolbar:'none',zoomControls:false,wireColors:'net',
+      onChange:circChanged,onSelect:e=>{CSEL=e.selection;if(CSEL)CPIN=null;renderPins();},onHistory:e=>{if(e.action==='redo')redo();else undo();},onMode:()=>circToolState(),
       onError:e=>{if(e.message)toast('El circuito no se puede leer: '+e.message);}});
-    circHistState();circPaneState();ED.whenReady().then(()=>{ED.fit();replayApply();const q=circQ;circQ=[];q.forEach(f=>{try{f(ED);}catch(_){}});});
+    circHistState();circPaneState();circToolState();ED.whenReady().then(()=>{ED.fit();replayApply();circToolState();const q=circQ;circQ=[];q.forEach(f=>{try{f(ED);}catch(_){}});});
     if(!$('#circHost').dataset.ro){$('#circHost').dataset.ro='1';let raf=0;new ResizeObserver(()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{if(ED&&inCirc()&&circFit.auto)ED.fit();});}).observe($('#circHost'));}})
   .catch(()=>circMsg('No se pudo cargar el editor de circuitos (emulador-circuito.js). El resto de la app sigue funcionando, y el mapa de pines y los problemas del circuito siguen al día.'));}
+/* botones de la vista Circuito en la barra de la app: Editar/Listo y «+ Pieza» */
+function circToolState(){const e=$('#bCircEdit'),a=$('#bCircAdd');if(!e)return;const ed=!!ED&&ED.isEditing(),lock=!ED||RP.on;
+  e.setAttribute('aria-pressed',ed);e.querySelector('.lbl').textContent=ed?'Listo':'Editar';e.title=lock&&ED?'Termina la repetición para editar el circuito':ed?'Terminar la edición: los pulsadores vuelven a responder':'Editar el circuito: mover, cablear y borrar';
+  e.setAttribute('aria-label',ed?'Terminar la edición del circuito':'Editar el circuito');e.disabled=lock;a.disabled=lock;}
+$('#bCircEdit').addEventListener('click',()=>{if(ED){ED.setEditing(!ED.isEditing());circToolState();}});
+$('#bCircAdd').addEventListener('click',()=>{if(ED){ED.setEditing(true);ED.openPalette();circToolState();}});
 /* el circuito se reajusta a la vista al cambiar el tamaño mientras el usuario no haya movido el zoom él mismo */
 const circFit={auto:true};
 function circLeave(){if(RP.play)replayPlay(false);}
@@ -1468,43 +1485,56 @@ function circFix(iss){const op=iss&&iss.fix&&iss.fix.op;if(!op||!CX)return;const
 function circPaneState(){if(!$('#circPane'))return;const on=inCirc()&&!guided(),empty=!!CX&&CX.isEmpty(S.circuit),card=$('#circEmpty');
   card.hidden=!(on&&empty&&ED);
   if(!card.hidden){const pv=starterPreview(),key=pv+'|'+S.nodes.length;if(card.dataset.k!==key){card.dataset.k=key;
-    card.innerHTML='<b>El circuito tiene solo la placa</b><p>Agrega piezas con «+ Pieza» y cabléalas: el mapa de pines se deduce de los cables. O arma un circuito inicial desde el diseño: un pulsador por cada ISR de GPIO, un LED con su resistencia por cada tarea y los periféricos en sus pines.</p><div class="row"><button class="primary" data-starter'+(pv?'':' disabled')+'>Crear circuito inicial</button>'+(pv?'<span class="note" style="align-self:center">'+esc(pv)+'</span>':'<span class="note" style="align-self:center">El diseño no tiene nada que llevar al circuito</span>')+'</div>';}}
+    const items=pv?pv.split(', ').map(t=>'<li><i style="--fc:'+(/pulsador/.test(t)?'var(--net-in)':/LED/.test(t)?'var(--net-out)':/EEPROM/.test(t)?'var(--net-sda)':/potenci/.test(t)?'var(--net-adc)':'var(--net-out)')+'"></i>'+esc(t)+'</li>').join(''):'';
+    card.innerHTML='<span class="tile">'+CHIP_IC+'</span><b>El circuito tiene solo la placa</b><p>Arma un circuito inicial desde el diseño: un pulsador por cada ISR de GPIO, un LED con su resistencia por cada tarea y los periféricos en sus pines. O agrega piezas con «Pieza» y cabléalas.</p>'+
+      (items?'<ul aria-label="Piezas del circuito inicial">'+items+'</ul>':'')+'<div class="row"><button class="primary" data-starter'+(pv?'':' disabled')+'>Crear circuito inicial</button>'+(pv?'':'<span class="note">El diseño no tiene nada que llevar al circuito</span>')+'</div>';}}
+  /* la tarjeta tapa parte del lienzo: el ajuste a la vista deja libre ese lado (a la izquierda, o arriba si el lienzo es angosto) */
+  if(ED){const pane=$('#circPane'),w=card.hidden?0:card.offsetWidth+28,hgt=card.hidden?0:card.offsetHeight+28,wide=pane.clientWidth-w>=260,ins=card.hidden?null:wide?{left:w}:{top:hgt},k=JSON.stringify(ins);
+    if(circPaneState.ins!==k){circPaneState.ins=k;ED.setOptions({fitInsets:ins});}}
   replayUi();}
 $('#circEmpty').addEventListener('click',e=>{if(e.target.closest('[data-starter]'))circStarter();});
 
 /* ----- mapa de pines (inspector de la vista Circuito) ----- */
 const CHIP_IC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M4 6h3M4 10h3M4 14h3M4 18h3M17 6h3M17 10h3M17 14h3M17 18h3"/></svg>';
 const blkChips=L=>L.length?'<span class="bchips">'+L.map(b=>'<button data-goto="'+esc(b.id)+'" title="Ver '+esc(b.name)+' en el diagrama">'+esc(b.name)+'</button>').join('')+'</span>':'';
+const PLOCK_IC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+const WARN_IC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2v.3"/></svg>';
+const CHEV_IC='<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
+/* Mapa de pines: arriba lo seleccionado en el circuito; luego los problemas; los pines en uso (con el color de su función, el mismo de
+   sus cables), los buses, la alimentación y, al final, los reservados (con candado, sin fondo). */
 function renderPins(){const box=$('#tab-pins');if(!box||!inCirc())return;
   if(!CX){box.innerHTML='<p class="note">El mapa de pines no está disponible: falta la lógica del emulador.</p>';return;}
   const pm=circPM();if(!pm){box.innerHTML='';return;}
   const nodes=S.nodes,ci=A?A.issues.filter(i=>i.circ):[],bad=ci.filter(i=>i.st==='fail').length,warn=ci.filter(i=>i.st==='warn').length,gp=pm.pins.filter(p=>p.kind==='gpio'),used=gp.filter(p=>p.used);
-  let h='<div class="ihead"><span class="tile" style="background:var(--accentTint);color:var(--accentInk)">'+CHIP_IC+'</span><div><b>Mapa de pines</b><small>'+esc(pm.board.label)+' · '+esc(pm.board.mcu)+' · '+plural(used.length,'GPIO en uso','GPIO en uso')+'</small></div></div>';
+  let h='<div class="ihead"><span class="tile" style="background:var(--accentTint);color:var(--accentInk)">'+CHIP_IC+'</span><div><b>Mapa de pines</b><small>'+esc(pm.board.label)+' · '+plural(used.length,'GPIO en uso','GPIO en uso')+'</small></div></div>';
   const si=CX.selectionInfo(CSEL,S.circuit,pm,nodes);
-  if(si){h+='<div class="selcard" aria-label="Selección en el circuito"><div class="sh2"><b>'+esc(si.title)+'</b><small>'+esc(si.sub)+'</small></div>';
+  if(si){const pc=pin=>pinColor(CX.pinEntry(pm,pin));
+    h+='<div class="selcard" aria-label="Selección en el circuito"><div class="sh2"><b>'+esc(si.title)+'</b><small>'+esc(si.sub)+'</small></div>';
     if(si.kind==='part'&&!si.emulated)h+='<p class="note">Solo visual: se dibuja y se cablea, pero el firmware emulado no la verá.</p>';
-    if(si.pins&&si.pins.length&&si.kind!=='board')h+='<p class="note">Pines de la placa: <b class="mono">'+esc(si.pins.join(', '))+'</b></p>';
+    if(si.pins&&si.pins.length&&si.kind!=='board')h+='<div class="sec"><span>Pines de la placa</span><div class="pins">'+si.pins.map(x=>'<code style="--fc:'+pc(x)+'">'+esc(x)+'</code>').join('')+'</div></div>';
     else if(si.kind==='part')h+='<p class="note">No llega a ningún pin de la placa.</p>';
-    if(si.facts.length)h+='<h2 style="margin:2px 0 0">Para el firmware</h2><ul>'+si.facts.map(f=>'<li>'+esc(f)+'</li>').join('')+'</ul>';
-    if(si.warnings&&si.warnings.length)h+='<ul>'+si.warnings.map(w=>'<li class="'+(w.st==='fail'?'bad':'warn')+'">'+esc(w.text)+'</li>').join('')+'</ul>';
-    if(si.kind!=='board')h+=si.blocks.length?'<p class="note">En el diseño:</p>'+blkChips(si.blocks):'<p class="note">Ningún bloque del diseño la usa.</p>';
+    if(si.facts.length)h+='<div class="sec"><span>Para el firmware</span><ul>'+si.facts.map(f=>'<li>'+esc(f)+'</li>').join('')+'</ul></div>';
+    if(si.warnings&&si.warnings.length)h+='<ul class="w">'+si.warnings.map(w=>'<li class="'+(w.st==='fail'?'bad':'warn')+'">'+esc(w.text)+'</li>').join('')+'</ul>';
+    if(si.kind!=='board')h+=si.blocks.length?'<div class="sec"><span>En el diseño</span>'+blkChips(si.blocks)+'</div>':'<p class="note">Ningún bloque del diseño la usa.</p>';
     h+='</div>';}
-  if(CX.isEmpty(S.circuit))h+='<p class="note">El circuito tiene solo la placa. Agrega piezas con «+ Pieza» y cabléalas: este mapa se arma solo con los cables.</p><button class="primary" data-starter style="justify-content:center"'+(starterPreview()?'':' disabled')+'>Crear circuito inicial desde el diseño</button>';
-  if(ci.length)h+='<button data-probs style="justify-content:center">'+(bad?plural(bad,'error')+(warn?' y '+plural(warn,'aviso'):''):warn?plural(warn,'aviso'):plural(ci.length,'nota'))+' del circuito en Problemas</button>';
+  if(CX.isEmpty(S.circuit))h+='<p class="note">El circuito tiene solo la placa. Agrega piezas con «Pieza» y cabléalas: este mapa se arma solo con los cables.</p><button class="primary" data-starter style="justify-content:center"'+(starterPreview()?'':' disabled')+'>Crear circuito inicial desde el diseño</button>';
+  if(ci.length){const k=bad?'bad':warn?'warn':'info';h+='<button class="pinprob '+k+'" data-probs>'+WARN_IC+'<span>'+(bad?plural(bad,'error')+(warn?' y '+plural(warn,'aviso'):''):warn?plural(warn,'aviso'):plural(ci.length,'nota'))+' del circuito</span>'+CHEV_IC+'</button>';}
   if(used.length){h+='<h2>Pines en uso</h2><div class="pinsec">';
     used.forEach(p=>{const on=CPIN===p.pin,bl=nodes.filter(n=>{const b=CX.bindOf(n);if(!b)return false;if(b.pin===p.pin)return true;if(CX.isBus(b.pin)&&p.i2c&&b.pin==='I2C'+p.i2c.bus)return true;return false;});
-      const facts=p.facts.filter(f=>f.kind!=='board-role'&&f.kind!=='pwm-capable');
-      h+='<div class="pinrow'+(on?' on':'')+'" role="button" tabindex="0" data-pin="'+esc(p.pin)+'" title="Señalar '+esc(p.pin)+' en el circuito"><b>'+esc(p.pin)+'</b><span class="use">'+esc(CX.USE[p.use]||p.use||'Sin función')+(p.warnings.length?' <span class="badge warn">'+p.warnings.length+'</span>':'')+'</span><small>'+esc(p.summary.replace(/^[^:]+:\s*/,''))+'</small>'+
+      const facts=p.facts.filter(f=>f.kind!=='board-role'&&f.kind!=='pwm-capable'),nw=p.warnings.length,use=CX.USE[p.use]||p.use||'Sin función';
+      h+='<div class="pinrow'+(on?' on':'')+(nw?' warn':'')+'" role="button" tabindex="0" aria-pressed="'+on+'" data-pin="'+esc(p.pin)+'" style="--fc:'+pinColor(p)+'" title="Señalar '+esc(p.pin)+' en el circuito"><b>'+esc(p.pin)+'</b><span class="use">'+esc(use+(p.i2c?' '+p.i2c.signal:''))+(nw?' <span class="badge warn" title="'+plural(nw,'aviso')+'">'+WARN_IC.replace('<svg ','<svg width="11" height="11" ')+nw+'</span>':'')+'</span><small>'+esc(p.summary.replace(/^[^:]+:\s*/,''))+'</small>'+
         (on&&facts.length?'<ul>'+facts.map(f=>'<li>'+esc(f.message)+'</li>').join('')+'</ul>':'')+blkChips(bl.map(n=>({id:n.id,name:n.name})))+'</div>';});
-    h+='</div>';}
+    h+='</div>';
+    const roles=[...new Set(used.map(p=>pinColor(p)+'|'+(p.use==='digital-input'?'Entrada':p.use==='digital-output'||p.use==='pwm'?'Salida':p.use==='adc'?'Analógica':p.use==='i2c'?(p.i2c&&p.i2c.signal==='SCL'?'I2C SCL':'I2C SDA'):'')))].filter(x=>!/\|$/.test(x));
+    if(roles.length>1)h+='<div class="pinlegend" aria-label="Colores de los cables">'+roles.concat(['var(--net-gnd)|GND','var(--net-power)|3V3']).map(x=>{const [c,t]=x.split('|');return '<span><i style="--fc:'+c+'"></i>'+esc(t)+'</span>';}).join('')+'</div>';}
   const i2c=(pm.buses.i2c||[]).filter(b=>b.devices.length);
   if(i2c.length){h+='<h2>Buses</h2><div class="pinsec">';i2c.forEach(b=>{const bl=nodes.filter(n=>{const x=CX.bindOf(n);return x&&x.pin==='I2C'+b.bus;});
-    h+='<div class="pinrow res"><b>I2C'+b.bus+'</b><span class="use">'+esc(b.sda.join('/'))+' SDA · '+esc(b.scl.join('/'))+' SCL</span><small>'+esc(b.devices.map(d=>d.part+' en '+d.addressHex+(d.emulated?'':' (visual)')).join(' · '))+'</small>'+blkChips(bl.map(n=>({id:n.id,name:n.name})))+'</div>';});h+='</div>';}
+    h+='<div class="pinrow res" style="--fc:var(--net-sda)"><b>I2C'+b.bus+'</b><span class="use">'+esc(b.sda.join('/'))+' SDA · '+esc(b.scl.join('/'))+' SCL</span><small>'+esc(b.devices.map(d=>d.part+' en '+d.addressHex+(d.emulated?'':' (visual)')).join(' · '))+'</small>'+blkChips(bl.map(n=>({id:n.id,name:n.name})))+'</div>';});h+='</div>';}
   const rails=(pm.rails||[]).filter(r=>r.pins.length);
-  if(rails.length)h+='<h2>Alimentación</h2><div class="pinsec">'+rails.map(r=>'<div class="pinrow res"><b>'+esc(r.rail.toUpperCase())+'</b><span class="use">'+esc(r.boardPins.join(', '))+'</span><small>'+esc([...new Set(r.pins.map(x=>x.split(':')[0]))].join(', '))+'</small></div>').join('')+'</div>';
+  if(rails.length)h+='<h2>Alimentación</h2><div class="pinsec">'+rails.map(r=>'<div class="pinrow res" style="--fc:'+(r.rail==='gnd'?'var(--net-gnd)':'var(--net-power)')+'"><b>'+esc(r.rail.toUpperCase())+'</b><span class="use">'+esc(r.boardPins.join(', '))+'</span><small>'+esc([...new Set(r.pins.map(x=>x.split(':')[0]))].join(', '))+'</small></div>').join('')+'</div>';
   const res=gp.filter(p=>p.use==='reserved'||(p.role==='stdio'&&!p.used));
-  h+='<h2>Reservados y de la placa</h2><div class="pinsec">'+res.map(p=>'<div class="pinrow res"><b>'+esc(p.pin)+'</b><span class="use">'+(p.use==='reserved'?'Reservado':'Salida serie')+'</span><small>'+esc(p.use==='reserved'?p.summary.replace(/^[^(]*\(/,'').replace(/\)$/,'')+': el firmware no debe usarlo':p.note||p.summary)+'</small></div>').join('')+
-    pm.board.onboard.map(o=>'<div class="pinrow res"><b>GP'+o.gpio+'</b><span class="use">'+esc(o.note)+'</span><small>No sale a la placa: el firmware lo enciende con gpio_put('+o.gpio+', 1).</small></div>').join('')+'</div>';
+  h+='<h2>Reservados y de la placa</h2><div class="pinsec">'+res.map(p=>'<div class="pinrow res lock" title="'+(p.use==='reserved'?'Reservado: el firmware no debe usarlo':'Salida serie')+'"><b>'+PLOCK_IC+esc(p.pin)+'</b><span class="use">'+(p.use==='reserved'?'Reservado':'Salida serie')+'</span><small>'+esc(p.use==='reserved'?p.summary.replace(/^[^(]*\(/,'').replace(/\)$/,'')+': el firmware no debe usarlo':p.note||p.summary)+'</small></div>').join('')+
+    pm.board.onboard.map(o=>'<div class="pinrow res lock"><b>'+PLOCK_IC+'GP'+o.gpio+'</b><span class="use">'+esc(o.note)+'</span><small>No sale a la placa: el firmware lo enciende con gpio_put('+o.gpio+', 1).</small></div>').join('')+'</div>';
   h+='<p class="note">El mapa se deduce de los cables: cambia el circuito y se actualiza solo.</p>';
   box.innerHTML=h;}
 $('#tab-pins').addEventListener('click',e=>{const g=e.target.closest('[data-goto]');if(g){setMode('diagram');gotoNode(g.dataset.goto);return;}
@@ -1539,20 +1569,23 @@ const replayData=()=>S.simReal&&S.simReal.replay&&!guided()?S.simReal.replay:nul
 const replayUseful=R=>!!R&&(R.inputs.length+R.outputs.length)>0;
 const PLAY_IC='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5v14l12-7z"/></svg>',PAUSE_IC='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>';
 function replayLoad(){replayStop();RP.t=0;RP.key='';circPaneState();}
-function replayUi(){const bar=$('#replayBar'),R=replayData(),show=inCirc()&&replayUseful(R)&&!!ED;bar.hidden=!show;if(!show)return;
-  const stale=S.simReal.sig!==RTOS.designSig(designOf()),key=R.dur+'|'+stale+'|'+RP.speed;
+/* La barra va acoplada debajo del lienzo (no tapa el dibujo): reproducir, de qué se trata, el instante, la velocidad y terminar */
+function replayUi(){const bar=$('#replayBar'),R=replayData(),show=inCirc()&&replayUseful(R)&&!!ED,was=bar.hidden;bar.hidden=!show;if(was!==bar.hidden&&ED&&circFit.auto)requestAnimationFrame(()=>{if(ED)ED.fit();});if(!show)return;
+  const stale=S.simReal.sig!==RTOS.designSig(designOf()),key=R.dur+'|'+stale+'|'+RP.speed;bar.classList.toggle('on',RP.on);
   if(RP.key!==key){RP.key=key;bar.classList.toggle('stale',stale);
-    bar.innerHTML='<div class="rlbl"><b>Repetición de la corrida real</b><small>'+(stale?'El diseño cambió desde esta corrida':'No es una simulación en vivo: repite lo que midió el emulador')+'</small></div>'+
-      '<button class="ico" data-rp="play"></button><input type="range" min="0" max="'+Math.round(R.dur)+'" step="1" value="0" aria-label="Instante de la corrida"><span class="rt"></span>'+
+    bar.innerHTML='<button class="rplay" data-rp="play"></button>'+
+      '<div class="rlbl" title="No es una simulación en vivo: repite lo que midió el emulador en la corrida real"><b><span class="live"><i aria-hidden="true"></i>Repetición de la corrida real</span></b><small>'+(stale?'El diseño cambió desde esta corrida':'No es una simulación en vivo: repite lo que midió el emulador')+'</small></div>'+
+      '<input type="range" min="0" max="'+Math.round(R.dur)+'" step="1" value="0" aria-label="Instante de la corrida"><span class="rt"></span>'+
       '<select aria-label="Velocidad de la repetición" title="Velocidad: fracción del tiempo real">'+[[0.01,'0,01×'],[0.05,'0,05×'],[0.1,'0,1×'],[0.25,'0,25×'],[1,'1×']].map(o=>'<option value="'+o[0]+'"'+(o[0]===RP.speed?' selected':'')+'>'+o[1]+'</option>').join('')+'</select>'+
-      '<button class="ico ghost" data-rp="close" aria-label="Terminar la repetición" title="Terminar la repetición y volver a editar">✕</button>';}
+      '<button class="ico ghost" data-rp="close" aria-label="Terminar la repetición" title="Terminar la repetición y volver a editar"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';}
   const pb=bar.querySelector('[data-rp=play]');pb.innerHTML=RP.play?PAUSE_IC:PLAY_IC;pb.setAttribute('aria-label',RP.play?'Pausar':'Reproducir');pb.title=RP.play?'Pausar':'Reproducir la corrida en el circuito';
   const rg=bar.querySelector('input[type=range]');if(document.activeElement!==rg||RP.play)rg.value=Math.round(RP.t);
-  bar.querySelector('.rt').textContent=(RP.t/1000).toLocaleString('es',{minimumFractionDigits:2,maximumFractionDigits:2})+' / '+(R.dur/1000).toLocaleString('es',{maximumFractionDigits:0})+' ms';
+  const f=v=>v.toLocaleString('es',{minimumFractionDigits:2,maximumFractionDigits:2});
+  bar.querySelector('.rt').innerHTML=f(RP.t/1000)+' <span>/ '+esc((R.dur/1000).toLocaleString('es',{maximumFractionDigits:0}))+' ms</span>';
   bar.querySelector('[data-rp=close]').disabled=!RP.on;}
 function replayApply(){const R=replayData();if(!ED||!R||!RP.on)return;const st=CX.replayAt(R,RP.t);ED.setPinLevels(st.levels,{replace:true});ED.setPinFrequencies(st.freqs,{replace:true});
   Object.keys(st.pressed).forEach(p=>ED.setPartState(p,{pressed:st.pressed[p]}));}
-function replayBegin(){if(RP.on||!ED)return;RP.on=true;ED.setLocked('Repetición de una corrida terminada: termínala (✕) para editar el circuito');}
+function replayBegin(){if(RP.on||!ED)return;RP.on=true;ED.setLocked('Repetición de una corrida terminada: termínala (✕) para editar el circuito');circToolState();}
 function replaySet(t){const R=replayData();if(!R)return;RP.t=Math.max(0,Math.min(R.dur,t));replayBegin();replayFollow();replayApply();replayUi();drawTimeline();}
 function replayPlay(on){const R=replayData();if(!R){RP.play=false;return;}RP.play=!!on;cancelAnimationFrame(RP.raf);
   if(on){replayBegin();if(RP.t>=R.dur)RP.t=0;RP.last=performance.now();
@@ -1561,7 +1594,7 @@ function replayPlay(on){const R=replayData();if(!R){RP.play=false;return;}RP.pla
   replayUi();}
 /* la ventana de la línea de tiempo sigue al cursor */
 function replayFollow(){if(S.traceKind!=='real'||!S.trace)return;const span=TLV.t1-TLV.t0,D=S.trace.meta.duration;if(RP.t<TLV.t0||RP.t>TLV.t1){TLV.t0=Math.max(0,Math.min(D-span,RP.t-span*0.1));TLV.t1=TLV.t0+span;}}
-function replayStop(){RP.play=false;RP.on=false;cancelAnimationFrame(RP.raf);if(ED){ED.resetStates();ED.setLocked(null);}replayUi();drawTimeline();}
+function replayStop(){RP.play=false;RP.on=false;cancelAnimationFrame(RP.raf);if(ED){ED.resetStates();ED.setLocked(null);}circToolState();replayUi();drawTimeline();}
 $('#replayBar').addEventListener('click',e=>{const b=e.target.closest('[data-rp]');if(!b)return;if(b.dataset.rp==='play')replayPlay(!RP.play);else if(b.dataset.rp==='close'){replayStop();RP.t=0;replayUi();}});
 $('#replayBar').addEventListener('input',e=>{if(e.target.type==='range'){if(RP.play)replayPlay(false);replaySet(+e.target.value);}});
 $('#replayBar').addEventListener('change',e=>{if(e.target.tagName==='SELECT'){RP.speed=+e.target.value||0.05;RP.key='';replayUi();}});

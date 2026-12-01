@@ -152,14 +152,14 @@ test('firma, diferencias y métricas: el circuito cuenta como cambio, mover piez
   const s0 = R.designSig(d), moved = clone(d); moved.circuit.parts[1].left += 40; moved.circuit.connections[0][3] = ['h40'];
   assert.equal(R.designSig(moved), s0, 'mover piezas o rutear cables no cambia la firma');
   const ch = clone(d); ch.circuit.parts.find(p => p.id === 'r1').attrs.value = '330';
-  ch.circuit.connections = ch.circuit.connections.filter(w => !(w[0] === 'btn1:1.r'));
+  ch.circuit.connections = ch.circuit.connections.filter(w => !(w[0] === 'pico:GND.1' && w[1] === 'btn1:1.l'));   // el riel de GND de los pulsadores
   ch.circuit.parts.push({ type: 'wokwi-buzzer', id: 'bz1', top: 0, left: 0, attrs: {} }); ch.circuit.connections.push(['bz1:2', 'pico:GP16', 'green', []]);
   assert.notEqual(R.designSig(ch), s0);
   const D = R.designDiff(d, ch).circuit;
   assert.deepEqual(D.partsAdded, [{ id: 'bz1', type: 'wokwi-buzzer' }]);
   assert.deepEqual(D.partsChanged, [{ id: 'r1', type: 'wokwi-resistor', attrs: { value: '330' }, props: [{ k: 'attr:value', from: '220', to: '330' }] }]);
   assert.deepEqual(D.wiresAdded.map(w => w.key), ['bz1:2 ↔ pico:GP16']);
-  assert.deepEqual(D.wiresRemoved.map(w => w.key), ['btn1:1.r ↔ pico:GND.1']);
+  assert.deepEqual(D.wiresRemoved.map(w => w.key), ['btn1:1.l ↔ pico:GND.1']);
   assert.equal(D.n, 4);
   assert.equal(R.designDiff(d, moved).circuit.moved, 1);
   assert.equal(R.diffMarks(d, ch).counts.circuit, 4);

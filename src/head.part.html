@@ -21,6 +21,8 @@
 --ok:#81C995;--bad:#F28B82;--warn:#FDD663;--okT:rgba(129,201,149,.14);--badT:rgba(242,139,130,.14);--warnT:rgba(253,214,99,.14);
 --k-task:#8AB4F8;--k-isr:#C58AF9;--k-queue:#81C995;--k-sem:#FCAD70;--k-mutex:#FDD663;--k-evgroup:#FF8BCB;--k-sbuf:#78D9C6;--k-timer:#A8C7FA;--k-periph:#9AA0A6;
 --sim:#FCAD70;--shadowNode:rgba(0,0,0,.35);
+/* paleta de las redes del circuito (la misma de los cables del editor): GND, alimentación, SDA, SCL, entrada, salida, analógica */
+--net-gnd:#8B949E;--net-power:#F07A7A;--net-sda:#64A8F5;--net-scl:#E2B54B;--net-in:#B69CF0;--net-out:#4FBF85;--net-adc:#EE9A5C;
 /* nombres heredados */
 --bg:var(--surface);--panel:var(--surface);--panel2:var(--raised);--border:var(--line);--dim:var(--faint)}
 :root[data-theme=light]{color-scheme:light;
@@ -30,7 +32,8 @@
 --accent:#1A73E8;--onAccent:#FFFFFF;--accentTint:rgba(26,115,232,.10);--accentInk:#1967D2;
 --ok:#188038;--bad:#C5221F;--warn:#B06000;--okT:rgba(24,128,56,.09);--badT:rgba(197,34,31,.08);--warnT:rgba(176,96,0,.09);
 --k-task:#1A73E8;--k-isr:#9334E6;--k-queue:#188038;--k-sem:#C26401;--k-mutex:#B06000;--k-evgroup:#C2185B;--k-sbuf:#00796B;--k-timer:#3367D6;--k-periph:#5F6368;
---sim:#C26401;--shadowNode:rgba(60,64,67,.14)}
+--sim:#C26401;--shadowNode:rgba(60,64,67,.14);
+--net-gnd:#30363D;--net-power:#D93A3A;--net-sda:#2470DC;--net-scl:#B07F00;--net-in:#7B52D6;--net-out:#1B8A50;--net-adc:#C7610F}
 @font-face{font-family:"Inter";src:url(fonts/inter.woff2) format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
 @font-face{font-family:"JetBrains Mono";src:url(fonts/jetbrains-mono.woff2) format("woff2");font-weight:100 800;font-style:normal;font-display:swap}
 :root{--sans:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Consolas,monospace}
@@ -443,6 +446,7 @@ body[data-pmode=guiado]:not(.in-reto) #gHome{display:grid}
 .dl li.add{background:var(--okT)}.dl li.del{background:var(--badT)}
 .dl .ds{font-weight:700;text-align:center;color:var(--accentInk)}.dl li.add .ds{color:var(--ok)}.dl li.del .ds{color:var(--bad)}
 .dl b{font-weight:600}.dl small{color:var(--muted);font-size:11px;margin-left:6px}
+.dl .sw{display:inline-block;width:14px;height:4px;border-radius:2px;margin-right:7px;vertical-align:3px}.dl .sw.dot{width:8px;height:8px;border-radius:50%;vertical-align:1px}
 .dl li[data-nid],.dl li[data-ek]{cursor:pointer}.dl li.hit{box-shadow:inset 0 0 0 2px var(--accent)}
 .dl .dgo{display:inline;height:auto;padding:0;border-radius:4px;background:none;box-shadow:none;font-size:12px;text-align:left;white-space:normal;color:inherit}.dl .dgo:hover{background:none;text-decoration:underline}
 .dl .dp{grid-column:2;display:flex;justify-content:space-between;gap:10px;color:var(--muted)}.dl .dp span:last-child{font-family:var(--mono);color:var(--ink);text-align:right;overflow-wrap:anywhere}
@@ -453,46 +457,86 @@ body[data-pmode=guiado]:not(.in-reto) #gHome{display:grid}
 @media(max-width:1520px){.bchip .bl{display:none}}@media(max-width:1180px){.bchip{display:none}}
 #work.circuit{grid-template-columns:minmax(0,1fr)}
 #work.circuit #stage,#work.circuit #codePane{display:none}
-#circPane{display:none;position:relative;container:circ/inline-size;border-radius:18px;overflow:hidden;background:var(--canvas);box-shadow:var(--hair);min-height:200px}
-#work.circuit #circPane{display:block}
-#circHost{position:absolute;inset:0;
-  --emc-bg:var(--canvas);--emc-dot:var(--dot);--emc-border:transparent;--emc-radius:18px;--emc-panel:var(--surface);--emc-surface:var(--surface);--emc-card:var(--raised);--emc-card-hover:var(--sel);--emc-well:var(--raised);--emc-line:var(--line);
-  --emc-ink:var(--ink);--emc-muted:var(--muted);--emc-label:var(--muted);--emc-accent:var(--accent);--emc-accent-strong:var(--accent);--emc-on-accent:var(--onAccent);--emc-accent-tint:var(--accentTint);--emc-accent-ink:var(--accentInk);--emc-hover:var(--sel);
-  --emc-danger:var(--bad);--emc-danger-tint:var(--badT);--emc-warn:var(--warn);--emc-warn-tint:var(--warnT);--emc-font:var(--sans);--emc-font-mono:var(--mono)}
+#circPane{display:none;position:relative;container:circ/inline-size;border-radius:18px;overflow:hidden;background:var(--canvas);box-shadow:var(--hair);min-height:200px;flex-direction:column}
+#work.circuit #circPane{display:flex}
+/* el lienzo llena el panel; la barra de repetición va debajo, sin tapar el dibujo */
+#circHost{position:relative;flex:1 1 auto;min-height:0;
+  --emc-bg:var(--canvas);--emc-dot:var(--dot);--emc-border:transparent;--emc-radius:0;--emc-panel:var(--surface);--emc-surface:var(--surface);--emc-card:var(--raised);--emc-card-hover:var(--sel);--emc-well:var(--raised);--emc-line:var(--line);
+  --emc-ink:var(--ink);--emc-muted:var(--muted);--emc-label:var(--ink);--emc-accent:var(--accent);--emc-accent-strong:var(--accent);--emc-on-accent:var(--onAccent);--emc-accent-tint:var(--accentTint);--emc-accent-ink:var(--accentInk);--emc-hover:var(--sel);
+  --emc-danger:var(--bad);--emc-danger-tint:var(--badT);--emc-warn:var(--warn);--emc-warn-tint:var(--warnT);--emc-font:var(--sans);--emc-font-mono:var(--mono);--emc-shadow:var(--float);--emc-shadow-pop:var(--float);
+  --emc-wire-black:var(--net-gnd);--emc-wire-red:var(--net-power);--emc-wire-blue:var(--net-sda);--emc-wire-yellow:var(--net-scl);--emc-wire-violet:var(--net-in);--emc-wire-green:var(--net-out);--emc-wire-orange:var(--net-adc)}
 .circmsg{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font-size:13px;padding:24px;text-align:center}
 .circmsg[hidden],.circcard[hidden],.replay[hidden]{display:none}
-.circcard{position:absolute;left:14px;top:14px;z-index:3;max-width:min(380px,calc(100% - 28px));padding:12px 14px;border-radius:14px;background:var(--surface);box-shadow:var(--float);display:flex;flex-direction:column;gap:8px}
-.circcard b{font-weight:600}.circcard p{margin:0;color:var(--muted);font-size:12px}.circcard .row{display:flex;gap:6px;flex-wrap:wrap}
-.replay{position:absolute;left:14px;top:14px;z-index:3;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:8px 8px 6px 12px;border-radius:14px;background:var(--surface);box-shadow:var(--float);width:min(560px,calc(100% - 228px))}
-.replay .rlbl{flex:1 1 100%;display:flex;align-items:baseline;gap:8px;line-height:1.3;min-width:0}
-.replay .rlbl b{font-size:12px;font-weight:600;white-space:nowrap;flex:none}.replay .rlbl small{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.replay input[type=range]{flex:1;accent-color:var(--accent);min-width:60px}
-.replay .rt{font:12px var(--mono);color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums;flex:none;text-align:right}
-.replay select{height:28px;padding:0 6px;border-radius:9px;font-size:12px;flex:none}
-.replay button{height:28px;flex:none}.replay button.ico{width:28px}
+/* circuito con solo la placa: tarjeta arriba a la izquierda, sin tapar la placa */
+.circcard{position:absolute;left:14px;top:14px;z-index:3;max-width:min(400px,calc(100% - 28px));padding:14px 16px;border-radius:16px;background:var(--surface);box-shadow:var(--float);display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;align-items:start}
+.circcard .tile{grid-row:span 2;width:36px;height:36px;border-radius:11px;background:var(--accentTint);color:var(--accentInk)}.circcard .tile svg{width:18px;height:18px}
+.circcard b{font-weight:600;font-size:14px;align-self:center}.circcard p{margin:0;color:var(--muted);font-size:12px;line-height:1.5}
+.circcard .row{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px}
+.circcard ul{grid-column:1/-1;margin:2px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px}
+.circcard li{font-size:12px;padding:2px 8px;border-radius:8px;background:var(--raised);color:var(--ink);display:inline-flex;align-items:center;gap:6px}
+.circcard li i{width:8px;height:8px;border-radius:50%;background:var(--fc,var(--faint))}
+/* barra de repetición, acoplada debajo del lienzo */
+.replay{flex:none;display:flex;align-items:center;gap:10px;padding:8px 12px;border-top:1px solid var(--line);background:var(--surface);min-height:52px}
+.replay .rplay{width:34px;height:34px;padding:0;border-radius:50%;justify-content:center;background:var(--accent);color:var(--onAccent);box-shadow:none;flex:none}
+.replay .rplay:hover{filter:brightness(1.08)}.replay .rplay svg{width:14px;height:14px}
+.replay .rlbl{display:flex;flex-direction:column;line-height:1.25;min-width:0;flex:0 1 210px}
+.replay .rlbl b{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.replay .rlbl small{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.replay .rlbl .live{display:inline-flex;align-items:center;gap:6px}.replay .rlbl .live i{display:none;width:7px;height:7px;border-radius:50%;background:var(--ok);flex:none}.replay.on .rlbl .live i{display:inline-block}
+.replay input[type=range]{flex:1 1 160px;accent-color:var(--accent);min-width:80px;height:20px;margin:0}
+.replay .rt{font:12px var(--mono);color:var(--ink);white-space:nowrap;font-variant-numeric:tabular-nums;flex:none;text-align:right;min-width:112px}
+.replay .rt span{color:var(--muted)}
+.replay select{height:30px;padding:0 8px;border-radius:9px;font-size:12px;flex:none}
+.replay button.ico{width:30px;height:30px;padding:0;justify-content:center;flex:none}
 .replay.stale .rlbl small{color:var(--warn)}
+.replay :focus-visible,.pinrow:focus-visible,.circcard button:focus-visible,#tools button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@container circ (max-width:560px){.replay .rlbl{display:none}.replay .rt{min-width:0}}
 #right.pins #tab-props{display:none}#right:not(.pins) #tab-pins{display:none}
 #tab-pins{display:flex;flex-direction:column;gap:8px;overflow:auto;padding:14px 14px 16px;flex:1}
 #tab-pins>*{flex:none}
 .pinsec{display:flex;flex-direction:column;gap:4px}
-.pinrow{display:grid;grid-template-columns:46px minmax(0,1fr);gap:2px 8px;align-items:baseline;width:100%;height:auto;padding:7px 10px;border-radius:12px;background:var(--raised);box-shadow:none;text-align:left;font-weight:400;cursor:pointer;color:var(--ink)}
+/* filas del mapa de pines: el pin con el color de su función (el mismo de los cables), la función y una línea de detalle */
+.pinrow{display:grid;grid-template-columns:52px minmax(0,1fr);gap:1px 10px;align-items:baseline;width:100%;height:auto;padding:7px 10px 7px 8px;border-radius:12px;background:var(--raised);box-shadow:none;text-align:left;font-weight:400;cursor:pointer;color:var(--ink);position:relative}
 .pinrow:hover{background:var(--sel)}.pinrow.on{box-shadow:inset 0 0 0 2px var(--accent)}
-.pinrow>b{font:600 12px var(--mono);color:var(--ink)}
-.pinrow .use{font-size:12px;font-weight:600;color:var(--ink);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.pinrow small{grid-column:2;color:var(--muted);font-size:12px;line-height:1.4}
-.pinrow ul{grid-column:2;margin:2px 0 0;padding-left:14px;color:var(--muted);font-size:12px;line-height:1.4}
+.pinrow>b{display:inline-flex;align-items:center;gap:6px;font:600 12px var(--mono);color:var(--ink)}
+.pinrow>b::before{content:"";width:8px;height:8px;border-radius:50%;flex:none;background:var(--fc,var(--faint))}
+.pinrow .use{font-size:12.5px;font-weight:600;color:var(--ink);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.pinrow small{grid-column:2;color:var(--muted);font-size:12px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pinrow.on small{display:block;-webkit-line-clamp:unset}
+.pinrow ul{grid-column:2;margin:4px 0 0;padding-left:14px;color:var(--muted);font-size:12px;line-height:1.45}
+.pinrow.warn{box-shadow:inset 3px 0 0 var(--warn)}.pinrow.warn.on{box-shadow:inset 3px 0 0 var(--warn),inset 0 0 0 2px var(--accent)}
+.pinrow .badge{display:inline-flex;align-items:center;gap:3px}
+/* reservados y de la placa: sin fondo, borde punteado y candado; no se seleccionan */
 .pinrow.res{cursor:default;background:none;box-shadow:inset 0 0 0 1px var(--line)}.pinrow.res:hover{background:none}
-.bchips{grid-column:2;display:flex;gap:4px;flex-wrap:wrap;margin-top:3px}
+.pinrow.lock{box-shadow:none;border:1px dashed var(--line);background:repeating-linear-gradient(135deg,transparent 0 6px,var(--raised) 6px 7px)}
+.pinrow.lock>b::before{content:none}.pinrow.lock>b svg{width:12px;height:12px;color:var(--muted)}
+.pinrow.lock .use{color:var(--muted)}
+.bchips{grid-column:2;display:flex;gap:4px;flex-wrap:wrap;margin-top:4px}
 .bchips button,.bindgo{height:22px;padding:0 8px;border-radius:8px;font-size:11px;font-weight:600;background:var(--accentTint);color:var(--accentInk);box-shadow:none}
-.selcard{padding:10px 12px;border-radius:14px;background:var(--accentTint);display:flex;flex-direction:column;gap:6px}
-.selcard .sh2{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}.selcard .sh2 b{font-weight:600;font-size:14px;overflow-wrap:anywhere}.selcard .sh2 small{color:var(--muted);font-size:12px}
-.selcard ul{margin:0;padding-left:16px;font-size:12px;line-height:1.45}
+.bchips button:hover{filter:brightness(1.05);box-shadow:inset 0 0 0 1px var(--accent)}
+/* pieza o cable seleccionado en el circuito */
+.selcard{padding:12px;border-radius:14px;background:var(--raised);box-shadow:inset 3px 0 0 var(--accent);display:flex;flex-direction:column;gap:8px}
+.selcard .sh2{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.selcard .sh2 b{font:600 14px var(--mono);overflow-wrap:anywhere}
+.selcard .sh2 small{font-size:11px;font-weight:600;color:var(--muted);background:var(--surface);border-radius:8px;padding:1px 8px}
+.selcard .sec{display:flex;flex-direction:column;gap:4px}
+.selcard .sec>span{font-size:11px;font-weight:600;color:var(--faint);letter-spacing:.02em}
+.selcard .pins{display:flex;gap:4px;flex-wrap:wrap}.selcard .pins code{font:600 11.5px var(--mono);padding:2px 8px;border-radius:8px;background:var(--surface);display:inline-flex;align-items:center;gap:6px}
+.selcard .pins code::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--fc,var(--faint))}
+.selcard ul{margin:0;padding-left:16px;font-size:12px;line-height:1.45;color:var(--ink)}
+.selcard ul.w{list-style:none;padding:0;display:flex;flex-direction:column;gap:4px}.selcard ul.w li{padding:6px 8px;border-radius:8px;font-size:12px}.selcard ul.w li.warn{background:var(--warnT)}.selcard ul.w li.bad{background:var(--badT)}
 .selcard .bchips{margin:0}.selcard .bchips button{background:var(--surface)}
+/* aviso de los problemas del circuito, con el color de lo más grave */
+.pinprob{justify-content:flex-start;gap:8px;height:auto;min-height:34px;padding:6px 12px;border-radius:12px;white-space:normal;text-align:left;box-shadow:none}
+.pinprob.bad{background:var(--badT);color:var(--bad)}.pinprob.warn{background:var(--warnT);color:var(--warn)}.pinprob.info{background:var(--accentTint);color:var(--accentInk)}
+.pinprob svg{width:16px;height:16px;flex:none}.pinprob span{flex:1;color:var(--ink);font-weight:500}.pinprob .chev{margin-left:auto;color:var(--muted)}
+.pinlegend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11px;color:var(--muted)}.pinlegend span{display:inline-flex;align-items:center;gap:5px}.pinlegend i{width:8px;height:8px;border-radius:50%;background:var(--fc)}
 .bindbox{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border-radius:12px;background:var(--raised)}
 .bindbox ul{margin:0;padding-left:16px;font-size:12px;color:var(--muted);line-height:1.45}
 .bindbox .st{font-size:12px;font-weight:600}.bindbox .st.warn{color:var(--warn)}.bindbox .st.bad{color:var(--bad)}.bindbox .st.ok{color:var(--ok)}
 .bindchip{cursor:pointer}
-#tools.circuit #bLayout,#tools.circuit #bConnect,#tools.circuit #bDel,#tools.circuit #tbL .sep,#tools.circuit #zoomLbl{display:none}
+#tools.circuit #bLayout,#tools.circuit #bConnect,#tools.circuit #bDel,#tools.circuit #zoomLbl{display:none}
+#tools:not(.circuit) .circ-only{display:none}
+#tools #bCircEdit[aria-pressed=true]{background:var(--accent);color:var(--onAccent)}
+#tools .circ-only:disabled{opacity:.4;cursor:default}
 /* simulación */
 #tlWrap{position:relative;border-radius:14px;background:var(--raised);overflow:hidden;flex:none}
 #tl{display:block;width:100%;cursor:grab;touch-action:none}
@@ -616,6 +660,8 @@ pre.eserial{flex:none;min-height:0;max-height:140px;padding:8px 10px;border-radi
         <button id="bUndo" class="ico" aria-label="Deshacer" title="Deshacer (Ctrl+Z)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button>
         <button id="bRedo" class="ico" aria-label="Rehacer" title="Rehacer (Ctrl+Shift+Z)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/></svg></button>
         <span class="sep"></span>
+        <button id="bCircEdit" class="circ-only" aria-pressed="false" title="Editar el circuito: mover, cablear y borrar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg><span class="lbl">Editar</span></button>
+        <button id="bCircAdd" class="circ-only" title="Agregar una pieza al circuito" aria-label="Agregar una pieza"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="lbl">Pieza</span></button>
         <button id="bLayout" title="Ordenar el diagrama por columnas" aria-label="Ordenar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="6" height="6" rx="1.5"/><rect x="3" y="14" width="6" height="6" rx="1.5"/><rect x="15" y="9" width="6" height="6" rx="1.5"/><path d="M9 7h3v10H9M12 12h3"/></svg><span class="lbl">Ordenar</span></button>
         <button id="bConnect" title="Conectar: toca el origen y luego el destino" aria-label="Conectar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="6" r="2.5"/><path d="M7.5 18H12a4 4 0 0 0 4-4v-1.5a4 4 0 0 1 .5-4"/></svg><span class="lbl">Conectar</span></button>
         <button id="bDel" class="ico" aria-label="Borrar selección" title="Borrar selección (Supr)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
