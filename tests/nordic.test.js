@@ -23,7 +23,7 @@ const wire = (d, ...w) => w.forEach(x => d.circuit.connections.push([x[0], x[1],
 test('placas del proyecto: la Pico por omisión (sin el campo) y el nRF52840 DK solo visual', () => {
   assert.equal(R.boardOf({}).id, 'pico');
   assert.equal(R.boardOf({ board: 'otra' }).id, 'pico');
-  assert.deepEqual(Object.keys(R.BOARDS), ['pico', 'nrf52840dk']);
+  assert.deepEqual(Object.keys(R.BOARDS), ['pico', 'nrf52840dk', 'nrf54l15_connectkit', 'xiao_nrf54l15']);
   const dk = R.boardOf({ board: 'nrf52840dk' });
   assert.equal(dk.emulated, false);
   assert.equal(dk.why, 'La emulación del nRF52840 todavía no está disponible');

@@ -641,18 +641,21 @@ $('#side').addEventListener('click',e=>{const a=e.target.closest('[data-add]'),p
 $('#side').addEventListener('input',e=>{const i=e.target.closest('[data-cfg]');if(!i)return;S.cfg[i.dataset.cfg]=+i.value;refresh(true);});
 $('#side').addEventListener('change',e=>{const i=e.target.closest('[data-cfgsel]');if(i)setRtos(i.value);const b=e.target.closest('[data-cfgboard]');if(b)setBoard(b.value);});
 /* ---------- placa del proyecto (cfg.board; sin el campo, la Raspberry Pi Pico) ----------
-   El nRF52840 DK es solo visual en el emulador: su circuito, su mapa de pines y su proyecto Zephyr (con el overlay del circuito), sin corrida real.
+   Las placas Nordic (nRF52840 DK, nRF54L15 Connect Kit, XIAO nRF54L15) son solo visuales en el emulador: su circuito, su mapa de pines y su
+   proyecto Zephyr (con el overlay del circuito), sin corrida real.
    Cambiar de placa con un circuito pregunta: un circuito nuevo para la placa nueva o conservar el actual. Nunca se convierte, y deshacer lo recupera. */
 const BOARD=()=>RTOS.boardOf(S.cfg);
 let boardAsk=null;
-function syncBoardUi(){const b=BOARD(),sel=$('#boardSel');if(sel&&sel.value!==b.id)sel.value=b.id;$('#boardChip').title='Placa del proyecto: '+b.label+' ('+b.mcu+')'+(b.emulated?'. Es la del circuito, la del código y la de la corrida real en el emulador':'. Solo visual: '+b.why.toLowerCase()+'; el circuito, el mapa de pines y el proyecto Zephyr sí');
+/* «el nRF52840 DK», «la XIAO nRF54L15» */
+const bOn=b=>(b.art==='La'?'la ':'el ')+b.short;
+function syncBoardUi(){const b=BOARD(),sel=$('#boardSel');if(sel&&sel.value!==b.id)sel.value=b.id;$('#boardChip').title='Placa del proyecto: '+b.label+' ('+b.mcu+')'+(b.emulated?'. Es la del circuito, la del código y la de la corrida real en el emulador':'. Solo visual: '+b.why.charAt(0).toLowerCase()+b.why.slice(1)+'; el circuito, el mapa de pines y el proyecto Zephyr sí');
   const eb=document.querySelector('#simEng [data-eng=emulador]');if(eb){eb.disabled=!b.emulated;eb.title=b.emulated?'Emulador: compila el firmware y lo ejecuta en un Raspberry Pi Pico emulado':b.why;}
-  const z=$('#bZipEmu');if(z){z.firstChild.textContent=b.emulated?'Descargar proyecto para el emulador':'Descargar proyecto Zephyr para el '+b.short;z.title=b.emulated?'Firmware del Pico, platformio.ini y diagram.json, para abrir el proyecto en el emulador':'Proyecto Zephyr para '+b.label+' ('+b.zephyr+'): main.c, prj.conf, CMakeLists.txt, el overlay del circuito y diagram.json';}
+  const z=$('#bZipEmu');if(z){z.firstChild.textContent=b.emulated?'Descargar proyecto para el emulador':'Descargar proyecto Zephyr para '+bOn(b);z.title=b.emulated?'Firmware del Pico, platformio.ini y diagram.json, para abrir el proyecto en el emulador':'Proyecto Zephyr para '+b.label+' ('+b.zephyr+'): main.c, prj.conf, CMakeLists.txt, el overlay del circuito y diagram.json';}
   try{if(!b.emulated&&ENG==='emulador')setEng('model');}catch(_){/* al arrancar, antes de que exista el motor */}}
 function setBoard(v){if(!RTOS.BOARDS[v]||BOARD().id===v){syncBoardUi();return;}if(guided()){syncBoardUi();toast('Los retos de la Ruta usan la Raspberry Pi Pico');return;}
   if(CX&&S.circuit&&!CX.isEmpty(S.circuit)){boardAsk=v;const to=RTOS.BOARDS[v],from=BOARD();
     $('#boardT').textContent='Cambiar a '+to.label;$('#boardMsg').textContent='El circuito tiene piezas y cables para '+from.label+'. ¿Qué hago con él?';
-    $('#boardNewSub').textContent='Solo '+to.label+(to.id==='nrf52840dk'?', con sus LEDs y pulsadores':'')+'. Los bloques quedan sin enlazar al circuito.';
+    $('#boardNewSub').textContent='Solo '+to.label+(to.zephyr?', con '+(to.id==='nrf52840dk'?'sus LEDs y pulsadores':'su LED y su pulsador'):'')+'. Los bloques quedan sin enlazar al circuito.';
     $('#boardKeepSub').textContent='Sigue siendo de '+from.label+': el proyecto pasa a '+to.short+' y Problemas avisa que el circuito es de otra placa.';
     openScrim('#boardWrap');$('#boardNew').focus();syncBoardUi();return;}
   applyBoard(v,'new');}
@@ -664,7 +667,7 @@ function applyBoard(v,how){const to=RTOS.BOARDS[v],from=BOARD();if(!to)return;if
 $('#boardSel').addEventListener('change',e=>setBoard(e.target.value));
 $('#boardNew').addEventListener('click',()=>{const v=boardAsk;boardAsk=null;closeScrim($('#boardWrap'));if(v)applyBoard(v,'new');});
 $('#boardKeep').addEventListener('click',()=>{const v=boardAsk;boardAsk=null;closeScrim($('#boardWrap'));if(v)applyBoard(v,'keep');});
-function setRtos(v){if((S.cfg.rtos||'freertos')===v)return;if(!guard('cfg.rtos','cambiar el RTOS')){$('#rtosSel').value=S.cfg.rtos||'freertos';return;}S.cfg.rtos=v;refresh();renderCfg();renderRules();if(S.trace)runSim(false);if(BOARD().id==='nrf52840dk')toast(v==='zephyr'?'Zephyr en el nRF52840 DK: el código usa los LEDs y pulsadores del devicetree y el overlay del circuito':'FreeRTOS en el nRF52840 DK: el port de la placa (nRF5 SDK o nrfx) queda fuera del proyecto generado');else toast(v==='zephyr'?'Perfil Zephyr: sin tarea daemon, k_mutex recursivo, prioridades invertidas en el código':'Perfil FreeRTOS');}
+function setRtos(v){if((S.cfg.rtos||'freertos')===v)return;if(!guard('cfg.rtos','cambiar el RTOS')){$('#rtosSel').value=S.cfg.rtos||'freertos';return;}S.cfg.rtos=v;refresh();renderCfg();renderRules();if(S.trace)runSim(false);const bz=BOARD();if(bz.zephyr)toast(v==='zephyr'?'Zephyr en '+bOn(bz)+': el código usa '+(bz.id==='nrf52840dk'?'los LEDs y pulsadores':'el LED y el pulsador')+' del devicetree y el overlay del circuito':'FreeRTOS en '+bOn(bz)+': el port de la placa ('+(bz.port||'nrfx')+') queda fuera del proyecto generado');else toast(v==='zephyr'?'Perfil Zephyr: sin tarea daemon, k_mutex recursivo, prioridades invertidas en el código':'Perfil FreeRTOS');}
 $('#rtosSel').addEventListener('change',e=>setRtos(e.target.value));
 const PAN=(()=>{let p=null;try{p=JSON.parse(localStorage.getItem('rtos-panels'));}catch(_){}return p&&typeof p==='object'?p:{side:true,right:innerWidth>=1360,bottom:innerHeight>=720};})();
 function setPanel(k,on){PAN[k]=on==null?!PAN[k]:!!on;applyPanels();try{localStorage.setItem('rtos-panels',JSON.stringify(PAN));}catch(_){}}
@@ -949,6 +952,9 @@ const autoOn=()=>lsGet(LSA)!=='0';
 const liveDesign=()=>clone(designOf());
 const plural=(n,s,p)=>n+' '+(n===1?s:p||s+'s');
 const keepName=d=>{d.cfg=Object.assign({},d.cfg);if(!d.cfg.name&&S.cfg.name)d.cfg.name=S.cfg.name;return d;};
+/* Una plantilla (incluido «Diseño vacío») cambia el diseño, no la placa del proyecto: con el nRF52840 DK o una placa del nRF54L15,
+   «Diseño vacío» deja solo esa placa en el circuito (circuitOf), no la Pico. */
+const keepBoard=d=>{d.cfg=Object.assign({},d.cfg);if(!d.cfg.board&&S.cfg.board)d.cfg.board=S.cfg.board;return d;};
 const PIN_IC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.8l-1.8-.9A2 2 0 0 1 15 10.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>';
 const STAR_IC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-3-5.4 3 1.1-6-4.5-4.2 6.1-.8z"/></svg>';
 const DL_IC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"/></svg>';
@@ -1265,7 +1271,7 @@ function refresh(keepFocus){const ae=document.activeElement,inTask=ae&&ae.closes
 $('#bConnect').addEventListener('click',e=>{S.connect=!S.connect;S.pendingFrom=null;e.currentTarget.classList.toggle('on',S.connect);toast(S.connect?'Toca el nodo origen':'Modo conectar desactivado');draw();});
 $('#bDel').addEventListener('click',()=>{if(!S.sel)return toast('Nada seleccionado');if(!guard('struct','borrar bloques ni conexiones'))return;let msg='Conexión borrada';if(S.sel.type==='node'){const ids=new Set(S.grp.size>1&&S.grp.has(S.sel.id)?[...S.grp]:[S.sel.id]);[...ids].forEach(i=>{const n=byId(i);if(!n||n.p.daemon)ids.delete(i);});if(!ids.size)return toast('La daemon desaparece sola cuando no hay timers ni eventos desde ISR');S.nodes=S.nodes.filter(n=>!ids.has(n.id));S.edges=S.edges.filter(e=>!ids.has(e.from)&&!ids.has(e.to));msg=ids.size>1?ids.size+' bloques borrados':'Bloque borrado';}else S.edges=S.edges.filter(e=>e.id!==S.sel.id);S.sel=null;S.grp=new Set();refresh();toast(msg,UNDO);});
 $('#bLayout').addEventListener('click',()=>{layout(S.nodes,S.edges,{colW:350,boxW:NW,boxH:NH});fitView();refresh(true);toast('Ordenado por flujo de la señal');});
-$('#tpl').addEventListener('change',e=>{if(guided()){e.target.value='custom';return;}if(e.target.value==='custom')return;if(S.nodes.length||S.circuit)autoVersion('Antes de importar');clearTimeout(histT);commitHist();setDesign(keepName(spread(clone(TPL[e.target.value]))));if(S.trace)runSim(false);});
+$('#tpl').addEventListener('change',e=>{if(guided()){e.target.value='custom';return;}if(e.target.value==='custom')return;if(S.nodes.length||S.circuit)autoVersion('Antes de importar');clearTimeout(histT);commitHist();setDesign(keepBoard(keepName(spread(clone(TPL[e.target.value])))));if(S.trace)runSim(false);});
 $('#bExport').addEventListener('click',()=>{autoVersion('Exportación');saveFile(slug()+'.json',designJSON(),'application/json',()=>showText('Diseño (JSON)',designJSON())).then(ok=>{if(ok)toast('Diseño exportado');});});
 $('#dlgClose').addEventListener('click',()=>$('#dlg').style.display='none');
 {const m=$('#mFile');document.addEventListener('click',e=>{if(m.open&&!m.contains(e.target))m.open=false;});m.querySelector('.menu-pop').addEventListener('click',()=>{m.open=false;});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&m.open)m.open=false;});}
@@ -1283,11 +1289,11 @@ function showText(title,text){$('#dlgT').textContent=title;$('#dlgImg').style.di
 const designJSON=()=>designText(designOf());
 $('#bZip').addEventListener('click',()=>{autoVersion('Exportación');const files=projFiles().concat([{name:'diseno.json',text:designJSON()}],S.circuit&&RTOSCircuito.has()?[{name:'diagram.json',text:RTOSCircuito.text(S.circuit)}]:[]);
   saveFile(slug()+'.zip',RTOS.zipStore(files.map(f=>({name:slug()+'/'+f.name,text:f.text}))),'application/zip',()=>{showText('Archivos del proyecto',files.map(f=>'/* ========== '+f.name+' ========== */\n'+f.text).join('\n\n'));toast('Esta vista no permite descargas: copia los archivos');}).then(ok=>{if(ok)toast('Proyecto guardado: '+files.length+' archivos');});});
-/* Proyecto Zephyr para una placa solo visual (nRF52840 DK): el diseño generado con Zephyr aunque el proyecto esté en FreeRTOS, el overlay del circuito,
+/* Proyecto Zephyr para una placa solo visual (las Nordic): el diseño generado con Zephyr aunque el proyecto esté en FreeRTOS, el overlay del circuito,
    diagram.json y un LEEME con los pasos para compilar y grabar */
 function zipZephyrBoard(){const b=BOARD(),d=designOf(),files=RTOS.designFiles(Object.assign({},d,{cfg:Object.assign({},S.cfg,{rtos:'zephyr'})}),projName());if(!files.length){toast('No se pudo generar el proyecto Zephyr');return;}
   const ov=files.some(f=>f.name==='app.overlay');
-  files.push({name:'LEEME.txt',text:'Proyecto Zephyr para '+b.label+', generado por RTOS Lab.\n\nCompilar y grabar (con el SDK de Zephyr y west):\n  west build -b '+b.zephyr+' .\n  west flash\n\n'+(ov?'app.overlay lleva lo que el circuito cambia del devicetree de la placa (pinctrl, dispositivos I2C, pulsadores y LEDs externos).\n':'El circuito usa solo los LEDs y pulsadores de la placa: no hace falta overlay.\n')+(ZEPU()?'':'El proyecto de RTOS Lab está en FreeRTOS: este es el mismo diseño con Zephyr.\n')+'La emulación del nRF52840 todavía no está disponible: el emulador solo corre la Raspberry Pi Pico.\n'});
+  files.push({name:'LEEME.txt',text:'Proyecto Zephyr para '+b.label+', generado por RTOS Lab.\n\nCompilar y grabar (con el SDK de Zephyr y west):\n  west build -b '+b.zephyr+' .\n  west flash\n\n'+(ov?'app.overlay lleva lo que el circuito cambia del devicetree de la placa (pinctrl, dispositivos I2C, pulsadores y LEDs externos).\n':'El circuito usa solo los LEDs y pulsadores de la placa: no hace falta overlay.\n')+(ZEPU()?'':'El proyecto de RTOS Lab está en FreeRTOS: este es el mismo diseño con Zephyr.\n')+(b.bsp?b.bsp+'\n':'')+b.why+': el emulador solo corre la Raspberry Pi Pico.\n'});
   if(S.circuit&&CX)files.push({name:'diagram.json',text:CX.text(S.circuit,b.id)});
   autoVersion('Exportación');const base=slug()+'-'+b.id+'-zephyr';
   saveFile(base+'.zip',RTOS.zipStore(files.map(f=>({name:base+'/'+f.name,text:f.text}))),'application/zip',()=>{showText('Proyecto Zephyr para '+b.label,files.map(f=>'/* ========== '+f.name+' ========== */\n'+f.text).join('\n\n'));toast('Esta vista no permite descargas: copia los archivos');}).then(ok=>{if(ok)toast('Proyecto Zephyr para '+b.short+': '+files.length+' archivos');});}
@@ -1489,7 +1495,7 @@ function circAfterLoad(){circReset();if(ED){circSync();ED.mark();circFit.auto=tr
 function circHistState(pending){if(ED)ED.setHistoryState({canUndo:hi>0||!!pending,canRedo:!pending&&hi<H.length-1});}
 /* de un bloque a su pieza o su pin en el circuito */
 function circMarkFor(n){const pm=circPM(),b=n&&CX&&CX.bindOf(n);if(!b||!pm)return null;const bp=pm.board.partId,pins=[];
-  if(CX.isBus(b.pin)){const m=/^(I2C|UART)(\d)$/.exec(b.pin),bus=(m[1]==='I2C'?pm.buses.i2c:pm.buses.uart).find(x=>x.bus===+m[2]);if(bus)(m[1]==='I2C'?bus.sda.concat(bus.scl):[bus.tx,bus.rx]).forEach(p=>pins.push(bp+':'+p));}
+  if(CX.isBus(b.pin)){const m=/^(I2C|UART)(\d+)$/.exec(b.pin),bus=(m[1]==='I2C'?pm.buses.i2c:pm.buses.uart).find(x=>x.bus===+m[2]);if(bus)(m[1]==='I2C'?bus.sda.concat(bus.scl):[bus.tx,bus.rx]).forEach(p=>pins.push(bp+':'+p));}
   else pins.push(bp+':'+b.pin);return {parts:b.part?[b.part]:[],pins};}
 function circJump(id){const n=byId(id);if(!n)return;if(guided())return;setMode('circuit');const mk=circMarkFor(n);
   circWhen(ed=>{if(mk){ed.mark(mk);if(mk.parts[0])ed.select({part:mk.parts[0]});}else ed.mark();});
@@ -1527,8 +1533,8 @@ function circPaneState(){if(!$('#circPane'))return;const on=inCirc()&&!guided(),
   card.hidden=!(on&&empty&&ED);
   if(!card.hidden){const pv=starterPreview(),key=pv+'|'+S.nodes.length;if(card.dataset.k!==key){card.dataset.k=key;
     const items=pv?pv.split(', ').map(t=>'<li><i style="--fc:'+(/pulsador/.test(t)?'var(--net-in)':/LED/.test(t)?'var(--net-out)':/EEPROM|BME280/.test(t)?'var(--net-sda)':/potenci/.test(t)?'var(--net-adc)':'var(--net-out)')+'"></i>'+esc(t)+'</li>').join(''):'';
-    const dk=BOARD().id==='nrf52840dk';
-    card.innerHTML='<span class="tile">'+CHIP_IC+'</span><b>El circuito tiene solo la placa</b><p>'+(dk?'Arma un circuito inicial desde el diseño: las ISR de GPIO toman BUTTON1–BUTTON4 y las tareas LED1–LED4 de la placa (sin cablear nada); lo que no quepa y los periféricos van al conector. O agrega piezas con «Pieza» y cabléalas.':'Arma un circuito inicial desde el diseño: un pulsador por cada ISR de GPIO, un LED con su resistencia por cada tarea y los periféricos en sus pines. O agrega piezas con «Pieza» y cabléalas.')+'</p>'+
+    const ob=BOARD().zephyr&&CX.boardCat(BOARD().id).onboard||[],obl=k=>{const x=ob.filter(o=>(o.kind||'led')===k).map(o=>o.name);return x.length>2?x[0]+'–'+x[x.length-1]:x.join(' y ');},dk=ob.length>0;
+    card.innerHTML='<span class="tile">'+CHIP_IC+'</span><b>El circuito tiene solo la placa</b><p>'+(dk?(ob.length>2?'Arma un circuito inicial desde el diseño: las ISR de GPIO toman '+obl('button')+' y las tareas '+obl('led')+' de la placa (sin cablear nada); lo que no quepa y los periféricos van al conector. O agrega piezas con «Pieza» y cabléalas.':'Arma un circuito inicial desde el diseño: una ISR de GPIO toma el pulsador de la placa ('+obl('button')+') y una tarea su LED ('+obl('led')+'), sin cablear nada; lo demás y los periféricos van al conector. O agrega piezas con «Pieza» y cabléalas.'):'Arma un circuito inicial desde el diseño: un pulsador por cada ISR de GPIO, un LED con su resistencia por cada tarea y los periféricos en sus pines. O agrega piezas con «Pieza» y cabléalas.')+'</p>'+
       (items?'<ul aria-label="Piezas del circuito inicial">'+items+'</ul>':'')+'<div class="row"><button class="primary" data-starter'+(pv?'':' disabled')+'>Crear circuito inicial</button>'+(pv?'':'<span class="note">El diseño no tiene nada que llevar al circuito</span>')+'</div>';}}
   /* la tarjeta tapa parte del lienzo: el ajuste a la vista deja libre ese lado (a la izquierda, o arriba si el lienzo es angosto) */
   if(ED){const pane=$('#circPane'),w=card.hidden?0:card.offsetWidth+28,hgt=card.hidden?0:card.offsetHeight+28,wide=pane.clientWidth-w>=260,ins=card.hidden?null:wide?{left:w}:{top:hgt},k=JSON.stringify(ins);
@@ -1569,7 +1575,7 @@ function renderPins(){const box=$('#tab-pins');if(!box||!inCirc())return;
     h+='</div>';
     const roles=[...new Set(used.map(p=>pinColor(p)+'|'+(p.use==='digital-input'?'Entrada':p.use==='digital-output'||p.use==='pwm'?'Salida':p.use==='adc'?'Analógica':p.use==='i2c'?(p.i2c&&p.i2c.signal==='SCL'?'I2C SCL':'I2C SDA'):'')))].filter(x=>!/\|$/.test(x));
     if(roles.length>1)h+='<div class="pinlegend" aria-label="Colores de los cables">'+roles.concat(['var(--net-gnd)|GND','var(--net-power)|'+(BOARD().id==='pico'?'3V3':'VDD')]).map(x=>{const [c,t]=x.split('|');return '<span><i style="--fc:'+c+'"></i>'+esc(t)+'</span>';}).join('')+'</div>';}
-  /* LEDs y pulsadores soldados en la placa (nRF52840 DK): están en el mapa sin cablear nada, y se enlazan como cualquier pieza */
+  /* LEDs y pulsadores soldados en la placa (Nordic): están en el mapa sin cablear nada, y se enlazan como cualquier pieza */
   const obp=gp.filter(p=>p.onboard&&p.onboard.length&&!p.used);
   if(obp.length){h+='<h2>En la placa</h2><div class="pinsec">';
     obp.forEach(p=>{const o=p.onboard[0],on=CPIN===p.pin,btn=o.kind==='button',bl=nodes.filter(n=>{const b=CX.bindOf(n);return b&&(b.pin===p.pin||b.part===o.name);}),facts=p.facts.filter(f=>f.kind!=='pwm-capable');

@@ -42,10 +42,16 @@ function whyNot(a,b){
 /* ---------- plantillas ---------- */
 const CFG0={tick:1,maxSys:5,crit:0.05,rtos:'freertos'};
 /* Placas de un proyecto (cfg.board; sin el campo, la Pico: así los diseños de siempre conservan su firma).
-   El nRF52840 DK es solo visual en el emulador: su circuito, su mapa de pines y su código Zephyr, sin corrida real. */
+   Las placas Nordic son solo visuales en el emulador: su circuito, su mapa de pines y su código Zephyr (con el overlay del
+   circuito), sin corrida real. zephyr: el «board target» de west build; core: el núcleo para el aviso del port de FreeRTOS. */
 const BOARDS={pico:{id:'pico',label:'Raspberry Pi Pico',short:'Pico',mcu:'RP2040',type:'wokwi-pi-pico',emulated:true},
   nrf52840dk:{id:'nrf52840dk',label:'Nordic nRF52840 DK',short:'nRF52840 DK',mcu:'nRF52840',type:'board-nrf52840dk',emulated:false,zephyr:'nrf52840dk/nrf52840',
-    why:'La emulación del nRF52840 todavía no está disponible'}};
+    why:'La emulación del nRF52840 todavía no está disponible',core:'Cortex-M4F',port:'nRF5 SDK o nrfx',art:'El'},
+  nrf54l15_connectkit:{id:'nrf54l15_connectkit',label:'MakerDiary nRF54L15 Connect Kit',short:'nRF54L15 Connect Kit',mcu:'nRF54L15',type:'board-nrf54l15-connectkit',emulated:false,
+    zephyr:'nrf54l15_connectkit/nrf54l15/cpuapp',why:'La emulación del nRF54L15 todavía no está disponible',core:'Cortex-M33',port:'nrfx',art:'El',
+    bsp:'La placa no está en Zephyr upstream: hace falta el BSP de MakerDiary (github.com/makerdiary/nrf54l15-connectkit) en el workspace de west.'},
+  xiao_nrf54l15:{id:'xiao_nrf54l15',label:'Seeed Studio XIAO nRF54L15',short:'XIAO nRF54L15',mcu:'nRF54L15',type:'board-xiao-nrf54l15',emulated:false,
+    zephyr:'xiao_nrf54l15/nrf54l15/cpuapp',why:'La emulación del nRF54L15 todavía no está disponible',core:'Cortex-M33',port:'nrfx',art:'La'}};
 const BOARD_TYPES=new Set(Object.values(BOARDS).map(b=>b.type));
 const boardOf=cfg=>BOARDS[cfg&&cfg.board]||BOARDS.pico;
 const TPL={
@@ -485,7 +491,7 @@ const ins=(n,k)=>S.edges.filter(e=>e.to===n.id&&(k?kindOf(e)===k:EK[kindOf(e)]&&
 const ZEP=()=>S.cfg&&S.cfg.rtos==='zephyr';
 const BRD=()=>boardOf(S.cfg);
 /* Zephyr en el nRF52840 DK: lo que el circuito pide del devicetree (overlay, prj.conf y enlaces a alias), o null */
-const DKDT=()=>{if(BRD().id!=='nrf52840dk'||!CIRC||!CIRC.has()||!CIRC.zephyrDT)return null;try{return CIRC.zephyrDT({nodes:S.nodes,edges:S.edges,cfg:S.cfg,circuit:S.circuit},CIRC.pinMap(S.circuit,'nrf52840dk'));}catch(_){return null;}};
+const DKDT=()=>{const b=BRD();if(!b.zephyr||!CIRC||!CIRC.has()||!CIRC.zephyrDT)return null;try{return CIRC.zephyrDT({nodes:S.nodes,edges:S.edges,cfg:S.cfg,circuit:S.circuit},CIRC.pinMap(S.circuit,b.id));}catch(_){return null;}};
 // ISR del tick del RTOS: no se conecta a nada; su efecto es implícito (despierta periódicas y timers)
 const isTick=n=>!!n&&n.kind==='isr'&&(n.p.tick===true||(n.p.tick!==false&&/tick/i.test(n.name||'')));
 const trig=n=>(+n.p.trigger||1);
@@ -800,7 +806,7 @@ function simulateDesign(opt){
 function genFreeRTOS(){
   const T=S.nodes.filter(n=>n.kind==='task'&&!n.p.daemon).sort((a,b)=>b.p.prio-a.p.prio),I=S.nodes.filter(n=>n.kind==='isr'),O=k=>S.nodes.filter(n=>n.kind===k);
   const o=['/* Generado desde el diagrama de diseño. Completa la lógica marcada con TODO. */'];
-  if(BRD().id==='nrf52840dk')o.push('/* Placa: Nordic nRF52840 DK. Este es el código FreeRTOS del diseño; el port de la placa (nRF5 SDK o nrfx: reloj, GPIO,',' * interrupciones, FreeRTOSConfig del Cortex-M4F) queda fuera de este proyecto. Con Zephyr, RTOS Lab genera el proyecto completo',' * para nrf52840dk/nrf52840, con el overlay del circuito. */');
+  {const b=BRD();if(b.zephyr)o.push('/* Placa: '+b.label+'. Este es el código FreeRTOS del diseño; el port de la placa ('+(b.port||'nrfx')+': reloj, GPIO,',' * interrupciones, FreeRTOSConfig del '+(b.core||'Cortex-M')+') queda fuera de este proyecto. Con Zephyr, RTOS Lab genera el proyecto completo',' * para '+b.zephyr+', con el overlay del circuito. */');}
   o.push('#include "FreeRTOS.h"','#include "task.h"','#include "queue.h"','#include "semphr.h"');
   if(O('evgroup').length)o.push('#include "event_groups.h"');if(O('sbuf').length)o.push('#include "stream_buffer.h"','#include "message_buffer.h"');if(O('timer').length)o.push('#include "timers.h"');
   o.push('');const d=daemon();
@@ -889,7 +895,7 @@ function genZephyr(){
   I.forEach((i,ix)=>{if(!gpioIn(i))o.push('#ifndef '+cid(i.name)+'_IRQn','#define '+cid(i.name)+'_IRQn '+ix+'   /* TODO: número de IRQ del SoC (devicetree) */','#endif');});if(I.some(i=>!gpioIn(i)))o.push('');
   if(DT){/* pines del circuito por su alias del devicetree (los de la placa: sw0–sw3, led0–led3; los externos, del overlay) */
     let any=false;I.filter(gpioIn).forEach(i=>{const b=BD[i.id];o.push('static const struct gpio_dt_spec '+cid(i.name)+'_pin = GPIO_DT_SPEC_GET('+b.spec+', gpios);   /* '+b.part+' · '+b.pin+(b.onboard?' (de la placa)':'')+' */','static struct gpio_callback '+cid(i.name)+'_cb;');any=true;});
-    T.filter(gpioOut).forEach(t=>{const b=BD[t.id];o.push('static const struct gpio_dt_spec '+cid(t.name)+'_led = GPIO_DT_SPEC_GET('+b.spec+', gpios);   /* '+b.part+' · '+b.pin+(b.onboard?' (de la placa, activo en bajo)':'')+' */');any=true;});
+    T.filter(gpioOut).forEach(t=>{const b=BD[t.id];o.push('static const struct gpio_dt_spec '+cid(t.name)+'_led = GPIO_DT_SPEC_GET('+b.spec+', gpios);   /* '+b.part+' · '+b.pin+(b.onboard?' (de la placa'+(b.activeLevel==='high'?', activo en alto':', activo en bajo')+')':'')+' */');any=true;});
     S.nodes.filter(n=>n.kind==='periph'&&BD[n.id]&&BD[n.id].kind==='i2c').forEach(n=>{const b=BD[n.id];o.push('static const struct device *const '+cid(n.name)+'_dev = DEVICE_DT_GET(DT_NODELABEL('+(b.node||b.bus)+'));   /* '+(b.part?b.part+(b.addr?' en '+b.addr:'')+' · ':'')+b.bus+' */');any=true;});
     if(any)o.push('');}
   O('queue').forEach(q=>o.push('K_MSGQ_DEFINE('+cid(q.name)+', '+q.p.size+', '+q.p.len+', 4);   /* '+q.p.len+' × '+q.p.size+' B */'));
@@ -1183,7 +1189,7 @@ function genZephyrConf(){
 function genZephyrCMake(name){
   const I=S.nodes.filter(n=>n.kind==='isr'&&!isTick(n));
   const o=['# CMakeLists.txt · generado desde el diseño'],DT=DKDT(),gI=DT?I.filter(i=>!(DT.bind[i.id]&&DT.bind[i.id].kind==='input')):I;
-  if(DT){o.push('# Placa: '+DT.label+'. Compilar y grabar:','#   west build -b '+DT.board+' .','#   west flash');if(DT.overlay)o.push('# app.overlay (junto a este archivo) se aplica solo: lleva lo que el circuito cambia del devicetree.');}
+  if(DT){o.push('# Placa: '+DT.label+'. Compilar y grabar:','#   west build -b '+DT.board+' .','#   west flash');if(BRD().bsp)o.push('# '+BRD().bsp);if(DT.overlay)o.push('# app.overlay (junto a este archivo) se aplica solo: lleva lo que el circuito cambia del devicetree.');}
   o.push('cmake_minimum_required(VERSION 3.20.0)','find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})','project('+(cid(name||'firmware')||'firmware')+')','','target_sources(app PRIVATE src/main.c)');
   if(gI.length)o.push('','# Números de IRQ: tómalos del devicetree de tu placa o defínelos aquí.','# target_compile_definitions(app PRIVATE '+gI.map((i,ix)=>cid(i.name)+'_IRQn='+ix).join(' ')+')');
   o.push('');return o.join('\n');}

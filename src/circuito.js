@@ -1,4 +1,4 @@
-/* Circuito del proyecto: el diagram.json (formato de Wokwi) de la placa del proyecto (Raspberry Pi Pico o Nordic nRF52840 DK, solo visual),
+/* Circuito del proyecto: el diagram.json (formato de Wokwi) de la placa del proyecto (Raspberry Pi Pico, o una Nordic solo visual: nRF52840 DK, nRF54L15 Connect Kit, XIAO nRF54L15),
    su mapa de pines y lo que RTOS Lab cruza con el diseño.
    El mapa de pines lo deduce la lógica del emulador (vendor/emulador-circuito/emulador-circuito-logica.js, global EmuladorCircuitoLogica);
    aquí está lo que solo RTOS Lab puede hacer porque conoce los bloques:
@@ -15,11 +15,14 @@ const RTOS=NODE?require('./core.js'):root.RTOS;
 let LOGIC=null;try{LOGIC=NODE?require('../vendor/emulador-circuito/emulador-circuito-logica.js'):(root.EmuladorCircuitoLogica||null);}catch(_){LOGIC=null;}
 const clone=o=>o==null?o:JSON.parse(JSON.stringify(o));
 const BOARD_TYPE='wokwi-pi-pico';
-/* placas del catálogo del emulador (las de proyectos de RTOS Lab: pico y nrf52840dk); sin la lógica, solo la Pico */
+/* placas del catálogo del emulador (las de proyectos de RTOS Lab: pico y las Nordic); sin la lógica, solo la Pico */
 const BOARDS=()=>LOGIC?LOGIC.catalog.boards:[{id:'pico',type:BOARD_TYPE,partId:'pico',label:'Raspberry Pi Pico',pins:[],onboard:[]}];
 const isBoardType=t=>BOARDS().some(b=>b.type===t);
 const boardCat=id=>BOARDS().find(b=>b.id===id)||BOARDS()[0];
 const NRF='nrf52840dk';
+/* placas Nordic (solo visuales, con Zephyr): el DK y las del nRF54L15 */
+const NORDIC=['nrf52840dk','nrf54l15_connectkit','xiao_nrf54l15'];
+const isNordic=id=>NORDIC.includes(id);
 const isTickN=n=>!!n&&n.kind==='isr'&&(n.p.tick===true||(n.p.tick!==false&&/tick/i.test(n.name||'')));
 const plural=(n,s,p)=>n+' '+(n===1?s:(p||s+'s'));
 const list=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' y '+a[a.length-1];
@@ -63,7 +66,7 @@ const WTITLE={'board-visual-only':'Placa solo visual','input-floating':'Entrada 
   'no-internal-pull':'Pin sin pull interno','stdio-pin-used':'Pin de la salida serie en uso','pins-shorted':'Dos pines unidos','pin-tied-to-rail':'Pin unido a una alimentación','led-reversed':'LED al revés','transistor-no-base-resistor':'Transistor sin resistencia de base',
   'transistor-no-load':'Transistor sin carga','pwm-not-available':'PWM no disponible','pwm-slice-shared':'Dos salidas PWM en el mismo slice','i2c-bus-split':'Bus I2C partido','i2c-incomplete':'Bus I2C incompleto','part-pin-unconnected':'Pieza con pines sin conectar',
   'part-shorted':'Pieza en cortocircuito','dangling-wire':'Cable suelto','part-unknown':'Pieza desconocida','no-board':'Circuito sin placa','part-visual-only':'Pieza solo visual','part-not-emulated-on-board':'Pieza no emulada en esta placa',
-  'pin-not-emulated':'Pin no emulado','i2c-address-not-emulated':'Dirección I2C no emulada','part-unconnected':'Pieza sin conectar'};
+  'pin-not-emulated':'Pin no emulado','pinctrl-invalid':'Periférico en un pin que no lo admite','pinctrl-clock-pin':'SCL fuera de un pin de reloj','i2c-address-not-emulated':'Dirección I2C no emulada','part-unconnected':'Pieza sin conectar'};
 const SEV={error:'fail',warning:'warn',info:'info'};
 
 /* ---------- enlaces de bloques con el circuito ---------- */
@@ -77,7 +80,7 @@ function bindKind(n){if(!n||!n.p||n.p.daemon)return null;
 const GPIO_RX=/gpio|bot[oó]n|btn|button|exti|puls|tecla|key|switch|interruptor|alarma|sensor|pin\b|irq\d/i;
 const gpioLike=n=>bindKind(n)==='input'&&n.kind==='isr'&&(n.p.hw==='gpio'||GPIO_RX.test(n.name||''));
 const bindOf=n=>n&&n.p&&n.p.pin?{pin:String(n.p.pin),part:n.p.part?String(n.p.part):null}:null;
-const isBus=pin=>/^(I2C|UART)\d$/.test(pin);
+const isBus=pin=>/^(I2C|UART)\d+$/.test(pin);   // I2C0 (Pico, DK), I2C22 (XIAO nRF54L15), UART30
 /* lo que el circuito ofrece para un tipo de enlace: [{pin, part, label, detail}] */
 function candidates(kind,pm){if(!pm||!kind)return [];const out=[];
   const pins=pm.pins.filter(p=>p.kind==='gpio');
@@ -96,7 +99,7 @@ function inputTxt(i){return EDGE[i.edge]?EDGE[i.edge]+(i.externalPull?' · pull 
 const boardEmulated=pm=>!pm||!pm.board||boardCat(pm.board.id).emulated!==false;
 function resolve(n,pm){const b=bindOf(n),kind=bindKind(n);if(!b||!pm)return null;const r={pin:b.pin,part:b.part,kind,gpio:gpioOf(b.pin)},emu=boardEmulated(pm);
   const partIn=id=>!!partEntry(pm,id);
-  if(isBus(b.pin)){const m=/^(I2C|UART)(\d)$/.exec(b.pin),bus=(m[1]==='I2C'?pm.buses.i2c:pm.buses.uart).find(x=>x.bus===+m[2]&&x.role!=='trace');
+  if(isBus(b.pin)){const m=/^(I2C|UART)(\d+)$/.exec(b.pin),bus=(m[1]==='I2C'?pm.buses.i2c:pm.buses.uart).find(x=>x.bus===+m[2]&&x.role!=='trace');
     if(!bus)return Object.assign(r,{st:b.part&&!partIn(b.part)?'gone':'missing'});
     r.bus=bus;if(b.part&&m[1]==='I2C'){r.device=bus.devices.find(d=>d.part===b.part)||null;if(!r.device)return Object.assign(r,{st:partIn(b.part)?'missing':'gone'});if(!r.device.emulated&&emu)return Object.assign(r,{st:'visual'});}
     if(kind&&kind!==m[1].toLowerCase())return Object.assign(r,{st:'wrong'});
@@ -139,8 +142,9 @@ function debounced(n,design){if(+n.p.debounce>0)return true;const by=id=>(design
    · {type:'resistor', part, pin} · {type:'ground', part, partPin} · {type:'new-isr', pin, part} · {type:'add-for', id} */
 function issues(design,pm,o){o=o||{};design=design||{};const out=[];if(!pm)return out;const nodes=design.nodes||[],edges=design.edges||[],c=norm(design.circuit);
   const want=(design.cfg&&design.cfg.board)||'pico',cat=boardCat(want);
-  /* el nRF52840 DK va con Zephyr: con FreeRTOS, una nota (no un error) */
-  if(want===NRF&&(design.cfg&&design.cfg.rtos||'freertos')!=='zephyr')out.push({st:'info',title:'El nRF52840 DK va mejor con Zephyr',text:'Zephyr trae la placa ('+(cat.zephyrBoard||'nrf52840dk/nrf52840')+'), sus LEDs y pulsadores en el devicetree y el pinctrl de sus buses: RTOS Lab genera el overlay. Con FreeRTOS el código sale igual, pero el port de la placa (nRF5 SDK o nrfx) queda por tu cuenta.',ids:[],parts:[],pins:[],circ:true,kind:'board-rtos'});
+  /* las placas Nordic van con Zephyr: con FreeRTOS, una nota (no un error) */
+  if(isNordic(want)&&(design.cfg&&design.cfg.rtos||'freertos')!=='zephyr'){const rb=RTOS.boardOf({board:want});
+    out.push({st:'info',title:(rb.art||'El')+' '+rb.short+' va mejor con Zephyr',text:'Zephyr trae la placa ('+(cat.zephyrBoard||rb.zephyr)+'), sus LEDs y pulsadores en el devicetree y el pinctrl de sus buses: RTOS Lab genera el overlay. Con FreeRTOS el código sale igual, pero el port de la placa ('+(rb.port||'nrfx')+') queda por tu cuenta.'+(rb.bsp?' '+rb.bsp:''),ids:[],parts:[],pins:[],circ:true,kind:'board-rtos'});}
   /* el circuito guardado es de otra placa (se conservó al cambiar la placa del proyecto) */
   if(c&&boardPart(c)&&boardOf(c)!==want)out.push({st:'warn',title:'El circuito es de otra placa',text:'El proyecto es para '+cat.label+', pero el circuito es de '+boardCat(boardOf(c)).label+': el mapa de pines, los enlaces y el código salen de ese circuito. Empieza uno nuevo para '+cat.label+' (deshacer lo recupera).',ids:[],parts:[],pins:[],circ:true,kind:'board-mismatch',fix:{label:'Circuito nuevo para '+(cat.label.replace(/^Nordic /,'')),op:{type:'new-circuit',board:want}}});
   if(isEmpty(c)&&!nodes.some(bindOf))return out;   // sin circuito no hay nada que cruzar
@@ -162,6 +166,9 @@ function issues(design,pm,o){o=o||{};design=design||{};const out=[];if(!pm)retur
     else if(r.st==='gone')push({st:'warn',title:'Enlace a una pieza que ya no está: '+n.name,text:n.name+' estaba enlazado a '+r.part+' en '+r.pin+', pero esa pieza ya no está en el circuito. En la corrida real se le asignará un pin libre.',ids:[n.id],pins:isBus(r.pin)?[]:[r.pin],fix:rebind});
     else if(r.st==='missing'||r.st==='wrong')push({st:'warn',title:'Enlace sin pieza en el circuito: '+n.name,text:n.name+' está enlazado a '+r.pin+(r.part?' ('+r.part+')':'')+', pero '+(r.st==='wrong'?'ese pin tiene otra función en el circuito ('+(USE[r.entry&&r.entry.use]||'otra')+')':'ahí ya no hay '+({input:'una entrada',output:'una salida',pwm:'una salida PWM',adc:'una entrada analógica',i2c:'un bus I2C',uart:'una UART'}[r.kind]||'nada que le sirva'))+'.',ids:[n.id],pins:isBus(r.pin)?[]:[r.pin],parts:r.part?[r.part]:[],fix:rebind});
     else if(r.st==='moved')push({st:'warn',title:'La pieza enlazada cambió de pin: '+n.name,text:r.part+' ahora está en '+r.to+' y '+n.name+' sigue enlazado a '+r.pin+'.',ids:[n.id],pins:[r.pin,r.to],parts:[r.part],fix:{label:'Enlazar a '+r.to,op:{type:'bind',id:n.id,pin:r.to,part:r.part}}});});
+  /* 2b. nRF54L15: los pines de P2 no tienen GPIOTE ni detección: una ISR de GPIO no puede venir de ahí */
+  if(cat.mcu==='nRF54L15')nodes.forEach(n=>{if(bindKind(n)!=='input'||n.kind!=='isr')return;const b=bindOf(n);if(!b||!/^P2\./.test(b.pin))return;
+    push({st:'fail',title:'ISR de GPIO en un pin de P2: '+n.name,text:n.name+' está enlazada a '+b.pin+', pero en el nRF54L15 los pines de P2 no tienen GPIOTE ni detección de flancos: no pueden disparar una interrupción. Usa un pin de P1 o de P0.',ids:[n.id],pins:[b.pin],parts:b.part?[b.part]:[],kind:'gpio-p2-irq'});});
   /* 3. ISR de un contacto mecánico sin antirrebote en el diseño */
   nodes.forEach(n=>{if(bindKind(n)!=='input'||n.kind!=='isr')return;const r=resolve(n,pm);if(!r||(r.st!=='ok'&&r.st!=='visual')||!r.input||!r.input.bounces||debounced(n,design))return;
     push({st:'warn',title:'ISR de un contacto mecánico sin antirrebote: '+n.name,text:r.input.part+' rebota al presionarlo y '+n.name+' se dispararía varias veces en pocos milisegundos. Filtra unos 20 ms: ignora los flancos que llegan antes (antirrebote en la ISR) o arranca un timer de software que lea el pin después.',ids:[n.id],pins:[r.pin],parts:[r.input.part],fix:{label:'Antirrebote de 20 ms en la ISR',op:{type:'debounce',id:n.id,ms:20}}});});
@@ -231,32 +238,41 @@ function toRoute(P){if(LOGIC&&LOGIC.routeFromPoints)return LOGIC.routeFromPoints
   const out=[],r=v=>Math.round(v*10)/10;for(let i=1;i<q.length-1;i++){const dx=r(q[i].x-q[i-1].x),dy=r(q[i].y-q[i-1].y);if(dx)out.push('h'+dx);if(dy)out.push('v'+dy);}return out;}
 /* Celdas: ancho, alto, etiqueta, y en coordenadas locales (desde la esquina izquierda de la celda y desde la altura T de la fila)
    los puntos de entrada de cada cable. Las celdas de abajo reciben los cables desde arriba; las de arriba, desde abajo. */
-const CELL={btnL:{w:85,h:48,lab:18},btnR:{w:85,h:48,lab:18},i2c:{w:82,h:46,lab:0},led:{w:92,h:50,lab:16},bz:{w:83,h:84,lab:18},pot:{w:76,h:72,lab:0},gnd:{w:14,h:0,lab:0},vcc:{w:14,h:0,lab:0}};
+const CELL={btnL:{w:85,h:48,lab:18},btnR:{w:85,h:48,lab:18},i2c:{w:82,h:46,lab:0},i2cR:{w:92,h:46,lab:0},led:{w:92,h:50,lab:16},bz:{w:83,h:84,lab:18},pot:{w:76,h:72,lab:0},gnd:{w:14,h:0,lab:0},vcc:{w:14,h:0,lab:0}};
 const GAP=18;
 /* Arma el circuito inicial sobre la placa sola. plan: [{n, kind:'input'|'i2c'|'output'|'pwm'|'adc', gpio}] ya con pines asignados */
-function layoutStarter(c,plan,pm){const B=boardPart(c),BID=B.id,G=geo(B.type,pm),W=G.w,parts=[],wires=[],binds=[];
+/* Perfil de la placa para el circuito inicial de pines a los lados (la Pico; las Nordic almenadas en SIDE, más abajo):
+   nombre de un GPIO, el bus I2C (pines, lado, GND propio o por el riel, nombre del enlace), los GND de cada fila, el pin de 3,3 V y el GND del potenciómetro */
+const PICO_PROF={pin:g=>'GP'+g,i2c:{sda:'GP4',scl:'GP5',gnd:'GND.2',side:'L',bus:'I2C0'},anchor:{Ltop:'GND.1',Lbottom:'GND.4',Rtop:'GND.7',Rbottom:'GND.5'},vcc:'3V3',potGnd:'GND.6'};
+function layoutStarter(c,plan,pm,prof){prof=prof||PICO_PROF;const B=boardPart(c),BID=B.id,G=geo(B.type,pm),W=G.w,parts=[],wires=[],binds=[],I2=prof.i2c;
   const P=name=>{const q=G.pins.find(x=>x.name===name);return q?{x:q.x,y:q.y}:null;},sideOf=name=>P(name).x<W/2?'L':'R';
   const rows={};const put=(side,dir,s)=>{const k=side+dir;(rows[k]=rows[k]||{side,dir,slots:[]}).slots.push(s);};
   const ids=new Set(partsOf(c).map(p=>p.id)),nid=pre=>{let i=1;while(ids.has(pre+i))i++;ids.add(pre+i);return pre+i;};
   let needVcc=false,nb=0,nl=0;
-  plan.forEach(it=>{const n=it.n,pin='GP'+it.gpio,side=it.gpio!=null?sideOf(pin):'L';
+  plan.forEach(it=>{const n=it.n,pin=it.gpio!=null?prof.pin(it.gpio):null,side=pin?sideOf(pin):'L';
     if(it.kind==='input'){const id=nid('btn');put(side,'top',{t:side==='L'?'btnL':'btnR',pins:[pin],y:P(pin).y,id,label:lbl(n),color:BTN_COLORS[nb++%5],n});binds.push({id:n.id,pin,part:id});}
-    else if(it.kind==='i2c'){const id=nid('eeprom');put('L','top',{t:'i2c',pins:['GP4','GP5','GND.2'],y:P('GP4').y,id,n});needVcc=true;binds.push({id:n.id,pin:'I2C0',part:id});}
+    else if(it.kind==='i2c'){const id=nid('eeprom');
+      /* EEPROM a la izquierda (sus pines SDA/SCL miran a la placa) o, si el bus está a la derecha, girada 180° */
+      if(I2.side==='R')put('R','top',{t:'i2cR',pins:[I2.sda,I2.scl],y:Math.min(P(I2.sda).y,P(I2.scl).y),id,n});
+      else{put('L','top',{t:'i2c',pins:[I2.sda,I2.scl].concat(I2.gnd?[I2.gnd]:[]),y:P(I2.sda).y,id,n});needVcc=true;}
+      binds.push({id:n.id,pin:I2.bus,part:id});}
     else if(it.kind==='output'){const id=nid('led'),rid=nid('r');put(side,'bottom',{t:'led',pins:[pin],y:P(pin).y,id,rid,label:lbl(n),color:LED_COLORS[nl++%6],n});binds.push({id:n.id,pin,part:id});}
     else if(it.kind==='pwm'){const id=nid('bz');put(side,'bottom',{t:'bz',pins:[pin],y:P(pin).y,id,label:lbl(n),n});binds.push({id:n.id,pin,part:id});}
     else if(it.kind==='adc'){const id=nid('pot');put(side,'top',{t:'pot',pins:[pin],y:P(pin).y,id,n});needVcc=true;binds.push({id:n.id,pin,part:id});}});
   /* un pin GND por fila que tiene piezas con GND en el riel, y la bajada de 3V3 en la fila de arriba a la derecha */
-  const ANCHOR={Ltop:'GND.1',Lbottom:'GND.4',Rtop:'GND.7',Rbottom:'GND.5'};
-  Object.keys(rows).forEach(k=>{const r=rows[k];if(r.slots.some(s=>s.t==='btnL'||s.t==='btnR'||s.t==='led'||s.t==='bz'))r.slots.push({t:'gnd',pins:[ANCHOR[k]],y:P(ANCHOR[k]).y});});
-  if(needVcc)put('R','top',{t:'vcc',pins:['3V3'],y:P('3V3').y});
+  const ANCHOR=prof.anchor;
+  Object.keys(rows).forEach(k=>{const r=rows[k];if(r.slots.some(s=>s.t==='btnL'||s.t==='btnR'||s.t==='led'||s.t==='bz'||s.t==='i2cR'||(s.t==='i2c'&&!I2.gnd))){
+    /* el GND de la fila: un pin de su lado, o el del otro lado (XIAO: solo hay GND a la derecha), que llega por fuera de la placa */
+    const far=sideOf(ANCHOR[k])!==r.side;r.slots.push({t:'gnd',pins:[ANCHOR[k]],y:far?(r.dir==='top'?-1e6:1e6):P(ANCHOR[k]).y,far});}});
+  if(needVcc){const vs=sideOf(prof.vcc);put(vs,'top',{t:'vcc',pins:[prof.vcc],y:P(prof.vcc).y});}
   /* orden (de la placa hacia afuera) y posición de cada celda */
   const X0=(side,u,w)=>side==='L'?-(u+w):W+u;
   Object.values(rows).forEach(r=>{r.slots.sort((a,b)=>r.dir==='top'?a.y-b.y:b.y-a.y);let u=14;
-    r.slots.forEach((s,i)=>{const w=CELL[s.t].w;s.u=u;s.x=X0(r.side,u,w);u+=w+(s.t==='gnd'||s.t==='vcc'?12:GAP);});
+    r.slots.forEach((s,i)=>{if(s.far){s.u=0;s.x=0;return;}const w=CELL[s.t].w;s.u=u;s.x=X0(r.side,u,w);u+=w+(s.t==='gnd'||s.t==='vcc'?12:GAP);});
     /* altura T de la fila: cada celda queda fuera del paso de los cables de las celdas más lejanas, y sus entradas del lado de su pin */
-    const ys=s=>s.pins.map(p=>P(p).y);
+    const ys=s=>s.far?[]:s.pins.map(p=>P(p).y);
     if(r.dir==='top'){let T=-12;r.slots.forEach((s,i)=>{const C=CELL[s.t];if(!C.h)return;const F=Math.min(...r.slots.slice(i+1).flatMap(ys),Infinity);
-        T=Math.min(T,F-8-C.h-C.lab,Math.min(...ys(s))-10-(s.t==='pot'?68.5:s.t==='i2c'?38:32));});r.T=T;r.rail=T-11;}
+        T=Math.min(T,F-8-C.h-C.lab,Math.min(...ys(s))-10-(s.t==='pot'?68.5:s.t==='i2c'||s.t==='i2cR'?38:32));});r.T=T;r.rail=T-11;}
     else{let T=0;r.slots.forEach((s,i)=>{const C=CELL[s.t];if(!C.h)return;
         /* a la derecha, el cable de un LED llega por el extremo lejano de su celda y pasa sobre su propio LED; el del zumbador, sobre su mitad */
         const own=(r.side==='R'&&s.t==='led')||s.t==='bz',F=Math.max(...r.slots.slice(i+1).flatMap(ys),...(own?ys(s):[]),-Infinity);
@@ -268,7 +284,7 @@ function layoutStarter(c,plan,pm){const B=boardPart(c),BID=B.id,G=geo(B.type,pm)
   align('top',Math.min);align('bottom',Math.max);
   const tops=Object.values(rows).filter(r=>r.dir==='top'),vccTop=Math.min(-8,...tops.map(r=>r.rail))-10;
   const wire=(a,b,color,pts)=>wires.push([a,b,color,toRoute(pts)]),pin=name=>P(name);
-  const vccSlot=(rows.Rtop&&rows.Rtop.slots.find(s=>s.t==='vcc'))||null,vccX=vccSlot?vccSlot.x+7:W+21;
+  const vccSlot=(rows.Rtop&&rows.Rtop.slots.find(s=>s.t==='vcc'))||null,vccX=vccSlot?vccSlot.x+7:W+21,vccPin=prof.vcc;
   Object.values(rows).forEach(r=>{const T=r.T,gp=[];
     r.slots.forEach(s=>{const x=s.x;
       if(s.t==='btnL'||s.t==='btnR'){const L=s.t==='btnL',bl=L?x+8:x+10,p=pin(s.pins[0]),ch=L?x+85:x,sig=L?{x:x+75,y:T+32}:{x:x+10,y:T+32};
@@ -276,11 +292,22 @@ function layoutStarter(c,plan,pm){const B=boardPart(c),BID=B.id,G=geo(B.type,pm)
         wire(BID+':'+s.pins[0],s.id+(L?':2.r':':2.l'),'violet',[p,{x:ch,y:p.y},{x:ch,y:sig.y},sig]);
         const g=L?{x:x+8,y:T+13}:{x:x+77,y:T+13},jx=L?x:x+85;gp.push({ref:s.id+(L?':1.l':':1.r'),path:[g,{x:jx,y:g.y},{x:jx,y:r.rail}]});}
       else if(s.t==='i2c'){const cx=x+10;parts.push({type:'chip-24c32',id:s.id,top:T,left:cx,attrs:{}});
-        const sda=pin('GP4'),scl=pin('GP5'),gnd=pin('GND.2'),v3=pin('3V3');
-        wire(BID+':GP4',s.id+':SDA','blue',[sda,{x:x+82,y:sda.y},{x:x+82,y:T+38},{x:cx+52,y:T+38}]);
-        wire(BID+':GP5',s.id+':SCL','yellow',[scl,{x:x+72,y:scl.y},{x:x+72,y:T+28},{x:cx+52,y:T+28}]);
-        wire(BID+':GND.2',s.id+':GND','black',[gnd,{x:x,y:gnd.y},{x:x,y:T+38},{x:cx,y:T+38}]);
-        wire(s.id+':VCC',BID+':3V3','red',[{x:cx+52,y:T+8},{x:cx+57,y:T+8},{x:cx+57,y:vccTop},{x:vccX,y:vccTop},{x:vccX,y:v3.y},v3]);}
+        const sda=pin(I2.sda),scl=pin(I2.scl),v3=pin(vccPin);
+        wire(BID+':'+I2.sda,s.id+':SDA','blue',[sda,{x:x+82,y:sda.y},{x:x+82,y:T+38},{x:cx+52,y:T+38}]);
+        wire(BID+':'+I2.scl,s.id+':SCL','yellow',[scl,{x:x+72,y:scl.y},{x:x+72,y:T+28},{x:cx+52,y:T+28}]);
+        if(I2.gnd){const gnd=pin(I2.gnd);wire(BID+':'+I2.gnd,s.id+':GND','black',[gnd,{x:x,y:gnd.y},{x:x,y:T+38},{x:cx,y:T+38}]);}
+        else gp.push({ref:s.id+':GND',path:[{x:cx,y:T+38},{x:x,y:T+38},{x:x,y:r.rail}]});   // sin GND a este lado: al riel de la fila
+        wire(s.id+':VCC',BID+':'+vccPin,'red',[{x:cx+52,y:T+8},{x:cx+57,y:T+8},{x:cx+57,y:vccTop},{x:vccX,y:vccTop},{x:vccX,y:v3.y},v3]);}
+      else if(s.t==='i2cR'){
+        /* EEPROM girada 180° a la derecha de la placa: SDA (y+8), SCL (y+18) y VCC (y+38) miran a la placa; GND va al riel por el lado de afuera.
+           VCC rodea la EEPROM por abajo y llega al pin de 3,3 V por arriba, sin cruzar SDA ni SCL. */
+        const cx=x+20;parts.push({type:'chip-24c32',id:s.id,top:T,left:cx,rotate:180,attrs:{}});
+        const sda=pin(I2.sda),scl=pin(I2.scl),v3=pin(vccPin),hi=sda.y<=scl.y;
+        const [a,b]=hi?[[I2.sda,'SDA','blue',sda,8],[I2.scl,'SCL','yellow',scl,18]]:[[I2.scl,'SCL','yellow',scl,18],[I2.sda,'SDA','blue',sda,8]];
+        wire(BID+':'+a[0],s.id+':'+a[1],a[2],[a[3],{x:x+2,y:a[3].y},{x:x+2,y:T+a[4]},{x:cx,y:T+a[4]}]);
+        wire(BID+':'+b[0],s.id+':'+b[1],b[2],[b[3],{x:x+10,y:b[3].y},{x:x+10,y:T+b[4]},{x:cx,y:T+b[4]}]);
+        gp.push({ref:s.id+':GND',path:[{x:cx+52,y:T+8},{x:cx+60,y:T+8},{x:cx+60,y:r.rail}]});
+        wire(s.id+':VCC',BID+':'+vccPin,'red',[{x:cx,y:T+38},{x:x+17,y:T+38},{x:x+17,y:T+54},{x:cx+66,y:T+54},{x:cx+66,y:vccTop},{x:W+4,y:vccTop},{x:W+4,y:v3.y},v3]);}
       else if(s.t==='led'){const p=pin(s.pins[0]);parts.push({type:'wokwi-resistor',id:s.rid,top:+(T+42-5.65).toFixed(2),left:x+33,attrs:{value:'220'}},{type:'wokwi-led',id:s.id,top:T,left:x,attrs:{color:s.color,label:s.label}});
         wire(BID+':'+s.pins[0],s.rid+':2','green',[p,{x:x+91.8,y:p.y},{x:x+91.8,y:T+42}]);
         wire(s.rid+':1',s.id+':A','green',[{x:x+33,y:T+42},{x:x+25,y:T+42}]);
@@ -290,7 +317,8 @@ function layoutStarter(c,plan,pm){const B=boardPart(c),BID=B.id,G=geo(B.type,pm)
         gp.push({ref:s.id+':1',path:[{x:x+48,y:T},{x:x+48,y:T-6},{x:x+83,y:T-6},{x:x+83,y:r.rail}]});}
       else if(s.t==='pot'){const p=pin(s.pins[0]);parts.push({type:'wokwi-potentiometer',id:s.id,top:T,left:x,attrs:{value:'512'}});
         wire(BID+':'+s.pins[0],s.id+':SIG','orange',[p,{x:x+39,y:p.y},{x:x+39,y:T+68.5}]);
-        wire(s.id+':GND',BID+':GND.6','black',[]);wire(s.id+':VCC',BID+':3V3','red',[]);}
+        wire(s.id+':GND',BID+':'+prof.potGnd,'black',[]);wire(s.id+':VCC',BID+':'+vccPin,'red',[]);}
+      else if(s.t==='gnd'&&s.far){const p=pin(s.pins[0]),fx=p.x<W/2?-6:W+6;gp.push({ref:BID+':'+s.pins[0],path:[p,{x:fx,y:p.y},{x:fx,y:r.rail}]});}
       else if(s.t==='gnd'){const p=pin(s.pins[0]);gp.push({ref:BID+':'+s.pins[0],path:[p,{x:x+7,y:p.y},{x:x+7,y:r.rail}]});}});
     /* el riel: cada punto de GND con el siguiente, por la línea del riel */
     for(let i=0;i+1<gp.length;i++){const a=gp[i],b=gp[i+1];wire(a.ref,b.ref,'black',a.path.concat(b.path.slice().reverse()));}});
@@ -316,6 +344,7 @@ function freePins(pm,c){const used=new Set([0,1,8,9]);if(pm)pm.pins.forEach(p=>{
    Respeta los enlaces que ya existen. Devuelve {circuit, binds:[{id, pin, part}], skipped:[nombres]} */
 function starter(design,base){const want=design&&design.cfg&&design.cfg.board;let c=norm(base)||empty(want);if(!boardPart(c))c.parts.unshift(empty(want).parts[0]);if(!isEmpty(c))return {circuit:c,binds:[],skipped:[]};
   if(boardOf(c)===NRF)return starterNrf(design,c);
+  if(SIDE[boardOf(c)])return starterSide(design,c,SIDE[boardOf(c)]);
   const pm=pinMap(c),used=freePins(pm,c);
   const nodes=(design&&design.nodes||[]).filter(n=>!bindOf(n));
   const order=nodes.filter(gpioLike).concat(nodes.filter(n=>n.kind==='periph'&&bindKind(n)==='i2c'),nodes.filter(n=>n.kind==='task'&&!n.p.daemon).sort((a,b)=>(+b.p.prio||0)-(+a.p.prio||0)),nodes.filter(n=>n.kind==='periph'&&['adc','pwm','output'].includes(bindKind(n))));
@@ -329,6 +358,7 @@ function starter(design,base){const want=design&&design.cfg&&design.cfg.board;le
    en el primer hueco hacia afuera a la altura de su pin, con los cables del color de su red. */
 function addFor(c,n,board,nodes){c=norm(c)||empty(board);if(!boardPart(c))c.parts.unshift(empty(board).parts[0]);if(isEmpty(c)){const r=starter({nodes:[n],cfg:{board:boardOf(c)}},c);return r.binds.length?{circuit:r.circuit,bind:{pin:r.binds[0].pin,part:r.binds[0].part}}:null;}
   if(boardOf(c)===NRF)return addForNrf(c,n,nodes);
+  if(SIDE[boardOf(c)])return addForSide(c,n,nodes,SIDE[boardOf(c)]);
   const pm=pinMap(c),used=freePins(pm,c),{plan}=planFor([n],used),it=plan[0];if(!it||it.kind==='i2c-shared')return null;
   const B=boardPart(c),G=geo(B.type,pm),bx=B.left||0,by=B.top||0,BID=B.id,pinAt=name=>{const q=G.pins.find(x=>x.name===name);return {x:bx+q.x,y:by+q.y};};
   const boxes=partsOf(c).map(p=>{const g=geo(p.type,pm),t=((p.rotate||0)%180+180)%180===90;const w=t?g.h:g.w,h=t?g.w:g.h;return {x:p.left+(g.w-w)/2,y:p.top+(g.h-h)/2-(p.type==='wokwi-led'?18:0),w,h:h+30};});
@@ -353,19 +383,21 @@ function addFor(c,n,board,nodes){c=norm(c)||empty(board);if(!boardPart(c))c.part
    después pone piezas en el conector. El DK es apaisado (conectores arriba y abajo): las piezas van arriba o abajo de la placa, y el sensor
    I2C (en los pines por omisión del devicetree, P0.26/P0.27) abajo, cerca de VDD y GND, con SDA y SCL rodeando la placa por la izquierda. */
 const nrfPin=g=>'P'+(g>>5)+'.'+String(g&31).padStart(2,'0');
-const NRF_BTN=[11,12,24,25],NRF_LED=[13,14,15,16],NRF_IN=[36,37,38,39,40,43],NRF_OUT=[42,44,45,46,47,41],NRF_ADC=[3,4,28,29],NRF_PWM=[35,34,33];
+const DK_PLAN={btn:[11,12,24,25],led:[13,14,15,16],in:[36,37,38,39,40,43],out:[42,44,45,46,47,41],adc:[3,4,28,29],pwm:[35,34,33],i2c:[26,27]};
 /* GPIO ocupados: con cables, reservados, la consola (UART0) y los enlazados a un LED o pulsador de la placa */
 function usedNrf(pm,c,nodes){const used=new Set();if(pm)pm.pins.forEach(p=>{if(p.gpio!=null&&(p.used||p.use==='reserved'||p.role==='stdio'))used.add(p.gpio);});
   wiresOf(c).forEach(w=>[w[0],w[1]].forEach(r=>{const g=gpioOf(String(r).split(':')[1]);if(g!=null)used.add(g);}));
   (nodes||[]).forEach(n=>{const b=bindOf(n);if(b){const g=gpioOf(b.pin);if(g!=null)used.add(g);}});return used;}
-function planNrf(nodes,used,pm){const plan=[],skipped=[],take=L=>{const g=L.find(x=>!used.has(x));if(g!=null)used.add(g);return g;};let i2c=null;
+/* pines para cada bloque en una placa Nordic: primero los LEDs y pulsadores de la placa (solo enlaces), después el conector.
+   P: {btn, led, in, out, adc, pwm: GPIO en orden de preferencia; i2c: [SDA, SCL] (los del bus del circuito inicial)} */
+function planNrf(nodes,used,pm,P){P=P||DK_PLAN;const plan=[],skipped=[],take=L=>{const g=L.find(x=>!used.has(x));if(g!=null)used.add(g);return g;};let i2c=null;
   const ob=g=>(pm.board.onboard||[]).find(o=>o.pin===nrfPin(g));
   nodes.forEach(n=>{const k=bindKind(n);
-    if(n.kind==='isr'||k==='input'){let g=take(NRF_BTN);if(g!=null){plan.push({n,kind:'onboard',gpio:g,part:ob(g).name});return;}g=take(NRF_IN);if(g==null)skipped.push(n.name);else plan.push({n,kind:'input',gpio:g});}
-    else if(k==='i2c'){if(i2c){plan.push({n,kind:'i2c-shared'});return;}if(used.has(26)||used.has(27)){skipped.push(n.name);return;}used.add(26);used.add(27);i2c=n;plan.push({n,kind:'i2c',gpio:26});}
-    else if(n.kind==='task'||k==='output'){let g=take(NRF_LED);if(g!=null){plan.push({n,kind:'onboard',gpio:g,part:ob(g).name});return;}g=take(NRF_OUT);if(g==null)skipped.push(n.name);else plan.push({n,kind:'output',gpio:g});}
-    else if(k==='adc'){const g=take(NRF_ADC);if(g==null)skipped.push(n.name);else plan.push({n,kind:'adc',gpio:g});}
-    else if(k==='pwm'){const g=take(NRF_PWM);if(g==null)skipped.push(n.name);else plan.push({n,kind:'pwm',gpio:g});}
+    if(n.kind==='isr'||k==='input'){let g=take(P.btn);if(g!=null){plan.push({n,kind:'onboard',gpio:g,part:ob(g).name});return;}g=take(P.in);if(g==null)skipped.push(n.name);else plan.push({n,kind:'input',gpio:g});}
+    else if(k==='i2c'){if(i2c){plan.push({n,kind:'i2c-shared'});return;}if(used.has(P.i2c[0])||used.has(P.i2c[1])){skipped.push(n.name);return;}used.add(P.i2c[0]);used.add(P.i2c[1]);i2c=n;plan.push({n,kind:'i2c',gpio:P.i2c[0]});}
+    else if(n.kind==='task'||k==='output'){let g=take(P.led);if(g!=null){plan.push({n,kind:'onboard',gpio:g,part:ob(g).name});return;}g=take(P.out);if(g==null)skipped.push(n.name);else plan.push({n,kind:'output',gpio:g});}
+    else if(k==='adc'){const g=take(P.adc);if(g==null)skipped.push(n.name);else plan.push({n,kind:'adc',gpio:g});}
+    else if(k==='pwm'){const g=take(P.pwm);if(g==null)skipped.push(n.name);else plan.push({n,kind:'pwm',gpio:g});}
     else skipped.push(n.name);});
   return {plan,skipped};}
 /* el dispositivo I2C de un periférico en el DK: un sensor BME280 en su placa (su conector queda frente a VDD y GND) */
@@ -423,6 +455,46 @@ function addForNrf(c,n,nodes){const pm=pinMap(c),used=usedNrf(pm,c,nodes||[]),{p
   if(it.kind==='pwm'){const id=nid('bz');c.parts.push({type:'wokwi-buzzer',id,top:R(y),left:R(x),attrs:{}});c.connections.push([BID+':'+pin,id+':2','green',[]],[id+':1',BID+':'+(top?'GND.1':'GND.4'),'black',[]]);return {circuit:c,bind:{pin,part:id}};}
   return null;}
 
+/* ---------- placas Nordic almenadas (nRF54L15 Connect Kit, XIAO nRF54L15): circuito inicial y una pieza más ----------
+   Pines a los lados, como la Pico: el mismo trazado (layoutStarter) con su perfil. Primero el LED y el pulsador de la placa (solo enlaces).
+   Connect Kit: entradas en P1.08–P1.10 (derecha), LEDs en P2 (izquierda), PWM solo en P1; la EEPROM en P1.12/P1.11 (i2c20, pines de reloj),
+   girada a la derecha. XIAO: entradas en D1–D3, LEDs en D10–D7, la EEPROM en D4/D5 (xiao_i2c, i2c22); su único GND está a la derecha. */
+const SIDE={
+  nrf54l15_connectkit:{plan:{btn:[3],led:[2],in:[40,41,42,4],out:[64,65,66,67,68,69,70,71,72,73,74],adc:[39,38,37,36,46,45],pwm:[45,46,44,43],i2c:[44,43]},
+    pin:g=>nrfPin(g),i2c:{sda:'P1.12',scl:'P1.11',side:'R',bus:'I2C20'},anchor:{Ltop:'GND.1',Lbottom:'GND.1',Rtop:'GND.2',Rbottom:'GND.2'},vcc:'VDD_GPIO',potGnd:'GND.2',gnd:{L:'GND.1',R:'GND.2'}},
+  xiao_nrf54l15:{plan:{btn:[0],led:[64],in:[37,38,39,36],out:[66,68,65,71],adc:[36,37,38,39],pwm:[39,38,37,36],i2c:[42,43]},
+    pin:g=>nrfPin(g),i2c:{sda:'P1.10',scl:'P1.11',gnd:null,side:'L',bus:'I2C22'},anchor:{Ltop:'GND',Lbottom:'GND',Rtop:'GND',Rbottom:'GND'},vcc:'3V3',potGnd:'GND',gnd:{L:'GND',R:'GND'}}};
+function starterSide(design,c,prof){const pm=pinMap(c),all=design&&design.nodes||[],used=usedNrf(pm,c,all),nodes=all.filter(n=>!bindOf(n));
+  const order=nodes.filter(gpioLike).concat(nodes.filter(n=>n.kind==='periph'&&bindKind(n)==='i2c'),nodes.filter(n=>n.kind==='task'&&!n.p.daemon).sort((a,b)=>(+b.p.prio||0)-(+a.p.prio||0)),nodes.filter(n=>n.kind==='periph'&&['adc','pwm','output'].includes(bindKind(n))));
+  const {plan,skipped}=planNrf(order,used,pm,prof.plan),binds=[];
+  plan.filter(x=>x.kind==='onboard').forEach(x=>binds.push({id:x.n.id,pin:nrfPin(x.gpio),part:x.part}));
+  const wired=plan.filter(x=>x.kind!=='onboard'&&x.kind!=='i2c-shared');
+  if(wired.length)layoutStarter(c,wired,pm,prof).forEach(b=>binds.push(b));
+  plan.filter(x=>x.kind==='i2c-shared').forEach(x=>binds.push({id:x.n.id,pin:prof.i2c.bus,part:null}));
+  const rank=new Map(order.map((n,i)=>[n.id,i]));binds.sort((a,b)=>rank.get(a.id)-rank.get(b.id));
+  return {circuit:c,binds,skipped};}
+/* una pieza más en un circuito que ya tiene piezas: el LED o pulsador libre de la placa (solo el enlace) o, si no, en el conector,
+   al lado de la placa en el primer hueco hacia afuera a la altura de su pin */
+function addForSide(c,n,nodes,prof){const pm=pinMap(c),used=usedNrf(pm,c,nodes||[]),{plan}=planNrf([n],used,pm,prof.plan),it=plan[0];if(!it||it.kind==='i2c-shared')return null;
+  if(it.kind==='onboard')return {circuit:c,bind:{pin:nrfPin(it.gpio),part:it.part}};
+  const B=boardPart(c),G=geo(B.type,pm),bx=B.left||0,by=B.top||0,BID=B.id,pinAt=name=>{const q=G.pins.find(x=>x.name===name);return {x:bx+q.x,y:by+q.y};};
+  const boxes=partsOf(c).map(p=>{const g=geo(p.type,pm),t=((p.rotate||0)%180+180)%180===90;const w=t?g.h:g.w,h=t?g.w:g.h;return {x:p.left+(g.w-w)/2,y:p.top+(g.h-h)/2-(p.type==='wokwi-led'?18:0),w,h:h+30};});
+  const spot=(pin,w,h,dy)=>{const p=pinAt(pin),L=p.x<bx+G.w/2;for(let k=0;k<60;k++){const x=L?bx-40-w-k*16:bx+G.w+40+k*16,y=p.y-dy;
+      if(boxes.every(b=>x+w+16<=b.x||b.x+b.w+16<=x||y+h+16<=b.y||b.y+b.h+16<=y))return {x,y,L};}return {x:L?bx-40-w:bx+G.w+40,y:p.y-dy,L};};
+  const ids=new Set(partsOf(c).map(p=>p.id)),nid=pre=>{let i=1;while(ids.has(pre+i))i++;ids.add(pre+i);return pre+i;},R=Math.round;
+  const gndOf=pin=>prof.gnd[pinAt(pin).x<bx+G.w/2?'L':'R'];
+  if(it.kind==='input'){const pin=nrfPin(it.gpio),id=nid('btn'),s=spot(pin,67,48,32);c.parts.push({type:'wokwi-pushbutton',id,top:R(s.y),left:R(s.x),attrs:{color:BTN_COLORS[partsOf(c).filter(p=>p.type==='wokwi-pushbutton').length%5],label:lbl(n)}});
+    c.connections.push([id+(s.L?':2.r':':2.l'),BID+':'+pin,'violet',[]],[id+(s.L?':1.l':':1.r'),BID+':'+gndOf(pin),'black',[s.L?'h-10':'h10']]);return {circuit:c,bind:{pin,part:id}};}
+  if(it.kind==='output'){const pin=nrfPin(it.gpio),id=nid('led'),rid=nid('r'),s=spot(pin,92,50,42);c.parts.push({type:'wokwi-resistor',id:rid,top:+(s.y+42-5.65).toFixed(2),left:R(s.x+33),attrs:{value:'220'}},{type:'wokwi-led',id,top:R(s.y),left:R(s.x),attrs:{color:LED_COLORS[partsOf(c).filter(p=>p.type==='wokwi-led').length%6],label:lbl(n)}});
+    c.connections.push([BID+':'+pin,rid+':2','green',[]],[rid+':1',id+':A','green',[]],[id+':C',BID+':'+gndOf(pin),'black',['v20']]);return {circuit:c,bind:{pin,part:id}};}
+  if(it.kind==='i2c'){const I2=prof.i2c,id=nid('eeprom'),s=spot(I2.sda,52,46,38);c.parts.push({type:'chip-24c32',id,top:R(s.y),left:R(s.x),attrs:{}});
+    c.connections.push([BID+':'+I2.sda,id+':SDA','blue',[]],[BID+':'+I2.scl,id+':SCL','yellow',[]],[id+':GND',BID+':'+gndOf(I2.sda),'black',[]],[id+':VCC',BID+':'+prof.vcc,'red',[]]);return {circuit:c,bind:{pin:I2.bus,part:id}};}
+  if(it.kind==='adc'){const pin=nrfPin(it.gpio),id=nid('pot'),s=spot(pin,76,72,60);c.parts.push({type:'wokwi-potentiometer',id,top:R(s.y),left:R(s.x),attrs:{value:'512'}});
+    c.connections.push([id+':SIG',BID+':'+pin,'orange',[]],[id+':GND',BID+':'+gndOf(pin),'black',[]],[id+':VCC',BID+':'+prof.vcc,'red',[]]);return {circuit:c,bind:{pin,part:id}};}
+  if(it.kind==='pwm'){const pin=nrfPin(it.gpio),id=nid('bz'),s=spot(pin,75,84,0);c.parts.push({type:'wokwi-buzzer',id,top:R(s.y),left:R(s.x),rotate:180,attrs:{}});
+    c.connections.push([BID+':'+pin,id+':2','green',[]],[id+':1',BID+':'+gndOf(pin),'black',['v-8']]);return {circuit:c,bind:{pin,part:id}};}
+  return null;}
+
 /* Zephyr en el nRF52840 DK: lo que el circuito y los enlaces piden del devicetree.
    Devuelve null si la placa no es el DK; si no, {board, overlay (texto de app.overlay, o null si la placa basta), conf:[líneas de prj.conf],
    bind:{id de bloque: {kind:'input'|'output'|'i2c', spec, label, pin, part, onboard, alias?, node?, flags?}}, keys, leds, buses}.
@@ -433,7 +505,9 @@ function addForNrf(c,n,nodes){const pm=pinMap(c),used=usedNrf(pm,c,nodes||[]),{p
 const DT_PROPS={'atmel,at24':['size = <4096>;','pagesize = <32>;','address-width = <16>;','timeout = <5>;'],'solomon,ssd1306fb':['/* completa las propiedades obligatorias del binding: width, height, segment-offset, page-offset, display-offset, multiplex-ratio, prechargep */']};
 const dtId=s=>{const x=String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'');return /^[a-z]/.test(x)?x:'n_'+x;};
 const dtAlias=s=>dtId(s).replace(/_/g,'-');
-function zephyrDT(design,pm){if(!pm||!pm.board||pm.board.id!==NRF)return null;design=design||{};const cat=boardCat(NRF),nodes=design.nodes||[];
+/* carpeta de los archivos de la placa en Zephyr (o en el BSP del fabricante) */
+const DTDIR={nrf52840dk:'boards/nordic/nrf52840dk',nrf54l15_connectkit:'boards/makerdiary/nrf54l15_connectkit, del BSP de MakerDiary',xiao_nrf54l15:'boards/seeed/xiao_nrf54l15'};
+function zephyrDT(design,pm){if(!pm||!pm.board||!isNordic(pm.board.id))return null;design=design||{};const cat=boardCat(pm.board.id),nodes=design.nodes||[],n54=cat.mcu==='nRF54L15';
   const keys=[],leds=[],bind={},conf=new Set(),comp=new Map(),port=pin=>{const m=/^P(\d)\.(\d\d)$/.exec(pin);return m?{gpio:'&gpio'+m[1],n:+m[2]}:null;};
   const keyFlags=i=>(i.internalPull==='up'?'GPIO_PULL_UP | ':i.internalPull==='down'?'GPIO_PULL_DOWN | ':'')+(i.activeLevel==='low'?'GPIO_ACTIVE_LOW':'GPIO_ACTIVE_HIGH');
   /* el hardware del circuito: pulsadores y LEDs externos */
@@ -446,7 +520,7 @@ function zephyrDT(design,pm){if(!pm||!pm.board||pm.board.id!==NRF)return null;de
       else if(k)bind[n.id]={kind:'input',onboard:false,part:k.part,pin:r.pin,alias:k.alias,spec:'DT_ALIAS('+k.alias+')',edge:r.input.edge,activeLevel:r.input.activeLevel};
       conf.add('CONFIG_GPIO=y');}
     else if(r.load){const o=r.load.onboard?(pm.board.onboard||[]).find(x=>x.name===r.load.part):null,k=leds.find(x=>x.part===r.load.part);
-      if(o)bind[n.id]={kind:'output',onboard:true,part:o.name,pin:r.pin,alias:o.alias||o.dt,spec:'DT_ALIAS('+(o.alias||o.dt)+')'};
+      if(o)bind[n.id]={kind:'output',onboard:true,part:o.name,pin:r.pin,alias:o.alias||o.dt,spec:'DT_ALIAS('+(o.alias||o.dt)+')',activeLevel:o.activeLevel||'high'};
       else if(k)bind[n.id]={kind:'output',onboard:false,part:k.part,pin:r.pin,alias:k.alias,spec:'DT_ALIAS('+k.alias+')'};
       conf.add('CONFIG_GPIO=y');}
     else if(r.bus&&/^I2C/.test(r.pin)){const dev=r.device||null,node=dev?dtId(dev.part):null;bind[n.id]={kind:'i2c',bus:'i2c'+r.bus.bus,part:dev?dev.part:null,node,addr:dev?dev.addressHex:null};conf.add('CONFIG_I2C=y');}});
@@ -458,7 +532,7 @@ function zephyrDT(design,pm){if(!pm||!pm.board||pm.board.id!==NRF)return null;de
     if(devs.length)conf.add('CONFIG_I2C=y');return Object.assign({},u,{devices:devs});});
   const need=keys.length||leds.length||buses.some(b=>b.moved||b.enable||b.devices.length);
   let overlay=null;
-  if(need){const o=['/* app.overlay · generado por RTOS Lab desde el circuito · '+cat.label+' ('+(cat.zephyrBoard||'nrf52840dk/nrf52840')+')',' * Se suma al devicetree de la placa (boards/nordic/nrf52840dk): solo cambia lo que el circuito pide. */',''];
+  if(need){const o=['/* app.overlay · generado por RTOS Lab desde el circuito · '+cat.label+' ('+cat.zephyrBoard+')',' * Se suma al devicetree de la placa ('+(DTDIR[cat.id]||'boards')+'): solo cambia lo que el circuito pide. */',''];
     if(keys.length||leds.length){o.push('/ {');
       if(keys.length){o.push('\t/* pulsadores del circuito (fuera de la placa) */','\tpulsadores_externos {','\t\tcompatible = "gpio-keys";');
         keys.forEach(k=>{const g=port(k.pin);o.push('\t\t'+k.label+': '+k.label+' {','\t\t\tgpios = <'+g.gpio+' '+g.n+' '+k.flags+'>;','\t\t\tlabel = "'+k.part+' ('+k.pin+')";','\t\t};');});o.push('\t};');}
@@ -466,8 +540,8 @@ function zephyrDT(design,pm){if(!pm||!pm.board||pm.board.id!==NRF)return null;de
         leds.forEach(k=>{const g=port(k.pin);o.push('\t\t'+k.label+': '+k.label+' {','\t\t\tgpios = <'+g.gpio+' '+g.n+' '+k.flags+'>;','\t\t\tlabel = "'+k.part+' ('+k.pin+')'+(k.kind==='buzzer'?' · zumbador manejado como salida':'')+'";','\t\t};');});o.push('\t};');}
       o.push('\taliases {');keys.concat(leds).forEach(k=>o.push('\t\t'+k.alias+' = &'+k.label+';'));o.push('\t};','};','');}
     const moved=buses.filter(b=>b.moved);
-    if(moved.length){o.push('/* I2C por otros pines: pinctrl (el nRF52840 lleva TWIM a casi cualquier pin) */','&pinctrl {');
-      moved.forEach(b=>{const ps=['SDA','SCL'].map(sg=>b.signals[sg]).filter(Boolean).map(x=>'<'+x.psel+'>').join(',\n\t\t\t\t')+';',was=['SDA','SCL'].filter(sg=>b.signals[sg]).map(sg=>sg+' en '+(b.signals[sg].default||'—')).join(', ');
+    if(moved.length){o.push(n54?'/* I2C por otros pines: pinctrl (en el nRF54L15 i2c20–i2c22 van en P1 e i2c30 en P0; SCL en un pin de reloj) */':'/* I2C por otros pines: pinctrl (el nRF52840 lleva TWIM a casi cualquier pin) */','&pinctrl {');
+      moved.forEach(b=>{const ps=['SDA','SCL'].map(sg=>b.signals[sg]).filter(Boolean).map(x=>'<'+x.psel+'>').join(',\n\t\t\t\t')+';',was=['SDA','SCL'].some(sg=>b.signals[sg]&&b.signals[sg].default)?['SDA','SCL'].filter(sg=>b.signals[sg]).map(sg=>sg+' en '+(b.signals[sg].default||'—')).join(', '):b.node+' sin pines asignados';
         o.push('\t'+b.node+'_default_rtoslab: '+b.node+'_default_rtoslab {','\t\tgroup1 {','\t\t\tpsels = '+ps+'   /* en la placa: '+was+' */','\t\t};','\t};',
           '\t'+b.node+'_sleep_rtoslab: '+b.node+'_sleep_rtoslab {','\t\tgroup1 {','\t\t\tpsels = '+ps,'\t\t\tlow-power-enable;','\t\t};','\t};');});
       o.push('};','');}
@@ -478,9 +552,10 @@ function zephyrDT(design,pm){if(!pm||!pm.board||pm.board.id!==NRF)return null;de
         if(o.length>open)o.push('');
         o.push('\t'+d.label+': '+d.node+'@'+(d.addr!=null?d.addr.toString(16):'0')+' {','\t\tcompatible = "'+d.compatible+'";','\t\treg = <'+(d.addressHex||'0x0').toLowerCase()+'>;');(DT_PROPS[d.compatible]||[]).forEach(x=>o.push('\t\t'+x));o.push('\t};');});
       o.push('};','');
-      if(b.enable&&b.bus===1)o.push('/* i2c1 comparte la instancia de hardware con spi1, que la placa deja activo: se apaga */','&spi1 {','\tstatus = "disabled";','};','');});
+      if(b.enable&&b.bus===1&&cat.id===NRF)o.push('/* i2c1 comparte la instancia de hardware con spi1, que la placa deja activo: se apaga */','&spi1 {','\tstatus = "disabled";','};','');
+      if(b.enable)(b.shares||[]).forEach(x=>o.push('/* '+b.node+' comparte la instancia de hardware con '+x+', que la placa deja activo: se apaga */','&'+x+' {','\tstatus = "disabled";','};',''));});
     overlay=o.join('\n');}
-  return {board:cat.zephyrBoard||'nrf52840dk/nrf52840',label:cat.label,overlay,conf:[...conf],bind,keys,leds,buses};}
+  return {board:cat.zephyrBoard,label:cat.label,overlay,conf:[...conf],bind,keys,leds,buses};}
 
 /* ---------- la corrida real: qué pines usa ----------
    Para genEmulador: las ISR enlazadas a una entrada (pin, flanco, pull, nivel activo), las salidas que maneja el diseño (tareas y
@@ -544,7 +619,7 @@ const API={has:()=>!!LOGIC,logic:()=>LOGIC,version:()=>LOGIC&&LOGIC.version||nul
   norm,circuitOf,isEmpty,empty,text,boardPart,partsOf,wiresOf,pinMap,pinEntry,partEntry,gpioOf,
   bindKind,gpioLike,bindOf,bindShort,bindFacts,candidates,resolve,reconcile,boundTo,debounced,isBus,
   issues,addResistor,wireToGround,starter,addFor,emuBindings,replayTimeline,replayAt,replayActivity,selectionInfo,
-  NRF,boards:BOARDS,boardCat,boardOf,isBoardType,gndPin,zephyrDT};
+  NRF,NORDIC,isNordic,SIDE,boards:BOARDS,boardCat,boardOf,isBoardType,gndPin,zephyrDT};
 if(RTOS&&RTOS.useCircuit)RTOS.useCircuit(API);
 if(NODE)module.exports=API;else root.RTOSCircuito=API;
 })(typeof globalThis!=='undefined'?globalThis:this);
