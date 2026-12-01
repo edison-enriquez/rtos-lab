@@ -1,21 +1,27 @@
 {
   "name": "emulador-circuito",
-  "version": "0.1.0+f6c6251",
-  "commit": "f6c6251",
+  "version": "0.1.0+b419841",
+  "commit": "b419841",
   "dirty": false,
-  "builtAt": "2026-12-01T00:27:32.514Z",
+  "builtAt": "2026-12-01T20:59:48.503Z",
   "files": {
     "emulador-circuito.js": {
       "global": "EmuladorCircuito",
-      "bytes": 398307,
-      "gzip": 119026,
-      "sha256": "4502e170f5aad093eb26b469da932c87d490b54e523458e4330bc2e881152a0b"
+      "bytes": 465721,
+      "gzip": 134071,
+      "sha256": "6a683dbeb40a04075695ba8600daa9f3246f678e176ab0534aa6a24c59897e88"
     },
     "emulador-circuito-logica.js": {
       "global": "EmuladorCircuitoLogica",
-      "bytes": 58486,
-      "gzip": 19437,
-      "sha256": "54840396cd6948682b299fd60ac737c9f2cc1e09d95f90ec8508b5a55bf3a78e"
+      "bytes": 107906,
+      "gzip": 29404,
+      "sha256": "d92d02b43be7dd8f64b4287426e637166d0805e41cdd8ed5a42c74bbe139c9c1"
+    },
+    "emulador-traza.js": {
+      "global": "EmuladorTraza",
+      "bytes": 49332,
+      "gzip": 17079,
+      "sha256": "81305cd6b31e4b7ffa2c4330c632901c2c0cded94553318f3ec9f4d5d2df0b8c"
     }
   }
 }

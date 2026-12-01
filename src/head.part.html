@@ -454,6 +454,16 @@ body[data-pmode=guiado]:not(.in-reto) #gHome{display:grid}
 /* circuito: el editor del emulador (vendor/emulador-circuito) con los colores de la app, el mapa de pines y la repetición de una corrida */
 .bchip{height:28px;display:inline-flex;align-items:center;gap:4px;padding:0 10px;border-radius:10px;font-size:12px;color:var(--muted);background:var(--surface);box-shadow:var(--hair);white-space:nowrap;flex:none;cursor:default}
 .bchip b{font-weight:500;color:var(--ink)}
+.bchip select{height:24px;border:0;box-shadow:none;background:transparent;color:var(--ink);font:inherit;font-weight:500;padding:0 2px;cursor:pointer;border-radius:6px}
+.bchip select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.bchip{cursor:pointer}
+#boardChip{padding:0 4px 0 8px}
+@media(max-width:1440px){.search kbd{display:none}}
+#boardWrap .dlg{width:min(560px,100%)}
+#boardWrap .opts{display:flex;flex-direction:column;gap:8px}
+#boardWrap .opts button{height:auto;min-height:52px;padding:10px 14px;display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;border-radius:12px}
+#boardWrap .opts button small{font-weight:400;color:var(--muted);font-size:12px;line-height:1.35}
+#boardWrap .opts button.primary small{color:inherit;opacity:.85}
 @media(max-width:1520px){.bchip .bl{display:none}}@media(max-width:1180px){.bchip{display:none}}
 #work.circuit{grid-template-columns:minmax(0,1fr)}
 #work.circuit #stage,#work.circuit #codePane{display:none}
@@ -538,8 +548,65 @@ body[data-pmode=guiado]:not(.in-reto) #gHome{display:grid}
 #tools #bCircEdit[aria-pressed=true]{background:var(--accent);color:var(--onAccent)}
 #tools .circ-only:disabled{opacity:.4;cursor:default}
 /* simulación */
-#tlWrap{position:relative;border-radius:14px;background:var(--raised);overflow:hidden;flex:none}
+/* visor de trazas (estilo SystemView): vistas, línea de tiempo, eventos, contextos, CPU, terminal, sistema */
+#tv{display:flex;flex-direction:column;gap:6px;flex:none;min-width:0;container-type:inline-size}
+#tvBar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-height:30px}
+.tvfoot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:28px}
+.tvfoot>button,.tvflt>button,#bOpenSv{height:26px;font-size:12px;border-radius:9px;padding:0 10px;flex:none}
+#tvViews{flex:none}#tvViews button{height:26px;font-size:12px;padding:0 9px}
+#tvViews button[aria-selected=true]{background:var(--sel);color:var(--ink)}
+:root[data-theme=light] #tvViews button[aria-selected=true]{background:var(--surface);box-shadow:var(--hair)}
+.tvsrc{font-size:12px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1 1 0}
+@container (max-width:900px){.tvsrc{visibility:hidden}}
+#tvZoom{width:110px;accent-color:var(--accent)}
+#tvCpuMode button{height:24px;font-size:12px}
+.tvview{display:flex;flex-direction:column;gap:6px;min-width:0}
+.tvview[hidden]{display:none}
+#tlWrap{position:relative;border-radius:14px;background:var(--raised);overflow-x:hidden;overflow-y:auto;flex:none;max-height:300px;overscroll-behavior:contain}
+#center.maxb #tlWrap{max-height:calc(100vh - 330px)}
 #tl{display:block;width:100%;cursor:grab;touch-action:none}
+#tl:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.tvread{font-size:11.5px;color:var(--muted);min-height:15px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1 1 200px;min-width:0}
+.tvflt{gap:6px}.tvflt select,.tvflt input{height:28px;font-size:12px;border-radius:9px;max-width:200px}.tvflt input{width:200px}
+.tvhead,.tvr{display:grid;grid-template-columns:48px 114px minmax(64px,120px) minmax(90px,160px) minmax(40px,130px) minmax(80px,1fr);gap:8px;align-items:center;font-size:12px;padding:0 10px}
+.tvhead{color:var(--faint);font-weight:500;height:24px;border-bottom:1px solid var(--line)}
+#tvList{position:relative;height:260px;overflow:auto;border-radius:12px;background:var(--raised);overscroll-behavior:contain;flex:none}
+#center.maxb #tvList{height:calc(100vh - 300px)}
+#tvList:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#tvListIn{position:relative;min-height:1px}
+.tvr{position:absolute;left:0;right:0;height:24px;cursor:pointer;white-space:nowrap}
+.tvr>span{overflow:hidden;text-overflow:ellipsis}
+.tvr:hover{background:var(--sel)}.tvr.sel{background:var(--accentTint);box-shadow:inset 3px 0 0 var(--accent)}
+.tvr .n,.tvr .t{font-family:var(--mono);font-size:11.5px;color:var(--muted)}.tvr .t{color:var(--ink)}
+.tvr .c,.tvp .c{display:flex;align-items:center;gap:6px;min-width:0}.tvr .c i,.tvp .c i,.tvleg i,.tvctx .sw,.tvdet .sw{width:8px;height:8px;border-radius:3px;flex:none;display:inline-block}
+.tvr .d{color:var(--muted);font-family:var(--mono);font-size:11.5px}.tvr.pr .d{color:var(--ink)}.tvr.ov .e{color:var(--bad)}
+.tvctx{display:grid;grid-template-columns:1fr;gap:12px;align-items:start}
+@container (min-width:1150px){.tvctx{grid-template-columns:minmax(0,1.7fr) minmax(300px,1fr)}}
+@container (max-width:860px){.tvt .opt{display:none}}
+.tvt th,.tvt td{padding:5px 7px}
+.tvt tr[data-ci]{cursor:pointer}.tvt tr[data-ci]:hover{background:var(--sel)}.tvt tr.on{background:var(--accentTint)}
+.tvt td:first-child{display:flex;align-items:center;gap:7px}
+.tvdet{padding:12px;border-radius:14px;background:var(--raised);display:flex;flex-direction:column;gap:5px;font-size:12px;min-width:0}
+.tvdet h3{margin:0 0 4px;font-size:13px;display:flex;align-items:center;gap:7px;flex-wrap:wrap}.tvdet h3 small{font-weight:400;color:var(--muted)}
+.tvsec{margin-top:6px;font-weight:600;color:var(--muted);font-size:11.5px}
+.tvl{display:grid;grid-template-columns:minmax(0,1fr) 70px 88px;gap:8px;align-items:center}.tvl.sub{padding-left:14px;color:var(--muted)}
+.tvl>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tvl .mono{text-align:right}
+.tvl .bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden;display:block}.tvl .bar b{display:block;height:100%;background:var(--accent);border-radius:3px}
+.tvdl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0;font-size:12px}.tvdl dt{color:var(--muted)}.tvdl dd{margin:0;min-width:0;overflow-wrap:anywhere}
+#tvCpuWrap{height:220px;border-radius:14px;background:var(--raised);overflow:hidden;flex:none}
+#center.maxb #tvCpuWrap{height:calc(100vh - 330px)}
+#tvCpuCv{display:block;width:100%}
+.tvleg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:11.5px;color:var(--muted)}.tvleg span{display:inline-flex;align-items:center;gap:6px}
+#tvTermBox{max-height:300px;overflow:auto;border-radius:12px;background:var(--raised);padding:6px 0;font-size:12px}
+#center.maxb #tvTermBox{max-height:calc(100vh - 290px)}
+#tvTermBox .note{padding:6px 12px}
+.tvp{display:grid;grid-template-columns:122px minmax(80px,150px) minmax(0,1fr);gap:10px;padding:3px 12px;cursor:pointer}
+.tvp:hover{background:var(--sel)}.tvp.sel{background:var(--accentTint)}
+.tvp .t{font-family:var(--mono);font-size:11.5px;color:var(--muted)}.tvp .m{font-family:var(--mono);font-size:11.5px;overflow-wrap:anywhere}
+.tvp.warn .m{color:var(--warn)}.tvp.bad .m{color:var(--bad)}
+.tvsys{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px}
+.tvcard{padding:12px 14px;border-radius:14px;background:var(--raised);min-width:0}.tvcard h3{margin:0 0 8px;font-size:12.5px}
+#tab-trace.drop{box-shadow:inset 0 0 0 2px var(--accent);border-radius:14px}
 #tlInfo{position:absolute;right:10px;top:6px;font-size:11px;color:var(--faint);pointer-events:none}
 #status{display:flex;align-items:center;gap:16px;height:22px;padding:0 6px;font-size:12px;color:var(--faint);flex:none}
 #status b{font-weight:500}
@@ -608,7 +675,7 @@ pre.eserial{flex:none;min-height:0;max-height:140px;padding:8px 10px;border-radi
       <option value="dead">Dos mutex en orden cruzado</option>
       <option value="empty">Diseño vacío</option>
       <option value="custom" hidden>Plantillas</option>
-    </select><select id="rtosSel" title="RTOS del proyecto" aria-label="RTOS"><option value="freertos">FreeRTOS</option><option value="zephyr">Zephyr</option></select><span id="boardChip" class="bchip only-libre" title="Placa: Raspberry Pi Pico (RP2040). Es la del circuito del proyecto y la de la corrida real en el emulador">Placa: <b><span class="bl">Raspberry Pi </span>Pico</b></span></div>
+    </select><select id="rtosSel" title="RTOS del proyecto" aria-label="RTOS"><option value="freertos">FreeRTOS</option><option value="zephyr">Zephyr</option></select><label id="boardChip" class="bchip only-libre" title="Placa del proyecto: la del circuito, la del código y la de la corrida real (solo la Raspberry Pi Pico se emula por ahora)"><span class="bl">Placa</span><select id="boardSel" aria-label="Placa del proyecto"><option value="pico">Pico</option><option value="nrf52840dk">nRF52840 DK</option><option value="nrf54l15_connectkit">nRF54L15 Connect Kit</option><option value="xiao_nrf54l15">XIAO nRF54L15</option></select></label></div>
   <span class="grow"></span>
   <label class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" placeholder="Buscar bloque o problema" aria-label="Buscar bloque o problema" list="qList"><kbd>Ctrl K</kbd><datalist id="qList"></datalist></label>
   <span class="grow"></span>
@@ -706,10 +773,26 @@ pre.eserial{flex:none;min-height:0;max-height:140px;padding:8px 10px;border-radi
           <select id="simExec" class="eng-model" aria-label="Tiempo de ejecución de cada trabajo" title="Tiempo de ejecución de cada trabajo"><option value="var">C variable (60–100 %)</option><option value="wcet">C = WCET</option></select>
           <label class="lf" title="0 = duración automática">Duración (ms)<input id="simDur" class="num" type="number" min="0" step="100" value="0"></label>
           <label class="lf eng-model">Semilla<input id="simSeed" class="num" type="number" min="1" step="1" value="1"></label>
-          <span class="grow"></span><button id="bCopyTr" class="ico ghost" aria-label="Copiar traza" title="Copiar la traza (JSON del visor de trazas)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg></button><label class="btn ico ghost" for="fileTrace" style="background:none;box-shadow:none;color:var(--muted)" aria-label="Abrir traza" title="Abrir una traza (.json)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V6a1 1 0 0 1 1-1h4l2 2h8a1 1 0 0 1 1 1v2"/><path d="M4 19l2.5-7a1 1 0 0 1 1-.7H21l-2.7 7.1a1 1 0 0 1-1 .6z"/></svg></label><input id="fileTrace" type="file" accept=".json" style="display:none"></div>
+          <span class="grow"></span><button id="bCopyTr" class="ico ghost" aria-label="Copiar traza" title="Copiar la traza (JSON del visor de trazas)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg></button><input id="fileTrace" type="file" accept=".svdat,.SVDat,.json" style="display:none"></div>
         <div id="emuRun" hidden></div>
-        <div id="tlWrap"><canvas id="tl" height="160" aria-label="Línea de tiempo de la simulación"></canvas></div>
-        <p class="note">Rueda sobre la línea de tiempo: zoom · arrastrar: desplazar · doble clic: ver todo. Barra sólida: corre · tenue: lista · línea fina: bloqueada.</p><div id="cmp"></div>
+        <div id="tv" data-view="tl">
+          <div id="tvBar">
+            <div id="tvViews" class="tg sw" role="tablist" aria-label="Vistas de la traza"><button role="tab" data-tv="tl" aria-selected="true">Línea de tiempo</button><button role="tab" data-tv="ev" aria-selected="false">Eventos</button><button role="tab" data-tv="ctx" aria-selected="false">Contextos</button><button role="tab" data-tv="cpu" aria-selected="false">Carga de CPU</button><button role="tab" data-tv="term" aria-selected="false">Terminal</button><button role="tab" data-tv="sys" aria-selected="false">Sistema</button></div>
+            <span id="tvSrc" class="tvsrc"></span><button id="bOpenSv" class="ghost" title="Abrir una grabación de SEGGER SystemView (.SVDat) o una traza del visor (.json). También puedes soltar el archivo aquí">Abrir traza SystemView…</button>
+          </div>
+          <div class="tvview" data-view="tl"><div id="tlWrap"><canvas id="tl" height="160" aria-label="Línea de tiempo de la traza"></canvas></div>
+            <div class="tvfoot"><div id="tvRead" class="tvread" aria-live="off"></div><span class="grow"></span><button id="tvFit" class="ghost" title="Ver toda la traza (doble clic en la línea de tiempo)">Ajustar</button><input id="tvZoom" type="range" min="0" max="1000" value="0" aria-label="Zoom de la línea de tiempo" title="Zoom (también con la rueda sobre la línea de tiempo)"><label class="lf" title="Muestra también las interrupciones que la descripción del sistema nombra pero que no ocurren en la grabación"><input id="tvAllIsr" type="checkbox"> Mostrar todas las interrupciones</label><button id="tvPng" class="ghost" title="Guardar la vista de la línea de tiempo como imagen PNG">PNG</button></div></div>
+          <div class="tvview" data-view="ev" hidden>
+            <div class="row tvflt"><select id="tvFCtx" aria-label="Filtrar por contexto"></select><select id="tvFType" aria-label="Filtrar por tipo de evento"></select><input id="tvFQ" type="search" spellcheck="false" placeholder="Buscar en los eventos" aria-label="Buscar en los eventos"><span id="tvCount" class="note"></span><span class="grow"></span><button id="tvCsv" class="ghost" title="Guardar la lista de eventos (con el filtro aplicado) como CSV">CSV</button></div>
+            <div class="tvhead" role="row"><span class="n">#</span><span class="t">Tiempo (s)</span><span class="c">Contexto</span><span class="e">Evento</span><span class="r">Recurso</span><span class="d">Detalle</span></div>
+            <div id="tvList" tabindex="0" role="grid" aria-label="Lista de eventos"><div id="tvListIn"></div></div>
+          </div>
+          <div class="tvview" data-view="ctx" hidden><div id="tvCtxBox"></div></div>
+          <div class="tvview" data-view="cpu" hidden><div id="tvCpuWrap"><canvas id="tvCpuCv" aria-label="Carga de CPU en la ventana de la línea de tiempo"></canvas></div><div class="tvfoot"><span id="tvCpuMode" class="tg sw" role="group" aria-label="Carga de CPU"><button data-cpu="ctx" aria-pressed="true">Por contexto</button><button data-cpu="total" aria-pressed="false">Total</button></span><div id="tvCpuLeg" class="tvleg"></div></div></div>
+          <div class="tvview" data-view="term" hidden><div id="tvTermBox"></div></div>
+          <div class="tvview" data-view="sys" hidden><div id="tvSysBox"></div></div>
+        </div>
+        <p class="note" id="tvHelp">Rueda: zoom · arrastrar: desplazar · Mayús + arrastrar: medir Δt · clic: cursor · doble clic: ver todo. Sólida: corre · rayada: lista · línea fina: bloqueada.</p><div id="cmp"></div>
       </div>
       <div class="tabpane only-libre" id="tab-ver">
         <div class="row" id="verRow"><input id="verName" class="vin" type="text" maxlength="60" spellcheck="false" placeholder="Nombre de la versión (opcional)" aria-label="Nombre de la versión"><button id="bVerSave" class="primary" title="Guardar una versión del diseño (Ctrl+S)">Guardar versión</button>
@@ -790,6 +873,12 @@ pre.eserial{flex:none;min-height:0;max-height:140px;padding:8px 10px;border-radi
   <div id="emuRes" role="status" aria-live="polite"></div>
   <div class="row" id="emuFoot"><button id="emuForget" class="ghost" title="Olvidar el servidor en este navegador">Quitar servidor</button><span class="grow"></span><button id="emuTest">Probar conexión</button><button id="emuSave" class="primary">Guardar</button></div>
 </div></div>
+<div id="boardWrap" class="scrim" role="dialog" aria-modal="true" aria-labelledby="boardT"><div class="dlg">
+  <div class="top"><b id="boardT">Cambiar de placa</b><span class="grow"></span><button data-close aria-label="Cancelar">✕</button></div>
+  <p class="note" id="boardMsg"></p>
+  <div class="opts"><button id="boardNew" class="primary"><b>Empezar un circuito nuevo</b><small id="boardNewSub"></small></button><button id="boardKeep"><b>Conservar el circuito actual</b><small id="boardKeepSub"></small></button></div>
+  <div class="row"><span class="note">Cambiar de placa no convierte el circuito. Deshacer recupera el anterior.</span><span class="grow"></span><button data-close>Cancelar</button></div>
+</div></div>
 <div id="rulesWrap" class="scrim" role="dialog" aria-modal="true" aria-labelledby="rulesT"><div class="dlg">
   <div class="top"><b id="rulesT">Qué puede conectarse con qué</b><span class="grow"></span><button data-close aria-label="Cerrar">✕</button></div>
   <div id="tab-rules" style="display:flex;flex-direction:column;gap:10px"></div>
@@ -800,8 +889,10 @@ pre.eserial{flex:none;min-height:0;max-height:140px;padding:8px 10px;border-radi
 </div></div>
 
 <script src="emulador-circuito-logica.js"></script>   <!-- UMD: va antes del cargador AMD de Monaco, que si no se queda con su define() -->
+<script src="emulador-traza.js"></script>   <!-- UMD, como la lógica del circuito: grabaciones de SystemView y su análisis -->
 <script src="vs/loader.js"></script>
 <script src="core.js"></script>
+<script src="visor.js"></script>
 <script src="circuito.js"></script>
 <script src="emulador.js"></script>
 <script src="store.js"></script>
