@@ -184,50 +184,142 @@ function addResistor(c,part,pin){c=norm(c);if(!c)return null;const bp=boardPart(
   c.connections.splice(ix,1,[ref,id+':2',w[2]||'green',[]],[id+':1',ledRef,w[2]||'green',[]]);return {circuit:c,id};}
 /* el terminal libre de una entrada a GND */
 function wireToGround(c,part,partPin){c=norm(c);if(!c)return null;const bp=boardPart(c)||{id:'pico'};c.connections.push([part+':'+partPin,bp.id+':GND.3','black',[]]);return {circuit:c};}
-/* Lugares para las piezas nuevas, alrededor del Pico (en unidades del diagrama, desde su esquina; la disposición es la de la placa de los retos):
-   pulsadores a la izquierda arriba y a la derecha, LED con su resistencia abajo a la izquierda (y después a la derecha), la EEPROM a la izquierda. */
-const PICO_Y=i=>5.18+9.6*i;
-const IN_SLOTS=[{g:2,side:'L',dx:-130,gnd:'GND.1'},{g:22,side:'R',dx:150,gnd:'GND.6'},{g:17,side:'R',dx:150,gnd:'GND.5'},{g:27,side:'R',dx:255,gnd:'GND.7'},{g:19,side:'R',dx:255,gnd:'GND.5'},{g:3,side:'L',dx:-300,gnd:'GND.1'}];
-const LED_L=[15,14,13,12,11,10],LED_R=[16,18,20,21];
+/* ---------- circuito inicial: disposición ----------
+   Las piezas se ordenan en filas a los lados de la placa, con los cables por canales ortogonales que no se cruzan:
+   - arriba de la placa, las entradas (pulsadores) y los dispositivos I2C; abajo, las salidas (LED con su resistencia, zumbador);
+   - a la izquierda las de los pines de la izquierda y a la derecha las de la derecha;
+   - en cada fila, la pieza del pin más cercano a la fila va más cerca de la placa: así los cables quedan anidados (forma de L) sin cruzarse;
+   - un riel de GND por fila (arriba de los pulsadores, abajo de los LED) que llega a la placa por un solo pin GND.
+   La geometría de la placa y de las piezas sale de la lógica del emulador (partGeometry); escala a más piezas sin que se encimen.
+   Pines (los de la placa de los retos primero): entradas GP2, GP3, GP22, GP26–28; LED GP15, 14, 13 y luego GP16–18; I2C0 en GP4/GP5. */
+const IN_PINS=[2,3,22,26,27,28,6,7],LED_PINS=[15,14,13,16,17,18,12,11,10,19,20,21],ADC_PINS=[26,27,28],PWM_PINS=[16,18,20,21,19,17];
+const BTN_COLORS=['green','blue','yellow','red','black'],LED_COLORS=['red','yellow','blue','green','orange','white'];
+const lbl=n=>{const s=String(n.name||'');return s.length>12?s.slice(0,11)+'…':s;};
+/* geometría de una pieza: la del emulador, o una tabla mínima si la lógica vendida es anterior */
+const GEO0={'wokwi-pushbutton':{w:67,h:48},'wokwi-led':{w:40,h:50},'wokwi-resistor':{w:59,h:11},'wokwi-buzzer':{w:75,h:84},'chip-24c32':{w:52,h:46},'wokwi-potentiometer':{w:76,h:71}};
+function geo(type,pm){if(LOGIC&&LOGIC.partGeometry){const g=LOGIC.partGeometry(type);if(g)return g;}
+  if(type===BOARD_TYPE&&pm)return {w:79.37,h:192.76,pins:pm.pins.map(p=>({name:p.pin,x:p.side==='left'?6.05:73.32,y:5.18+9.6*p.index}))};
+  return GEO0[type]?Object.assign({pins:[]},GEO0[type]):{w:60,h:60,pins:[]};}
+/* instrucciones de Wokwi («h…», «v…») para un recorrido de puntos absolutos; el último tramo lo cierra el codo automático */
+function toRoute(P){if(LOGIC&&LOGIC.routeFromPoints)return LOGIC.routeFromPoints(P);const q=[];P.forEach(p=>{const l=q[q.length-1];if(!l||Math.abs(l.x-p.x)>.05||Math.abs(l.y-p.y)>.05)q.push({x:p.x,y:p.y});});
+  for(let i=1;i<q.length-1;){const a=q[i-1],b=q[i],c=q[i+1];if((Math.abs(a.x-b.x)<.05&&Math.abs(b.x-c.x)<.05)||(Math.abs(a.y-b.y)<.05&&Math.abs(b.y-c.y)<.05))q.splice(i,1);else i++;}
+  const out=[],r=v=>Math.round(v*10)/10;for(let i=1;i<q.length-1;i++){const dx=r(q[i].x-q[i-1].x),dy=r(q[i].y-q[i-1].y);if(dx)out.push('h'+dx);if(dy)out.push('v'+dy);}return out;}
+/* Celdas: ancho, alto, etiqueta, y en coordenadas locales (desde la esquina izquierda de la celda y desde la altura T de la fila)
+   los puntos de entrada de cada cable. Las celdas de abajo reciben los cables desde arriba; las de arriba, desde abajo. */
+const CELL={btnL:{w:85,h:48,lab:18},btnR:{w:85,h:48,lab:18},i2c:{w:82,h:46,lab:0},led:{w:92,h:50,lab:16},bz:{w:83,h:84,lab:18},pot:{w:76,h:72,lab:0},gnd:{w:14,h:0,lab:0},vcc:{w:14,h:0,lab:0}};
+const GAP=18;
+/* Arma el circuito inicial sobre la placa sola. plan: [{n, kind:'input'|'i2c'|'output'|'pwm'|'adc', gpio}] ya con pines asignados */
+function layoutStarter(c,plan,pm){const B=boardPart(c),BID=B.id,G=geo(B.type,pm),W=G.w,parts=[],wires=[],binds=[];
+  const P=name=>{const q=G.pins.find(x=>x.name===name);return q?{x:q.x,y:q.y}:null;},sideOf=name=>P(name).x<W/2?'L':'R';
+  const rows={};const put=(side,dir,s)=>{const k=side+dir;(rows[k]=rows[k]||{side,dir,slots:[]}).slots.push(s);};
+  const ids=new Set(partsOf(c).map(p=>p.id)),nid=pre=>{let i=1;while(ids.has(pre+i))i++;ids.add(pre+i);return pre+i;};
+  let needVcc=false,nb=0,nl=0;
+  plan.forEach(it=>{const n=it.n,pin='GP'+it.gpio,side=it.gpio!=null?sideOf(pin):'L';
+    if(it.kind==='input'){const id=nid('btn');put(side,'top',{t:side==='L'?'btnL':'btnR',pins:[pin],y:P(pin).y,id,label:lbl(n),color:BTN_COLORS[nb++%5],n});binds.push({id:n.id,pin,part:id});}
+    else if(it.kind==='i2c'){const id=nid('eeprom');put('L','top',{t:'i2c',pins:['GP4','GP5','GND.2'],y:P('GP4').y,id,n});needVcc=true;binds.push({id:n.id,pin:'I2C0',part:id});}
+    else if(it.kind==='output'){const id=nid('led'),rid=nid('r');put(side,'bottom',{t:'led',pins:[pin],y:P(pin).y,id,rid,label:lbl(n),color:LED_COLORS[nl++%6],n});binds.push({id:n.id,pin,part:id});}
+    else if(it.kind==='pwm'){const id=nid('bz');put(side,'bottom',{t:'bz',pins:[pin],y:P(pin).y,id,label:lbl(n),n});binds.push({id:n.id,pin,part:id});}
+    else if(it.kind==='adc'){const id=nid('pot');put(side,'top',{t:'pot',pins:[pin],y:P(pin).y,id,n});needVcc=true;binds.push({id:n.id,pin,part:id});}});
+  /* un pin GND por fila que tiene piezas con GND en el riel, y la bajada de 3V3 en la fila de arriba a la derecha */
+  const ANCHOR={Ltop:'GND.1',Lbottom:'GND.4',Rtop:'GND.7',Rbottom:'GND.5'};
+  Object.keys(rows).forEach(k=>{const r=rows[k];if(r.slots.some(s=>s.t==='btnL'||s.t==='btnR'||s.t==='led'||s.t==='bz'))r.slots.push({t:'gnd',pins:[ANCHOR[k]],y:P(ANCHOR[k]).y});});
+  if(needVcc)put('R','top',{t:'vcc',pins:['3V3'],y:P('3V3').y});
+  /* orden (de la placa hacia afuera) y posición de cada celda */
+  const X0=(side,u,w)=>side==='L'?-(u+w):W+u;
+  Object.values(rows).forEach(r=>{r.slots.sort((a,b)=>r.dir==='top'?a.y-b.y:b.y-a.y);let u=14;
+    r.slots.forEach((s,i)=>{const w=CELL[s.t].w;s.u=u;s.x=X0(r.side,u,w);u+=w+(s.t==='gnd'||s.t==='vcc'?12:GAP);});
+    /* altura T de la fila: cada celda queda fuera del paso de los cables de las celdas más lejanas, y sus entradas del lado de su pin */
+    const ys=s=>s.pins.map(p=>P(p).y);
+    if(r.dir==='top'){let T=-12;r.slots.forEach((s,i)=>{const C=CELL[s.t];if(!C.h)return;const F=Math.min(...r.slots.slice(i+1).flatMap(ys),Infinity);
+        T=Math.min(T,F-8-C.h-C.lab,Math.min(...ys(s))-10-(s.t==='pot'?68.5:s.t==='i2c'?38:32));});r.T=T;r.rail=T-11;}
+    else{let T=0;r.slots.forEach((s,i)=>{const C=CELL[s.t];if(!C.h)return;
+        /* a la derecha, el cable de un LED llega por el extremo lejano de su celda y pasa sobre su propio LED; el del zumbador, sobre su mitad */
+        const own=(r.side==='R'&&s.t==='led')||s.t==='bz',F=Math.max(...r.slots.slice(i+1).flatMap(ys),...(own?ys(s):[]),-Infinity);
+        T=Math.max(T,F+8+C.lab+(s.t==='bz'?6:0),Math.max(...ys(s))+10-(s.t==='led'?42:0));});r.T=T;
+      r.rail=T+Math.max(...r.slots.map(s=>s.t==='bz'?84+CELL.bz.lab+10:s.t==='led'?57:0));}});
+  /* las filas de arriba (y las de abajo) de los dos lados, a la misma altura: el circuito se lee como una sola grilla */
+  const align=(dir,f)=>{const R0=Object.values(rows).filter(r=>r.dir===dir&&r.slots.some(s=>CELL[s.t].h));if(!R0.length)return;const T=f(...R0.map(r=>r.T));
+    R0.forEach(r=>{const d=T-r.T;r.T=T;r.rail+=d;});};
+  align('top',Math.min);align('bottom',Math.max);
+  const tops=Object.values(rows).filter(r=>r.dir==='top'),vccTop=Math.min(-8,...tops.map(r=>r.rail))-10;
+  const wire=(a,b,color,pts)=>wires.push([a,b,color,toRoute(pts)]),pin=name=>P(name);
+  const vccSlot=(rows.Rtop&&rows.Rtop.slots.find(s=>s.t==='vcc'))||null,vccX=vccSlot?vccSlot.x+7:W+21;
+  Object.values(rows).forEach(r=>{const T=r.T,gp=[];
+    r.slots.forEach(s=>{const x=s.x;
+      if(s.t==='btnL'||s.t==='btnR'){const L=s.t==='btnL',bl=L?x+8:x+10,p=pin(s.pins[0]),ch=L?x+85:x,sig=L?{x:x+75,y:T+32}:{x:x+10,y:T+32};
+        parts.push({type:'wokwi-pushbutton',id:s.id,top:T,left:bl,attrs:{color:s.color,label:s.label}});
+        wire(BID+':'+s.pins[0],s.id+(L?':2.r':':2.l'),'violet',[p,{x:ch,y:p.y},{x:ch,y:sig.y},sig]);
+        const g=L?{x:x+8,y:T+13}:{x:x+77,y:T+13},jx=L?x:x+85;gp.push({ref:s.id+(L?':1.l':':1.r'),path:[g,{x:jx,y:g.y},{x:jx,y:r.rail}]});}
+      else if(s.t==='i2c'){const cx=x+10;parts.push({type:'chip-24c32',id:s.id,top:T,left:cx,attrs:{}});
+        const sda=pin('GP4'),scl=pin('GP5'),gnd=pin('GND.2'),v3=pin('3V3');
+        wire(BID+':GP4',s.id+':SDA','blue',[sda,{x:x+82,y:sda.y},{x:x+82,y:T+38},{x:cx+52,y:T+38}]);
+        wire(BID+':GP5',s.id+':SCL','yellow',[scl,{x:x+72,y:scl.y},{x:x+72,y:T+28},{x:cx+52,y:T+28}]);
+        wire(BID+':GND.2',s.id+':GND','black',[gnd,{x:x,y:gnd.y},{x:x,y:T+38},{x:cx,y:T+38}]);
+        wire(s.id+':VCC',BID+':3V3','red',[{x:cx+52,y:T+8},{x:cx+57,y:T+8},{x:cx+57,y:vccTop},{x:vccX,y:vccTop},{x:vccX,y:v3.y},v3]);}
+      else if(s.t==='led'){const p=pin(s.pins[0]);parts.push({type:'wokwi-resistor',id:s.rid,top:+(T+42-5.65).toFixed(2),left:x+33,attrs:{value:'220'}},{type:'wokwi-led',id:s.id,top:T,left:x,attrs:{color:s.color,label:s.label}});
+        wire(BID+':'+s.pins[0],s.rid+':2','green',[p,{x:x+91.8,y:p.y},{x:x+91.8,y:T+42}]);
+        wire(s.rid+':1',s.id+':A','green',[{x:x+33,y:T+42},{x:x+25,y:T+42}]);
+        gp.push({ref:s.id+':C',path:[{x:x+15,y:T+42},{x:x+15,y:r.rail}]});}
+      else if(s.t==='bz'){const p=pin(s.pins[0]);parts.push({type:'wokwi-buzzer',id:s.id,top:T,left:x,rotate:180,attrs:{label:s.label}});
+        wire(BID+':'+s.pins[0],s.id+':2','green',[p,{x:x+38,y:p.y},{x:x+38,y:T}]);
+        gp.push({ref:s.id+':1',path:[{x:x+48,y:T},{x:x+48,y:T-6},{x:x+83,y:T-6},{x:x+83,y:r.rail}]});}
+      else if(s.t==='pot'){const p=pin(s.pins[0]);parts.push({type:'wokwi-potentiometer',id:s.id,top:T,left:x,attrs:{value:'512'}});
+        wire(BID+':'+s.pins[0],s.id+':SIG','orange',[p,{x:x+39,y:p.y},{x:x+39,y:T+68.5}]);
+        wire(s.id+':GND',BID+':GND.6','black',[]);wire(s.id+':VCC',BID+':3V3','red',[]);}
+      else if(s.t==='gnd'){const p=pin(s.pins[0]);gp.push({ref:BID+':'+s.pins[0],path:[p,{x:x+7,y:p.y},{x:x+7,y:r.rail}]});}});
+    /* el riel: cada punto de GND con el siguiente, por la línea del riel */
+    for(let i=0;i+1<gp.length;i++){const a=gp[i],b=gp[i+1];wire(a.ref,b.ref,'black',a.path.concat(b.path.slice().reverse()));}});
+  /* todo a coordenadas positivas, con margen */
+  let mx=0,my=0;parts.forEach(p=>{const g=geo(p.type,pm);mx=Math.min(mx,p.left);my=Math.min(my,p.top-(p.type==='wokwi-led'?18:0));});my=Math.min(my,vccTop);
+  const dx=Math.round(24-mx),dy=Math.round(24-my);B.left=dx;B.top=dy;
+  parts.forEach(p=>{p.left=Math.round((p.left+dx)*100)/100;p.top=Math.round((p.top+dy)*100)/100;c.parts.push(p);});
+  wires.forEach(w=>c.connections.push(w));
+  return binds;}
+/* pines para cada bloque del diseño, en el orden del circuito inicial; used: GPIO ya tomados (se actualiza) */
+function planFor(nodes,used){const plan=[],skipped=[],take=L=>{const g=L.find(x=>!used.has(x));if(g!=null)used.add(g);return g;};let i2c=null;
+  nodes.forEach(n=>{const k=bindKind(n);
+    if(n.kind==='isr'||k==='input'){const g=take(IN_PINS);if(g==null)skipped.push(n.name);else plan.push({n,kind:'input',gpio:g});}
+    else if(k==='i2c'){if(i2c){plan.push({n,kind:'i2c-shared'});return;}if(used.has(4)||used.has(5)){skipped.push(n.name);return;}used.add(4);used.add(5);i2c=n;plan.push({n,kind:'i2c',gpio:4});}
+    else if(n.kind==='task'||k==='output'){const g=take(LED_PINS);if(g==null)skipped.push(n.name);else plan.push({n,kind:'output',gpio:g});}
+    else if(k==='adc'){const g=take(ADC_PINS);if(g==null)skipped.push(n.name);else plan.push({n,kind:'adc',gpio:g});}
+    else if(k==='pwm'){const g=take(PWM_PINS);if(g==null)skipped.push(n.name);else plan.push({n,kind:'pwm',gpio:g});}
+    else skipped.push(n.name);});
+  return {plan,skipped};}
 function freePins(pm,c){const used=new Set([0,1,8,9]);if(pm)pm.pins.forEach(p=>{if(p.gpio!=null&&(p.used||p.use==='reserved'))used.add(p.gpio);});wiresOf(c).forEach(w=>[w[0],w[1]].forEach(r=>{const m=/:GP(\d+)$/.exec(String(r));if(m)used.add(+m[1]);}));return used;}
-const pinY=(pm,g)=>{const e=pm&&pm.pins.find(p=>p.gpio===g);return e?PICO_Y(e.index):5;};
-/* Agrega a c la pieza que le corresponde a un bloque (pulsador, LED con resistencia, EEPROM, potenciómetro, zumbador) en un pin libre.
-   Devuelve {bind:{pin, part}} o null si no hay lugar. used: GPIO ya tomados (se actualiza). */
-function placeFor(c,n,pm,used){const k=bindKind(n),bp=boardPart(c),bx=bp.left||0,by=bp.top||0,B=bp.id,R=Math.round,lbl=String(n.name).slice(0,16);
-  if(n.kind==='isr'||k==='input'){const sl=IN_SLOTS.find(x=>!used.has(x.g));if(!sl)return null;used.add(sl.g);const id=newId(c,'btn'),y=pinY(pm,sl.g),L=sl.side==='L';
-    c.parts.push({type:'wokwi-pushbutton',id,top:R(by+y-32),left:R(bx+sl.dx),attrs:{color:['green','blue','yellow','red','black'][partsOf(c).filter(p=>p.type==='wokwi-pushbutton').length%5],label:lbl}});
-    c.connections.push(L?[id+':1.r',B+':'+sl.gnd,'black',['h20']]:[id+':1.l',B+':'+sl.gnd,'black',['h-20']],L?[id+':2.r',B+':GP'+sl.g,'green',['h10']]:[id+':2.l',B+':GP'+sl.g,'green',['h-10']]);
-    return {bind:{pin:'GP'+sl.g,part:id}};}
-  if(n.kind==='task'||k==='output'){let g=LED_L.find(x=>!used.has(x)),L=true;if(g==null){g=LED_R.find(x=>!used.has(x));L=false;}if(g==null)return null;used.add(g);
-    const id=newId(c,'led'),rid=newId({parts:partsOf(c).concat([{id}])},'r'),y=pinY(pm,g),col=['red','yellow','blue','green','orange','white'][partsOf(c).filter(p=>p.type==='wokwi-led').length%6];
-    if(L){const ix=LED_L.indexOf(g),rl=R(bx-68-70*ix),ll=rl-15;
-      c.parts.push({type:'wokwi-resistor',id:rid,top:+(by+y-5.65).toFixed(2),left:rl,attrs:{value:'220'}},{type:'wokwi-led',id,top:R(by+200),left:ll,rotate:180,attrs:{color:col,label:lbl}});
-      c.connections.push([rid+':2',B+':GP'+g,'green',[]],[id+':A',rid+':1','green',[]],[id+':C',B+':GND.5','black',['h20','v57','h'+R(bx+45-ll)]]);}
-    else{const ix=LED_R.indexOf(g),rl=R(bx+90+70*ix),ll=rl+44;
-      c.parts.push({type:'wokwi-resistor',id:rid,top:+(by+y-5.65).toFixed(2),left:rl,attrs:{value:'220'}},{type:'wokwi-led',id,top:R(by+200),left:ll,rotate:180,attrs:{color:col,label:lbl}});
-      c.connections.push([rid+':1',B+':GP'+g,'green',[]],[id+':A',rid+':2','green',[]],[id+':C',B+':GND.8','black',['h20','v57']]);}
-    return {bind:{pin:'GP'+g,part:id}};}
-  if(k==='i2c'){if(used.has(4)||used.has(5))return null;used.add(4);used.add(5);const id=newId(c,'eeprom');
-    c.parts.push({type:'chip-24c32',id,top:R(by+20),left:R(bx-230),attrs:{}});
-    c.connections.push([id+':SDA',B+':GP4','blue',['h20']],[id+':SCL',B+':GP5','yellow',['h30']],[id+':VCC',B+':3V3','red',['h10','v-36','h270']],[id+':GND',B+':GND.5','black',['h-12','v207','h332']]);
-    return {bind:{pin:'I2C0',part:id}};}
-  if(k==='adc'){const g=[26,27,28].find(x=>!used.has(x));if(g==null)return null;used.add(g);const id=newId(c,'pot'),y=pinY(pm,g);
-    c.parts.push({type:'wokwi-potentiometer',id,top:R(by+y-60),left:R(bx+260),attrs:{value:'512'}});
-    c.connections.push([id+':SIG',B+':GP'+g,'green',[]],[id+':GND',B+':GND.7','black',[]],[id+':VCC',B+':3V3','red',[]]);return {bind:{pin:'GP'+g,part:id}};}
-  if(k==='pwm'){const g=[16,18,20,21,19].find(x=>!used.has(x));if(g==null)return null;used.add(g);const id=newId(c,'bz'),y=pinY(pm,g);
-    c.parts.push({type:'wokwi-buzzer',id,top:R(by+y+10),left:R(bx+150),attrs:{}});
-    c.connections.push([id+':2',B+':GP'+g,'green',[]],[id+':1',B+':GND.8','black',[]]);return {bind:{pin:'GP'+g,part:id}};}
-  return null;}
 /* Circuito inicial a partir del diseño: un pulsador por ISR de GPIO, un LED (con su resistencia) por tarea, una EEPROM por periférico I2C,
-   un potenciómetro por ADC y un zumbador por PWM, en pines libres. Respeta los enlaces que ya existen. Devuelve {circuit, binds:[{id, pin, part}], skipped:[nombres]} */
-function starter(design,base){let c=norm(base)||empty();if(!boardPart(c))c.parts.unshift(empty().parts[0]);const pm=pinMap(c),used=freePins(pm,c),binds=[],skipped=[];
+   un potenciómetro por ADC y un zumbador por PWM, en pines libres. Se arma sobre la placa sola (si ya hay piezas, no hace nada).
+   Respeta los enlaces que ya existen. Devuelve {circuit, binds:[{id, pin, part}], skipped:[nombres]} */
+function starter(design,base){let c=norm(base)||empty();if(!boardPart(c))c.parts.unshift(empty().parts[0]);if(!isEmpty(c))return {circuit:c,binds:[],skipped:[]};
+  const pm=pinMap(c),used=freePins(pm,c);
   const nodes=(design&&design.nodes||[]).filter(n=>!bindOf(n));
   const order=nodes.filter(gpioLike).concat(nodes.filter(n=>n.kind==='periph'&&bindKind(n)==='i2c'),nodes.filter(n=>n.kind==='task'&&!n.p.daemon).sort((a,b)=>(+b.p.prio||0)-(+a.p.prio||0)),nodes.filter(n=>n.kind==='periph'&&['adc','pwm','output'].includes(bindKind(n))));
-  const i2c={};order.forEach(n=>{if(bindKind(n)==='i2c'&&i2c.part){binds.push({id:n.id,pin:'I2C0',part:null});return;}   // varios periféricos I2C comparten el mismo bus
-    const r=placeFor(c,n,pm,used);if(!r){skipped.push(n.name);return;}if(bindKind(n)==='i2c')i2c.part=r.bind.part;binds.push(Object.assign({id:n.id},r.bind));});
+  const {plan,skipped}=planFor(order,used),shared=plan.filter(x=>x.kind==='i2c-shared');
+  const binds=layoutStarter(c,plan.filter(x=>x.kind!=='i2c-shared'),pm);
+  shared.forEach(x=>binds.push({id:x.n.id,pin:'I2C0',part:null}));   // varios periféricos I2C comparten el mismo bus
+  /* en el orden del diseño (el de order) */
+  const rank=new Map(order.map((n,i)=>[n.id,i]));binds.sort((a,b)=>rank.get(a.id)-rank.get(b.id));
   return {circuit:c,binds,skipped};}
-/* la pieza de un solo bloque (arreglo «Agregar un pulsador») */
-function addFor(c,n){c=norm(c)||empty();if(!boardPart(c))c.parts.unshift(empty().parts[0]);const pm=pinMap(c),r=placeFor(c,n,pm,freePins(pm,c));return r?{circuit:c,bind:r.bind}:null;}
+/* La pieza de un solo bloque (arreglo «Agregar un pulsador») en un circuito que ya tiene piezas: en un pin libre, al lado de la placa,
+   en el primer hueco hacia afuera a la altura de su pin, con los cables del color de su red. */
+function addFor(c,n){c=norm(c)||empty();if(!boardPart(c))c.parts.unshift(empty().parts[0]);if(isEmpty(c)){const r=starter({nodes:[n]},c);return r.binds.length?{circuit:r.circuit,bind:{pin:r.binds[0].pin,part:r.binds[0].part}}:null;}
+  const pm=pinMap(c),used=freePins(pm,c),{plan}=planFor([n],used),it=plan[0];if(!it||it.kind==='i2c-shared')return null;
+  const B=boardPart(c),G=geo(B.type,pm),bx=B.left||0,by=B.top||0,BID=B.id,pinAt=name=>{const q=G.pins.find(x=>x.name===name);return {x:bx+q.x,y:by+q.y};};
+  const boxes=partsOf(c).map(p=>{const g=geo(p.type,pm),t=((p.rotate||0)%180+180)%180===90;const w=t?g.h:g.w,h=t?g.w:g.h;return {x:p.left+(g.w-w)/2,y:p.top+(g.h-h)/2-(p.type==='wokwi-led'?18:0),w,h:h+30};});
+  const spot=(pin,w,h,dy)=>{const p=pinAt(pin),L=p.x<bx+G.w/2;for(let k=0;k<60;k++){const x=L?bx-40-w-k*16:bx+G.w+40+k*16,y=p.y-dy;
+      if(boxes.every(b=>x+w+16<=b.x||b.x+b.w+16<=x||y+h+16<=b.y||b.y+b.h+16<=y))return {x,y,L};}return {x:L?bx-40-w:bx+G.w+40,y:p.y-dy,L};};
+  const ids=new Set(partsOf(c).map(p=>p.id)),nid=pre=>{let i=1;while(ids.has(pre+i))i++;ids.add(pre+i);return pre+i;},R=Math.round;
+  const gndOf=pin=>{const p=pinAt(pin),L=p.x<bx+G.w/2,cand=L?['GND.1','GND.2','GND.3','GND.4']:['GND.8','GND.7','GND.6','GND.5'];return cand.sort((a,b)=>Math.abs(pinAt(a).y-p.y)-Math.abs(pinAt(b).y-p.y))[0];};
+  if(it.kind==='input'){const pin='GP'+it.gpio,id=nid('btn'),s=spot(pin,67,48,32);c.parts.push({type:'wokwi-pushbutton',id,top:R(s.y),left:R(s.x),attrs:{color:BTN_COLORS[partsOf(c).filter(p=>p.type==='wokwi-pushbutton').length%5],label:lbl(n)}});
+    c.connections.push([id+(s.L?':2.r':':2.l'),BID+':'+pin,'violet',[]],[id+(s.L?':1.l':':1.r'),BID+':'+gndOf(pin),'black',[s.L?'h-10':'h10']]);return {circuit:c,bind:{pin,part:id}};}
+  if(it.kind==='output'){const pin='GP'+it.gpio,id=nid('led'),rid=nid('r'),s=spot(pin,92,50,42);c.parts.push({type:'wokwi-resistor',id:rid,top:+(s.y+42-5.65).toFixed(2),left:R(s.x+33),attrs:{value:'220'}},{type:'wokwi-led',id,top:R(s.y),left:R(s.x),attrs:{color:LED_COLORS[partsOf(c).filter(p=>p.type==='wokwi-led').length%6],label:lbl(n)}});
+    c.connections.push([BID+':'+pin,rid+':2','green',[]],[rid+':1',id+':A','green',[]],[id+':C',BID+':'+gndOf(pin),'black',['v20']]);return {circuit:c,bind:{pin,part:id}};}
+  if(it.kind==='i2c'){const id=nid('eeprom'),s=spot('GP4',52,46,38);c.parts.push({type:'chip-24c32',id,top:R(s.y),left:R(s.x),attrs:{}});
+    c.connections.push([BID+':GP4',id+':SDA','blue',[]],[BID+':GP5',id+':SCL','yellow',[]],[id+':GND',BID+':GND.2','black',['h-10']],[id+':VCC',BID+':3V3','red',['h6','v-60']]);return {circuit:c,bind:{pin:'I2C0',part:id}};}
+  if(it.kind==='adc'){const pin='GP'+it.gpio,id=nid('pot'),s=spot(pin,76,72,60);c.parts.push({type:'wokwi-potentiometer',id,top:R(s.y),left:R(s.x),attrs:{value:'512'}});
+    c.connections.push([id+':SIG',BID+':'+pin,'orange',[]],[id+':GND',BID+':'+gndOf(pin),'black',[]],[id+':VCC',BID+':3V3','red',[]]);return {circuit:c,bind:{pin,part:id}};}
+  if(it.kind==='pwm'){const pin='GP'+it.gpio,id=nid('bz'),s=spot(pin,75,84,0);c.parts.push({type:'wokwi-buzzer',id,top:R(s.y),left:R(s.x),rotate:180,attrs:{}});
+    c.connections.push([BID+':'+pin,id+':2','green',[]],[id+':1',BID+':'+gndOf(pin),'black',['v-8']]);return {circuit:c,bind:{pin,part:id}};}
+  return null;}
 
 /* ---------- la corrida real: qué pines usa ----------
    Para genEmulador: las ISR enlazadas a una entrada (pin, flanco, pull, nivel activo), las salidas que maneja el diseño (tareas y

@@ -1,21 +1,21 @@
 {
   "name": "emulador-circuito",
-  "version": "0.1.0+1f7d808",
-  "commit": "1f7d808",
+  "version": "0.1.0+f6c6251",
+  "commit": "f6c6251",
   "dirty": false,
-  "builtAt": "2026-11-29T19:52:08.999Z",
+  "builtAt": "2026-12-01T00:27:32.514Z",
   "files": {
     "emulador-circuito.js": {
       "global": "EmuladorCircuito",
-      "bytes": 388160,
-      "gzip": 115577,
-      "sha256": "81a2277acc4cd6266a660225596c771dcc7f60bbd0ab274617069ad7e32586a5"
+      "bytes": 398307,
+      "gzip": 119026,
+      "sha256": "4502e170f5aad093eb26b469da932c87d490b54e523458e4330bc2e881152a0b"
     },
     "emulador-circuito-logica.js": {
       "global": "EmuladorCircuitoLogica",
-      "bytes": 54562,
-      "gzip": 17689,
-      "sha256": "3dfdefeeececcfde595848fcfc3803d66ff99375ddfb3eb0f2d67a2400ac5d1f"
+      "bytes": 58486,
+      "gzip": 19437,
+      "sha256": "54840396cd6948682b299fd60ac737c9f2cc1e09d95f90ec8508b5a55bf3a78e"
     }
   }
 }
