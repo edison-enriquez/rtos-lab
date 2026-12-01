@@ -14,7 +14,8 @@ const {isTick,nid,byId,kindOf,outs,ins,daemonNeeded,daemon,rate,TM,TSRC,Tof,actL
 /* el diseño que se guarda: bloques, conexiones, configuración y, si lo hay, el circuito del proyecto (diagram.json del Pico) */
 const designOf=()=>{const d={nodes:S.nodes,edges:S.edges,cfg:S.cfg};if(S.circuit)d.circuit=S.circuit;return d;};
 function save(){if(typeof RT!=='undefined'&&RT)return;try{localStorage.setItem('rtos-design-v2',JSON.stringify(designOf()));}catch(_){}queueMirror();}
-function setDesign(d){if(typeof taskOpen!=='undefined'&&taskOpen)closeScrim($('#taskWrap'));S.nodes=d.nodes;S.edges=d.edges;S.cfg=Object.assign(clone(CFG0),d.cfg||{});S.circuit=d.circuit&&!guided()?clone(d.circuit):null;S.nodes.forEach(n=>n.p=Object.assign({},DEF[n.kind],n.p));S.sel=null;S.hl=new Set();fitView();if(typeof circAfterLoad==='function')circAfterLoad();refresh();}
+function setDesign(d){if(typeof taskOpen!=='undefined'&&taskOpen)closeScrim($('#taskWrap'));S.nodes=d.nodes;S.edges=d.edges;S.cfg=Object.assign(clone(CFG0),d.cfg||{});S.circuit=window.RTOSCircuito?RTOSCircuito.circuitOf(d,{guided:guided()}):d.circuit&&!guided()?clone(d.circuit):null;   /* el circuito es el del diseño nuevo (o solo la placa): nunca se hereda */
+  S.nodes.forEach(n=>n.p=Object.assign({},DEF[n.kind],n.p));S.sel=null;S.hl=new Set();fitView();if(typeof circAfterLoad==='function')circAfterLoad();refresh();}
 function fitView(){const r=svg.getBoundingClientRect();if(!S.nodes.length||!r.width){S.view={x:0,y:0,k:1};return;}const x0=Math.min(...S.nodes.map(n=>n.x))-20,y0=Math.min(...S.nodes.map(n=>n.y))-30,x1=Math.max(...S.nodes.map(n=>n.x+NW))+20,y1=Math.max(...S.nodes.map(n=>n.y+NH))+30;const k=Math.max(0.2,Math.min(1,r.width/(x1-x0),r.height/(y1-y0)));S.view={k,x:(r.width-(x1-x0)*k)/2-x0*k,y:Math.max(0,(r.height-(y1-y0)*k)/2)-y0*k};fitView.last=JSON.stringify(S.view);}
 
 /* ---------- daemon de timers ---------- */
@@ -716,7 +717,8 @@ const snap=()=>JSON.stringify({nodes:S.nodes,edges:S.edges,cfg:S.cfg,circuit:S.c
 function updUndo(){$('#bUndo').disabled=hi<=0;$('#bRedo').disabled=hi>=H.length-1;if(typeof circHistState==='function')circHistState();}
 function commitHist(){const s=snap();if(H[hi]===s)return;H=H.slice(0,hi+1);H.push(s);if(H.length>100)H.shift();hi=H.length-1;updUndo();}
 function pushHist(){if(restoring)return;clearTimeout(histT);histT=setTimeout(commitHist,300);if(typeof circHistState==='function')circHistState(true);}
-function restore(s){const d=JSON.parse(s);restoring=true;S.nodes=d.nodes;S.edges=d.edges;S.cfg=d.cfg;S.circuit=d.circuit||null;if(typeof circSync==='function')circSync();
+function restore(s){const d=JSON.parse(s),was=JSON.stringify(S.circuit||null);restoring=true;S.nodes=d.nodes;S.edges=d.edges;S.cfg=d.cfg;S.circuit=d.circuit||null;
+  if(typeof circReset==='function'&&was!==JSON.stringify(S.circuit))circReset();if(typeof circSync==='function')circSync();   // otro circuito: la selección, el mapa de pines y la repetición del anterior no siguen
   S.grp=new Set();if(S.sel&&!(S.sel.type==='node'?byId(S.sel.id):S.edges.find(e=>e.id===S.sel.id)))S.sel=null;refresh();if($('#side-cfg').classList.contains('active'))renderCfg();restoring=false;updUndo();}
 function undo(){clearTimeout(histT);commitHist();if(hi>0){hi--;restore(H[hi]);toast('Deshecho');}}
 function redo(){clearTimeout(histT);if(hi<H.length-1){hi++;restore(H[hi]);toast('Rehecho');}}
@@ -1237,7 +1239,7 @@ function refresh(keepFocus){const ae=document.activeElement,inTask=ae&&ae.closes
 $('#bConnect').addEventListener('click',e=>{S.connect=!S.connect;S.pendingFrom=null;e.currentTarget.classList.toggle('on',S.connect);toast(S.connect?'Toca el nodo origen':'Modo conectar desactivado');draw();});
 $('#bDel').addEventListener('click',()=>{if(!S.sel)return toast('Nada seleccionado');if(!guard('struct','borrar bloques ni conexiones'))return;let msg='Conexión borrada';if(S.sel.type==='node'){const ids=new Set(S.grp.size>1&&S.grp.has(S.sel.id)?[...S.grp]:[S.sel.id]);[...ids].forEach(i=>{const n=byId(i);if(!n||n.p.daemon)ids.delete(i);});if(!ids.size)return toast('La daemon desaparece sola cuando no hay timers ni eventos desde ISR');S.nodes=S.nodes.filter(n=>!ids.has(n.id));S.edges=S.edges.filter(e=>!ids.has(e.from)&&!ids.has(e.to));msg=ids.size>1?ids.size+' bloques borrados':'Bloque borrado';}else S.edges=S.edges.filter(e=>e.id!==S.sel.id);S.sel=null;S.grp=new Set();refresh();toast(msg,UNDO);});
 $('#bLayout').addEventListener('click',()=>{layout(S.nodes,S.edges,{colW:350,boxW:NW,boxH:NH});fitView();refresh(true);toast('Ordenado por flujo de la señal');});
-$('#tpl').addEventListener('change',e=>{if(guided()){e.target.value='custom';return;}if(e.target.value==='custom')return;if(S.nodes.length)autoVersion('Antes de importar');setDesign(Object.assign(keepName(spread(clone(TPL[e.target.value]))),S.circuit?{circuit:S.circuit}:{}));if(S.trace)runSim(false);});
+$('#tpl').addEventListener('change',e=>{if(guided()){e.target.value='custom';return;}if(e.target.value==='custom')return;if(S.nodes.length||S.circuit)autoVersion('Antes de importar');clearTimeout(histT);commitHist();setDesign(keepName(spread(clone(TPL[e.target.value]))));if(S.trace)runSim(false);});
 $('#bExport').addEventListener('click',()=>{autoVersion('Exportación');saveFile(slug()+'.json',designJSON(),'application/json',()=>showText('Diseño (JSON)',designJSON())).then(ok=>{if(ok)toast('Diseño exportado');});});
 $('#dlgClose').addEventListener('click',()=>$('#dlg').style.display='none');
 {const m=$('#mFile');document.addEventListener('click',e=>{if(m.open&&!m.contains(e.target))m.open=false;});m.querySelector('.menu-pop').addEventListener('click',()=>{m.open=false;});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&m.open)m.open=false;});}
@@ -1279,12 +1281,12 @@ $('#bCopyCode').addEventListener('click',async()=>{try{const f=projFiles()[curFi
 $('#fileDesign').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text());
     if(d&&d.format===RTOSStore.FORMAT){const p=await importProjectData(d,f.name);if(await openProject(p.id))toast('Proyecto importado y abierto: '+trunc(p.name,40));e.target.value='';return;}   // un proyecto exportado entra como proyecto nuevo, con su historial
     if(guided()){toast('Abre el diseño en un proyecto de diseño libre');e.target.value='';return;}
-    if(!d.nodes||!d.edges)throw 0;if(S.nodes.length)autoVersion('Antes de importar');const nd=keepName(d);if(!nd.circuit&&S.circuit)nd.circuit=S.circuit;setDesign(nd);$('#tpl').value='custom';}catch(_){toast('Archivo de diseño no válido');}e.target.value='';});
+    if(!d.nodes||!d.edges)throw 0;if(S.nodes.length||S.circuit)autoVersion('Antes de importar');clearTimeout(histT);commitHist();setDesign(keepName(d));$('#tpl').value='custom';}catch(_){toast('Archivo de diseño no válido');}e.target.value='';});
 setSrc(SAMPLE);
 $('#bSample2').addEventListener('click',()=>{setSrc(SAMPLE2);$('#parseMsg').textContent='';});
 $('#bSampleZ').addEventListener('click',()=>{const keep={nodes:S.nodes,edges:S.edges,cfg:S.cfg};const d=clone(TPL.defer);S.nodes=d.nodes.filter(n=>!n.p.daemon);S.nodes.forEach(n=>n.p=Object.assign({},DEF[n.kind],n.p));S.edges=d.edges;S.cfg=Object.assign(clone(CFG0),d.cfg||{},{rtos:'zephyr'});analyze();const z=genCode();S.nodes=keep.nodes;S.edges=keep.edges;S.cfg=keep.cfg;analyze();setSrc(z);$('#parseMsg').textContent='';});
 $('#bParse').addEventListener('click',()=>{if(guided()){toast('Importa el código en un proyecto de diseño libre');return;}const r=parseC($('#src').value);if(!r.nodes.length){$('#parseMsg').textContent='No se encontraron tareas ni objetos de FreeRTOS ni de Zephyr.';return;}S.cfg.rtos=r.rtos||'freertos';
-  if(S.nodes.length)autoVersion('Antes de importar');layout(r.nodes,r.edges,{colW:350,boxW:NW,boxH:NH});setDesign({nodes:r.nodes,edges:r.edges,cfg:S.cfg,circuit:S.circuit});$('#tpl').value='custom';closeScrim($('#impWrap'));toast(r.nodes.length+' nodos extraídos: completa WCET e interarribos');$('#parseMsg').textContent=r.nodes.length+' nodos y '+r.edges.length+' conexiones. WCET, interarribos de ISR y secciones críticas quedan estimados: complétalos.'+(r.notes.length?' '+r.notes.join(' '):'');});
+  if(S.nodes.length||S.circuit)autoVersion('Antes de importar');layout(r.nodes,r.edges,{colW:350,boxW:NW,boxH:NH});clearTimeout(histT);commitHist();setDesign({nodes:r.nodes,edges:r.edges,cfg:S.cfg});$('#tpl').value='custom';closeScrim($('#impWrap'));toast(r.nodes.length+' nodos extraídos: completa WCET e interarribos');$('#parseMsg').textContent=r.nodes.length+' nodos y '+r.edges.length+' conexiones. WCET, interarribos de ISR y secciones críticas quedan estimados: complétalos.'+(r.notes.length?' '+r.notes.join(' '):'');});
 function runSim(show){if(show&&ENG==='emulador'&&!guided()){runEmulador();return;}if(EMUJOB){if(show)toast('Hay una corrida del emulador en curso');return;}
   if(show)autoVersion('Simulación');const bs=[$('#bSim'),$('#bSimTop')];bs.forEach(b=>b.disabled=true);if(ENG==='model')$('#bSim').textContent='Simulando…';setTimeout(()=>{try{const tr=simulateDesign({exec:$('#simExec').value,durMs:+$('#simDur').value||0,seed:+$('#simSeed').value||1,name:'Simulación del diseño'});if(show)selectTab('trace');loadTrace(tr,'simulación del diseño ('+fms(tr.meta.duration/1000)+')',true);if(show)toast('Simulados '+fms(tr.meta.duration/1000));}catch(err){toast('No se pudo simular: '+err.message);}bs.forEach(b=>b.disabled=false);$('#bSim').textContent=ENG==='emulador'?'▶ Simular en el emulador':'▶ Simular este diseño';},20);}
 /* ---------- Emulador: simulación real en un Raspberry Pi Pico emulado ----------
@@ -1447,7 +1449,9 @@ function circChanged(e){if(guided())return;const c=CX.norm(e.diagram);if(!c)retu
 /* el editor muestra S.circuit (después de deshacer, de restaurar una versión o de un arreglo hecho desde la app) */
 function circSync(){if(!ED||!CX)return;const want=CX.norm(S.circuit)||CX.empty(),cur=CX.norm(ED.getDiagramObject());
   if(cur&&JSON.stringify(cur)===JSON.stringify(want))return;ED.setDiagram(want);CSEL=null;}
-function circAfterLoad(){CSEL=null;CPIN=null;CPM=null;if(RP.on||RP.play)replayStop();if(ED){circSync();ED.mark();setTimeout(()=>{if(ED)ED.fit();},60);}}
+/* el circuito cambió de raíz (otro diseño, otra versión, deshacer): nada del anterior queda en la selección, el mapa de pines, las marcas ni la repetición */
+function circReset(){CSEL=null;CPIN=null;CPM=null;if(RP.on||RP.play)replayStop();if(ED)ED.mark();}
+function circAfterLoad(){circReset();if(ED){circSync();ED.mark();circFit.auto=true;setTimeout(()=>{if(ED)ED.fit();},60);}}
 function circHistState(pending){if(ED)ED.setHistoryState({canUndo:hi>0||!!pending,canRedo:!pending&&hi<H.length-1});}
 /* de un bloque a su pieza o su pin en el circuito */
 function circMarkFor(n){const pm=circPM(),b=n&&CX&&CX.bindOf(n);if(!b||!pm)return null;const bp=pm.board.partId,pins=[];
